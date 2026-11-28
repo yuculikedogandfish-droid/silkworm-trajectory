@@ -4496,6 +4496,12 @@ if (window.parent !== window) {
       <h3>丝线与蚕的观感</h3>
       <div class="row"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
       <div class="row"><label>重复密度</label><input type="range" id="habPathBoost" min="0.5" max="12" step="0.1" value="1"><span class="hab-note" id="habPathBoostVal" style="margin:0">1.0×</span></div>
+      <div class="row"><label>密度怎么算</label><select id="habDensMode" title="重复密度只是「这一格里的丝总根数」，不改变丝的真丝质感；下面选多出来的丝怎么呈现">
+        <option value="thin" selected>越密越细（默认 · 不会糊成一片）</option>
+        <option value="bright">越密越亮（丝宽不变 · 高密度接近纯白）</option>
+        <option value="swarm">多蚕同时织（密度＝同时在织的蚕数）</option>
+      </select></div>
+      <p class="hab-note" id="habDensTip" style="margin:2px 0 0">重复密度＝这一格里的丝总根数（一只蚕来回织几遍），不是蚕的数量。1.0 约 70 根，12.0 约 720 根。</p>
       <div class="row"><label>丝线粗细</label><input type="range" id="habSilkWidth" min="0.3" max="2.2" step="0.1" value="1"><span class="hab-note" id="habSilkWidthVal" style="margin:0">1.0</span></div>
       <div class="row"><label>丝线亮度</label><input type="range" id="habSilkGain" min="0.3" max="2.5" step="0.1" value="1"><span class="hab-note" id="habSilkGainVal" style="margin:0">1.0×</span></div>
       <div class="row"><label>丝线观感</label><select id="habSilkMode">
@@ -4609,12 +4615,13 @@ if (window.parent !== window) {
       </div>
       <div class="row" style="margin:8px 0 0;align-items:center;gap:8px;flex-wrap:wrap">
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamShow" checked style="flex:0 0 auto"> <span>显示取景框（导出就按这个框）</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span>框内拖动＝平移取景（默认关，框内直接点选块）</span></label>
       </div>
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <button type="button" id="habCamFit">把块群装进框</button>
         <button type="button" id="habCamReset">取消取景（自动适配）</button>
       </div>
-      <p class="hab-note" id="habCamInfo">取景框的比例＝上面选的导出分辨率。框里拖动＝平移取景，拖四个角＝缩放取景（比例锁定）；框外变暗。成品预览、导出视频、导出帧序列都严格按这个框出图。</p>
+      <p class="hab-note" id="habCamInfo">取景框的比例＝上面选的导出分辨率。拖四个角＝缩放取景（比例锁定）；框内默认<b>点选块</b>，要平移取景就勾上「框内拖动＝平移取景」或按住 Alt 拖。框外变暗。成品预览、导出视频、导出帧序列都严格按这个框出图。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span>同时出剪辑副本（半分辨率 · 关键帧 3 秒）</span></label>
       <p class="hab-note" style="margin:2px 0 0">成片按上面的关键帧档位出（平顺、没有亮度起伏）；剪辑副本单独一份、关键帧密，专门拖时间线挑帧。两份共用一次渲染。</p>
       <div id="habVidCustomRow" style="display:none">
@@ -7684,6 +7691,8 @@ showSplitPreview();
     // r49z：取景框（导出画面）。cam = {x,y,w,h} 世界坐标矩形，h 由导出分辨率比例决定；null = 自动适配块群
     cam: null,
     camShow: true,
+    camGrab: false,
+    densMode: 'thin',
     // r49：成品预览。为真时只画会出现在导出里的东西
     finalPreview: false,
   };
@@ -8928,7 +8937,10 @@ showSplitPreview();
     // 一条丝 = 一条长回放（一格里 2–3 趟），所以丝数是 12 上下，不再是一百多条短笔
     // r49：重复密度真正作用在排数上（0.5 减密 / 3.0 加密），不是只改 alpha
     // r49z-6：滑条放到 12 之后，上限跟着放到 720，否则拉到 12 会静默饱和在 420
-    const bandCount = Math.max(8, Math.min(720, Math.round(n * 7.0 * (0.55 + covN * 1.3) * dens)));
+    // 多蚕档：密度管的是「这一格同时几只蚕」，丝的总根数跟 1× 一样（不更亮也不更细）
+    const densMode = habitat.densMode || 'thin';
+    const densBand = densMode === 'swarm' ? 1 : dens;
+    const bandCount = Math.max(8, Math.min(720, Math.round(n * 7.0 * (0.55 + covN * 1.3) * densBand)));
     const paths = [];
     // 参考图里有整块空着的黑格：按格哈希留缺口（人工编辑过的格不封）
     // 手放的单元一定织满；只有整场铺格模式才按哈希留空格（参考图里有整块黑板）
@@ -8936,7 +8948,9 @@ showSplitPreview();
       && agent.tileField && weaveHash01(ix, iy, seed + 7) > 0.88;
     // r49z-6：密度补偿。条数翻几倍以后，单条如果还是原来的不透明度，整格会叠成一整块纯白、看不出丝。
     // 指数 0.35 是实测口径：dens=1（默认）时系数正好 1，老工程一像素都不变；dens=12 时每条压到 ~0.42。
-    const densK = Math.pow(1 / Math.max(1, dens), 0.40);
+    // 密度呈现方式：thin＝越密越细（默认）；bright＝越密越亮（宽度与浓度都不补偿）；
+    // swarm＝多蚕同时织（丝也变细，避免 720 根叠成一块白，另在渲染时拆成多头并行）
+    const densK = (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, dens), 0.40);
     if (!blank) {
       for (let b = 0; b < bandCount; b++) {
         const segs = weaveThread(cell, agent, (seed + b * 7919 + 17) >>> 0, customWalls, b, bandCount);
@@ -9007,8 +9021,8 @@ showSplitPreview();
     });
     // r49z-6：密度越高、单根越细（√反比），否则 720 条同宽丝会把整格涂成一块纯白
     const content = {
-      cell, paths, walls: weaveContour(cell), customWalls, seed, blank, dens,
-      widthK: Math.pow(1 / Math.max(1, dens), 0.5),
+      cell, paths, walls: weaveContour(cell), customWalls, seed, blank, dens, densMode,
+      widthK: (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, dens), 0.5),
     };
     agent.cache.set(key, content);
     if (agent.cache.size > 360) agent.cache.delete(agent.cache.keys().next().value);
@@ -9635,7 +9649,56 @@ showSplitPreview();
         return head;
       };
       const mapMain = (x, y) => ({ x: v.px(ox + x), y: v.py(oy + y) });
-      headPt = paintInto(ctx, mapMain, 1);
+      // r49z-7：多蚕同时织——同一格拆成 K 只蚕，各织自己那几根，同时往前推；吐丝头也跟着变成 K 个
+      const densMode = habitat.densMode || 'thin';
+      const densNow = Math.max(1, (look.pathBoost || 1) * (typeof unitQuantity === 'function' ? unitQuantity(agent) : 1));
+      const swarmK = densMode === 'swarm' ? Math.max(1, Math.min(12, Math.round(densNow))) : 1;
+      const swarmHeads = [];
+      if (swarmK > 1) {
+        const groups = weaveSwarmGroups(content, swarmK);
+        groups.forEach(g => {
+          if (!g.paths.length) return;
+          const target = lu * (g.total || 1);
+          // 柔雾：每只蚕负责的那几根各铺一遍（口径同单蚕）
+          g.lineWidth = baseW * (1.6 + 1.9 * softK);
+          g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, look.gain).toFixed(2) + ')';
+          let acc0 = 0;
+          g.paths.forEach((p, ii) => {
+            if (acc0 < target) {
+              g.beginPath();
+              weaveStrokePts(g, p.pts, q => mapMain(q.x, q.y), silkBezierOn());
+              g.stroke();
+            }
+            acc0 += g.lens[ii];
+          });
+          // 一根根的丝：这只蚕当前织到哪就画到哪（分层与单蚕同一套，只是各层只取自己那几根）
+          let head = null;
+          for (let L = 0; L < strata; L++) {
+            const off = (L - (strata - 1) / 2) * cw * 0.006;
+            const lTone = 1 - L * 0.12;
+            g.lineWidth = baseW * (1 - L * 0.08);
+            let acc = 0;
+            g.paths.forEach((p, ii) => {
+              const seg = g.lens[ii] || 1;
+              const band = (p.b != null ? p.b : ii);
+              if (acc < target && band % strata === L) {
+                const frac = Math.min(1, (target - acc) / seg);
+                const n = Math.max(2, Math.floor(p.pts.length * frac));
+                g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, look.gain).toFixed(2) + ')';
+                g.beginPath();
+                weaveStrokePts(g, p.pts, q => mapMain(q.x + off, q.y + off), silkBezierOn(), n);
+                g.stroke();
+                if (L === strata - 1) head = p.pts[Math.min(p.pts.length - 1, Math.max(0, n - 1))];
+              }
+              acc += seg;
+            });
+          }
+          if (head) swarmHeads.push(head);
+        });
+        headPt = swarmHeads[0] || null;
+      } else {
+        headPt = paintInto(ctx, mapMain, 1);
+      }
       if (crossK < 0.995) {
         silkCrossCap(ctx, content, light, look, crossK,
           v.px(ox - cw / 2) + gap / 2 * v.s, v.py(oy - ch / 2) + gap / 2 * v.s,
@@ -9643,13 +9706,16 @@ showSplitPreview();
       }
       // 吐丝头：沿已织出的丝往前跑，让"蚕正在爬"看得见
       // 成品（导出 / 预览）里只有丝线：吐丝头那个白点只是编辑时的手感提示，不能进片
-      if (headPt && habitat.showHeadDot && !habitat.composing && !habitat.finalPreview) {
-        const sx = v.px(ox + headPt.x), sy = v.py(oy + headPt.y);
+      const dotHeads = swarmHeads.length ? swarmHeads : (headPt ? [headPt] : []);
+      if (dotHeads.length && habitat.showHeadDot && !habitat.composing && !habitat.finalPreview) {
         ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = 'rgba(240,245,242,0.9)';
-        ctx.beginPath();
-        ctx.arc(sx, sy, Math.max(2, 2.2 * v.s * 0.6), 0, Math.PI * 2);
-        ctx.fill();
+        dotHeads.forEach(hp => {
+          const sx = v.px(ox + hp.x), sy = v.py(oy + hp.y);
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(2, 2.2 * v.s * 0.6), 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
       ctx.restore();
     });
@@ -9818,6 +9884,31 @@ showSplitPreview();
     return { x: best.nx, y: best.ny, cx: best.cx, cy: best.cy, ccx: best.ccx, ccy: best.ccy, r: best.r };
   }
 
+  // r49z-7：多蚕同时织——把一格的丝按「第几根」轮流分给 K 只蚕，各织各的、同时推进。
+  // 分组和每组的长度前缀和都缓存住，别每帧重算 20 万个点。
+  function weaveSwarmGroups(content, K) {
+    const c = content.__swarm;
+    if (c && c.K === K) return c.groups;
+    const groups = [];
+    for (let k = 0; k < K; k++) groups.push({ paths: [], lens: [], total: 0 });
+    content.paths.forEach((p, i) => {
+      const b = (p.b != null ? p.b : i);
+      groups[((b % K) + K) % K].paths.push(p);
+    });
+    groups.forEach(g => {
+      let t = 0;
+      g.paths.forEach(p => {
+        let len = 0;
+        for (let i = 1; i < p.pts.length; i++) len += Math.hypot(p.pts[i].x - p.pts[i - 1].x, p.pts[i].y - p.pts[i - 1].y);
+        g.lens.push(len);
+        t += len;
+      });
+      g.total = t;
+    });
+    content.__swarm = { K, groups };
+    return groups;
+  }
+
   // 每条丝的长度与前缀和（按实际折线长度推进用）
   function weavePathCum(content) {    if (content.cum) return content.cum;
     const acc = [], seg = [];
@@ -9849,12 +9940,14 @@ showSplitPreview();
     // r49z-6：密度补偿（与 weaveCellContent 的 densK 同口径）。柔雾是按「所有丝」全量叠的，
     // 条数翻几倍就会糊成一整块白；dens=1 时系数正好 1，默认外观一像素都不变。
     const densV = Math.max(1, look.pathBoost * (typeof unitQuantity === 'function' ? unitQuantity(agent) : 1));
-    const densK2 = Math.pow(1 / Math.max(1, Number.isFinite(densV) ? densV : 1), 0.45);
+    const densMode = habitat.densMode || 'thin';
+    const densK2 = (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, Number.isFinite(densV) ? densV : 1), 0.45);
     const W0 = Math.max(256, Math.min(4096, Math.round(pxW || 512)));
     const key = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + tone.toFixed(2) + '|' + layers
       + '|' + look.width.toFixed(2) + '|' + look.gain.toFixed(2) + '|' + look.mode + '|w' + W0
       + '|' + (silkBezierOn() ? 'bez' : 'line') + '|s' + silkSoftLevel() + '|p' + pt
-      + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3);
+      + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3)
+      + '|dm' + densMode;
     const ckv = 'raster_' + pt, ckk = ckv + 'Key';
     if (content[ckv] && content[ckk] === key) return content[ckv];
     const W = W0;
@@ -10584,6 +10677,8 @@ showSplitPreview();
   function bindCamUI() {
     const box = document.getElementById('habCamShow');
     if (box) box.addEventListener('change', () => { habitat.camShow = !!box.checked; syncCamUI(); });
+    const grabBox = document.getElementById('habCamGrab');
+    if (grabBox) grabBox.addEventListener('change', () => { habitat.camGrab = !!grabBox.checked; });
     const fitB = document.getElementById('habCamFit');
     if (fitB) fitB.addEventListener('click', () => { camFitToBlocks(); toast('已把块群装进取景框（导出按这个框出图）。', 'ok'); });
     const rs = document.getElementById('habCamReset');
@@ -10592,6 +10687,8 @@ showSplitPreview();
   function syncCamUI() {
     const box = document.getElementById('habCamShow');
     if (box) box.checked = !!habitat.camShow;
+    const grabBox = document.getElementById('habCamGrab');
+    if (grabBox) grabBox.checked = !!habitat.camGrab;
     const info = document.getElementById('habCamInfo');
     if (info) {
       const r = ledResolve();
@@ -10616,7 +10713,7 @@ showSplitPreview();
               : '占比合适。再拉近会更清楚，但会裁掉边缘；嫌整体糊优先调高码率。');
         }
       }
-      info.textContent = '取景框比例＝' + r.w + '×' + r.h + '。框里拖动＝平移取景，拖四个角＝缩放取景（比例锁定）；框外变暗。' +
+      info.textContent = '取景框比例＝' + r.w + '×' + r.h + '。拖四个角＝缩放取景（比例锁定）；框内默认点选块（勾「框内拖动」或按 Alt 才平移取景）；框外变暗。' +
         (c ? '当前取景：' + Math.round(c.w) + ' × ' + Math.round(c.h) + '（世界单位），导出就按这个框出图。' + dpi
            : '当前＝自动适配块群（没有锁取景）；拖动框或点「把块群装进框」就锁住。');
     }
@@ -11909,6 +12006,17 @@ showSplitPreview();
       const lab = document.getElementById('habWormSizeVal');
       if (lab) lab.textContent = habitat.wormSize.toFixed(2) + '×';
     });
+    const densModeEl = document.getElementById('habDensMode');
+    if (densModeEl) densModeEl.addEventListener('change', () => {
+      habitat.densMode = densModeEl.value || 'thin';
+      const tip = document.getElementById('habDensTip');
+      if (tip) tip.textContent = habitat.densMode === 'bright'
+        ? '越密越亮：丝宽和浓度都不动，条数越多越厚越亮；拉到 8 以上会接近一整片白 —— 要的就是那种厚丝毡时就选它。'
+        : habitat.densMode === 'swarm'
+          ? '多蚕同时织：重复密度＝这一格同时在织的蚕（取整，12×＝12 只一起织）。丝的总根数跟 1× 一样，所以不会更亮也不会更细，只是很多只蚕分头把这一格织满（每只只织自己那几根）。'
+          : '越密越细：条数越多、每根越细，总墨量基本不变，密度高也看得见一根根丝。重复密度＝这一格里的丝总根数，不是蚕的数量。';
+      rewindSim();
+    });
     const pathBoostEl = document.getElementById('habPathBoost');
     if (pathBoostEl) pathBoostEl.addEventListener('input', () => {
       const st = setSilkDefaults({ pathBoost: parseFloat(pathBoostEl.value) || 1 });
@@ -12376,7 +12484,10 @@ showSplitPreview();
         ];
         const hitC = corners.find(c => Math.hypot(c.x - p.x, c.y - p.y) <= tol);
         const insideCam = p.x >= cr.x && p.x <= cr.x + cr.w && p.y >= cr.y && p.y <= cr.y + cr.h;
-        if (hitC || insideCam) {
+        // r49z-7：框内不再无条件吃点击——取景框一默认显示，格子里的块就点不中了（选不中、进不了编辑）。
+        // 现在只有四角＝缩放；框内要平移取景，得勾「框内拖动＝平移取景」或按住 Alt。
+        const grabInside = insideCam && (habitat.camGrab || ev.altKey);
+        if (hitC || grabInside) {
           habitat.drag = {
             kind: 'cam', corner: hitC ? hitC.id : '',
             px0: p.x, py0: p.y, cam0: { x: cr.x, y: cr.y, w: cr.w, h: cr.h },
@@ -14183,6 +14294,8 @@ showSplitPreview();
       seamRotAll: seamRotAllOn(),
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
+      camGrab: !!habitat.camGrab,
+      densMode: habitat.densMode || 'thin',
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
       simTime: habitat.simTime,
@@ -15802,6 +15915,9 @@ showSplitPreview();
       ? { x: data.cam.x, y: data.cam.y, w: data.cam.w, h: Number.isFinite(data.cam.h) ? data.cam.h : data.cam.w * 3 / 4 }
       : null;
     habitat.camShow = data.camShow !== false;
+    habitat.camGrab = !!data.camGrab;
+    habitat.densMode = data.densMode || 'thin';
+    { const dm = document.getElementById('habDensMode'); if (dm) dm.value = habitat.densMode; }
     try { syncCamUI(); } catch (e) {}
     const sraEl = document.getElementById('habSeamRotAll');
     if (sraEl) sraEl.checked = habitat.seamRotAll;
@@ -17863,7 +17979,7 @@ showSplitPreview();
           octx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
           let resTxt = '';
           try { const rr = H().camRes(); resTxt = ' · 输出 ' + rr.w + '×' + rr.h + ' px'; } catch (e) {}
-          octx.fillText('取景框（拖动＝平移 · 拖角＝缩放）' + resTxt, x0 + 6, y0 - 6);
+          octx.fillText('取景框（拖角＝缩放' + (habitat.camGrab ? ' · 框内拖动＝平移' : ' · Alt+拖＝平移') + '）' + resTxt, x0 + 6, y0 - 6);
           octx.restore();
         }
       }
