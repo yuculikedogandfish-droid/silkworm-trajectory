@@ -4494,6 +4494,7 @@ if (window.parent !== window) {
       <label class="row"><input type="checkbox" id="habHideAllSilk"> 隐藏所有丝迹（只留蚕）</label>
       <label class="row"><input type="checkbox" id="habDimOthers"> 编辑时压暗其余块（默认关＝编辑时也看到导出亮度）</label>
       <label class="row"><input type="checkbox" id="habSnapDrag" checked> 拖动吸附（贴近别人的边/中线自动对齐；按住 Ctrl 临时关）</label>
+      <label class="row"><input type="checkbox" id="habSnapCoincide" checked> 同尺寸块叠到一半就吸成完全重合</label>
       <h3>丝线与蚕的观感</h3>
       <div class="row"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
       <div class="row"><label>重复密度</label><input type="range" id="habPathBoost" min="0.5" max="12" step="0.1" value="1"><span class="hab-note" id="habPathBoostVal" style="margin:0">1.0×</span></div>
@@ -4676,7 +4677,7 @@ if (window.parent !== window) {
         <span class="hab-note" style="margin:0 0 2px">对齐所选</span>
         <div class="row"><button type="button" data-align="l">左</button><button type="button" data-align="cx">横中</button><button type="button" data-align="r">右</button></div>
         <div class="row"><button type="button" data-align="t">上</button><button type="button" data-align="cy">竖中</button><button type="button" data-align="b">下</button></div>
-        <div class="row"><button type="button" data-align="dx">水平等距</button><button type="button" data-align="dy">垂直等距</button></div>
+        <div class="row"><button type="button" data-align="dx">水平等距</button><button type="button" data-align="dy">垂直等距</button><button type="button" data-align="stack">完全重叠</button></div>
         <div class="row"><label>基准</label><select id="habAlignRef" style="flex:1">
           <option value="auto">自动</option>
           <option value="local">按块朝向</option>
@@ -12017,6 +12018,11 @@ showSplitPreview();
         if (!habitat.snapDrag) window.__habSnapGuides = [];
       });
     }
+    const coinBox = document.getElementById('habSnapCoincide');
+    if (coinBox) {
+      coinBox.checked = window.__habSnapCoincide !== false;
+      coinBox.addEventListener('change', () => { window.__habSnapCoincide = !!coinBox.checked; });
+    }
     const densModeEl = document.getElementById('habDensMode');
     if (densModeEl) densModeEl.addEventListener('change', () => {
       habitat.densMode = densModeEl.value || 'swarm';
@@ -12442,15 +12448,57 @@ showSplitPreview();
   // px0/py0 记住按下点的世界坐标，拖动时按位移改位置（不再让块心吸到光标）
   // r49z-9：拖单个织网单元时也吸附（以前只有「组拖动」那一层有吸附，单块是死贴光标的）。
   // 候选＝其它所有织网单元的 左/中/右、上/中/下 ＋ 场地原点；9px 手感；吃掉最小位移的那一档。
+  // 这块是不是已经和某个同尺寸的块完全重合着（差 1.5 像素内）
+  function coincidePeer(agent) {
+    if (!agent || agent.kind !== 'weave') return null;
+    const r0 = Number(agent.rot) || 0, c0 = Math.abs(Math.cos(r0)), s0 = Math.abs(Math.sin(r0));
+    const hw0 = (agent.w * c0 + agent.h * s0) / 2, hh0 = (agent.w * s0 + agent.h * c0) / 2;
+    let hit = null;
+    habitat.agents.forEach(o => {
+      if (o === agent || o.kind !== 'weave' || o.hidden) return;
+      const ro = Number(o.rot) || 0, oc = Math.abs(Math.cos(ro)), os2 = Math.abs(Math.sin(ro));
+      const ohw = (o.w * oc + o.h * os2) / 2, ohh = (o.w * os2 + o.h * oc) / 2;
+      if (Math.abs(ohw - hw0) > 1.5 || Math.abs(ohh - hh0) > 1.5) return;
+      if (Math.abs(o.x - agent.x) <= 1.5 && Math.abs(o.y - agent.y) <= 1.5) hit = o;
+    });
+    return hit;
+  }
+  // 起手就重合着的块：这一拖不磁吸，否则一松手就弹回去、拖不开
+  window.__coincideLock = (a) => { window.__habCoincideOff = !!coincidePeer(a); };
+
   function snapWeaveDrag(agent, nx, ny) {
     if (window.__habSnapDrag === false) return { dx: 0, dy: 0, guides: [] };
     const v = view();
     const thr = 9 / (v.s || 1);
+    window.__habSnapLabel = null;
     const r = Number(agent.rot) || 0;
     const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
     const hw = (agent.w * cs + agent.h * sn) / 2, hh = (agent.w * sn + agent.h * cs) / 2;
     const mineX = [nx - hw, nx, nx + hw];
     const mineY = [ny - hh, ny, ny + hh];
+    // 同尺寸的两块叠到一半以上：直接吸成完全重合（中心对中心）
+    if (window.__habSnapCoincide !== false && window.__habCoincideOff !== true) {
+      let best = null;
+      habitat.agents.forEach(o => {
+        if (o === agent || o.kind !== 'weave' || o.hidden) return;
+        const ro = Number(o.rot) || 0;
+        const oc = Math.abs(Math.cos(ro)), os2 = Math.abs(Math.sin(ro));
+        const ohw = (o.w * oc + o.h * os2) / 2, ohh = (o.w * os2 + o.h * oc) / 2;
+        if (Math.abs(ohw - hw) > 1.5 || Math.abs(ohh - hh) > 1.5) return;
+        // 两轴都至少叠住 60% 才算"叠上了"（等尺寸时中心偏移 ≤ 0.4 边长）
+        const spanX = hw + ohw, spanY = hh + ohh;
+        if (spanX - Math.abs(nx - o.x) < spanX * 0.6) return;
+        if (spanY - Math.abs(ny - o.y) < spanY * 0.6) return;
+        const ddx = o.x - nx, ddy = o.y - ny;
+        const d = Math.hypot(ddx, ddy);
+        if (!best || d < best.d) best = { d, dx: ddx, dy: ddy, at: o };
+      });
+      if (best) {
+        window.__habSnapLabel = { x: best.at.x, y: best.at.y, text: '完全重合' };
+        return { dx: best.dx, dy: best.dy, coincide: true,
+          guides: [{ axis: 'x', at: best.at.x }, { axis: 'y', at: best.at.y }] };
+      }
+    }
     const candX = [0], candY = [0];
     habitat.agents.forEach(o => {
       if (o === agent || o.kind !== 'weave') return;
@@ -12476,6 +12524,7 @@ showSplitPreview();
 
   window.__snapWeaveDrag = (a, x, y) => snapWeaveDrag(a, x, y);
   window.__habSnapDrag = true;
+  window.__habSnapCoincide = true;
   function beginAgentDrag(a, ev) {
     if (!a || a.locked) return false;
     const p0 = screenToHab(ev);
@@ -12484,6 +12533,7 @@ showSplitPreview();
       x0: a.x, y0: a.y, px0: p0.x, py0: p0.y,
     };
     a.mode = 'drag';
+    window.__coincideLock(a);
     try { world.setPointerCapture(ev.pointerId); } catch (_) { /* 合成事件无 pointer id */ }
     renderList();
     return true;
@@ -12593,6 +12643,7 @@ showSplitPreview();
         if (hit) {
           if (ev.altKey && deleteWeaveHandleVertex(hit)) return;
           hit.__p0 = { x: p.x, y: p.y };   // 拖动基准：按下时的指针（旋转/抓偏了都能跟手）
+          if (hit.kind === 'unitMove') window.__coincideLock(a);
           pushUndo();
           habitat.drag = { kind: 'weaveHandle', handle: hit };
           try { world.setPointerCapture(ev.pointerId); } catch (_) { /* 合成事件无 pointer id */ }
@@ -13130,12 +13181,14 @@ showSplitPreview();
     if (d.kind === 'weaveHandle') {
       habitat.drag = null;
       window.__habSnapGuides = [];
+      window.__habCoincideOff = false;
       syncRoutePanel();
       return;
     }
     if (d.kind === 'cam') { habitat.drag = null; syncCamUI(); return; }
     if (d.kind !== 'agent') return;
     window.__habSnapGuides = [];
+    window.__habCoincideOff = false;
     habitat.drag = null;
     const agent = habitat.agents.find(a => a.id === d.id);
     if (!agent) return;
@@ -14365,6 +14418,7 @@ showSplitPreview();
       camGrab: !!habitat.camGrab,
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
+      snapCoincide: window.__habSnapCoincide !== false,
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
       simTime: habitat.simTime,
@@ -15989,6 +16043,8 @@ showSplitPreview();
     window.__habSnapDrag = data.snapDrag !== false;
     habitat.snapDrag = window.__habSnapDrag;
     { const sb = document.getElementById('habSnapDrag'); if (sb) sb.checked = window.__habSnapDrag; }
+    window.__habSnapCoincide = data.snapCoincide !== false;
+    { const cb = document.getElementById('habSnapCoincide'); if (cb) cb.checked = window.__habSnapCoincide; }
     { const dm = document.getElementById('habDensMode'); if (dm) dm.value = habitat.densMode; }
     try { syncCamUI(); } catch (e) {}
     const sraEl = document.getElementById('habSeamRotAll');
@@ -18058,6 +18114,24 @@ showSplitPreview();
     } catch (e) {}
 
     const extra = Array.isArray(window.__habSnapGuides) ? window.__habSnapGuides : [];
+    const lab = window.__habSnapLabel;
+    if (lab && Number.isFinite(lab.x)) {
+      octx.save();
+      const lx = v.px(lab.x), ly = v.py(lab.y);
+      octx.font = '600 12px system-ui, sans-serif';
+      const tw = octx.measureText(lab.text).width;
+      octx.fillStyle = 'rgba(255,140,190,0.16)';
+      octx.strokeStyle = 'rgba(255,140,190,0.9)';
+      octx.lineWidth = 1;
+      const bw2 = tw + 16, bh2 = 20, bx2 = lx - bw2 / 2, by2 = ly - bh2 - 10;
+      octx.beginPath();
+      if (octx.roundRect) octx.roundRect(bx2, by2, bw2, bh2, 5); else octx.rect(bx2, by2, bw2, bh2);
+      octx.fill(); octx.stroke();
+      octx.fillStyle = 'rgba(255,190,215,0.98)';
+      octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      octx.fillText(lab.text, lx, by2 + bh2 / 2 + 0.5);
+      octx.restore();
+    }
     guides.concat(extra).forEach(g => {
       octx.save();
       octx.strokeStyle = 'rgba(255,140,190,0.95)';
@@ -18077,6 +18151,31 @@ showSplitPreview();
     if (window.__habSnapDrag === false) return { dx: 0, dy: 0, gx: null, gy: null };
     const v = H().view();
     const thr = 9 / (v.s || 1);
+    // 同尺寸的两块叠到一半以上：直接吸成完全重合
+    window.__habSnapLabel = null;
+    if (window.__habSnapCoincide !== false && window.__habCoincideOff !== true) {
+      const bw = box.r - box.l, bh = box.b - box.t;
+      const bx = (box.l + box.r) / 2, by = (box.t + box.b) / 2;
+      let best = null;
+      agents().forEach(a => {
+        if (a.kind !== 'weave' || skipIds.has(a.id)) return;
+        if (a.hidden) return;
+        const ro = Number(a.rot) || 0;
+        const c2 = Math.abs(Math.cos(ro)), s3 = Math.abs(Math.sin(ro));
+        const ahw = (a.w * c2 + a.h * s3) / 2, ahh = (a.w * s3 + a.h * c2) / 2;
+        if (Math.abs(ahw * 2 - bw) > 1.5 || Math.abs(ahh * 2 - bh) > 1.5) return;
+        const spanX = (bw / 2) + ahw, spanY = (bh / 2) + ahh;
+        if (spanX - Math.abs(bx - a.x) < spanX * 0.6) return;
+        if (spanY - Math.abs(by - a.y) < spanY * 0.6) return;
+        const ddx = a.x - bx, ddy = a.y - by;
+        const d = Math.hypot(ddx, ddy);
+        if (!best || d < best.d) best = { d, dx: ddx, dy: ddy, at: a };
+      });
+      if (best) {
+        window.__habSnapLabel = { x: best.at.x, y: best.at.y, text: '完全重合' };
+        return { dx: best.dx, dy: best.dy, gx: best.at.x, gy: best.at.y };
+      }
+    }
     const cand = [];
     agents().forEach(a => {
       if (a.kind !== 'weave' || skipIds.has(a.id)) return;
@@ -18201,6 +18300,7 @@ showSplitPreview();
       if (inEditMode() && sel.size < 2 && !groupOf(hit.id)) { pending = null; return; } // 编辑单块：交给原生
       const ids = moveSet(hit.id);
       own = { ids, base: baseOf(ids), start: p, anchor: hit.id };
+      if (window.__coincideLock) window.__coincideLock(hit);
     }, true);
     window.addEventListener('pointermove', (e) => {
       if (marquee) {
@@ -18269,7 +18369,7 @@ showSplitPreview();
       }
       if (marquee && marquee.armed) marqueeSelect();
       else { if (marquee && !marquee.add && sel.size) { sel.clear(); sig = ''; refresh(true); } marquee = null; }
-      pending = null; drag = null; own = null; guides = []; sig = '';
+      pending = null; drag = null; own = null; guides = []; sig = ''; window.__habSnapLabel = null; window.__habCoincideOff = false;
     }, true);
   }
 
@@ -18575,6 +18675,17 @@ showSplitPreview();
         o.cx += need;
         cur += o.hw * 2 + gap;
       });
+    } else if (kind === 'stack') {
+      const ref = ws.find(a => a.id === habitat.editId) || ws[0];
+      let diff = 0;
+      items.forEach(o => {
+        if (o.a === ref) return;
+        if (Math.abs(o.a.w - ref.w) > 1 || Math.abs(o.a.h - ref.h) > 1) diff++;
+        o.a.x = ref.x; o.a.y = ref.y;
+      });
+      alignSay(diff ? ('已把 ' + (items.length - 1) + ' 块叠到「' + (ref.name || '第一块') + '」上：尺寸不一样，只有中心重合，不是完全叠合。')
+                    : ('已把 ' + (items.length - 1) + ' 块完全重叠到「' + (ref.name || '第一块') + '」上：同尺寸，叠成一摞。'),
+        diff ? 'warn' : 'ok');
     } else if (kind === 'dy') {
       items.sort((p, q) => (p.cy - p.hh) - (q.cy - q.hh));
       const first = items[0], last = items[items.length - 1];
