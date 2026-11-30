@@ -4532,8 +4532,8 @@ if (window.parent !== window) {
         <option value="manual">手动逐块</option>
       </select></div>
       <div class="row"><label>顺序间隔</label><input type="number" id="habTlInterval" min="0" max="30" step="0.5" value="2" style="width:64px"> 秒</div>
-      <div class="row"><label>全场速度</label><input type="number" id="habTlSpeed" min="0.005" max="2" step="0.005" value="0.05" style="width:64px"> ×</div>
-      <p class="hab-note" style="margin:2px 0 0">默认 <b>0.05×</b>（一块 22 秒要织 440 秒）；最慢可以填到 <b>0.005×</b>（一块要织近一小时），做极慢长片用。</p>
+      <div class="row"><label style="flex:0 0 auto">全场速度</label><input type="number" id="habTlSpeed" min="0.005" max="2" step="0.005" value="0.05" style="width:52px;flex:0 0 52px"> ×<button type="button" id="habTlSpeedReset" title="把所有单块自己的「速度倍率」清成 1.00×，全部只跟这一个全场速度走" style="flex:0 0 auto;padding:4px 8px;font-size:11px;white-space:nowrap">清空单块</button></div>
+      <p class="hab-note" style="margin:2px 0 0">默认 <b>0.05×</b>（一块 22 秒要织 440 秒）；最慢可以填到 <b>0.005×</b>（一块要织近一小时），做极慢长片用。<br>单块另有「速度倍率」（右栏）；忘了改过哪几块就点「<b>清空单块</b>」，全部回 1.00× 跟这里走。</p>
       <div class="row"><label>片尾静止</label><input type="number" id="habTlTail" min="0" max="10" step="0.5" value="3" style="width:64px"> 秒</div>
       <div class="row"><label>模拟区间</label><input type="number" id="habTlStart" min="0" max="600" step="0.5" value="0" style="width:60px"> → <input type="number" id="habTlEnd" min="0.5" max="600" step="0.5" style="width:68px"> 秒</div>
       <div class="row"><button type="button" id="habTlAdopt">采用建议终点</button></div>
@@ -11410,7 +11410,9 @@ showSplitPreview();
           '<button type="button" class="mini' + (bodyOff ? ' off' : '') + '" data-act="body">蚕' + (bodyOff ? '：已隐藏' : '：显示中') + '</button>' +
           '<button type="button" class="mini' + (silkOff ? ' off' : '') + '" data-act="silk">丝' + (silkOff ? '：已隐藏' : '：显示中') + '</button>' +
           '</div>';
-      return '<div class="agent-card' + (a.id === habitat.selected ? ' on' : '') + '" data-id="' + a.id + '"><b>' + disp + '</b>' + tag + '<br><span class="hab-note">' + label + (a.bodyVisible ? '' : ' · 身体已隐藏') + '</span>' + tip + minis + '</div>';
+      const spBadge = (a.kind === 'weave' && Number.isFinite(a.speedScale) && Math.abs(a.speedScale - 1) > 1e-6)
+        ? ' · <b style="color:#f0b45a">单块 ' + a.speedScale.toFixed(2) + '×</b>' : '';
+      return '<div class="agent-card' + (a.id === habitat.selected ? ' on' : '') + '" data-id="' + a.id + '"><b>' + disp + '</b>' + tag + '<br><span class="hab-note">' + label + (a.bodyVisible ? '' : ' · 身体已隐藏') + spBadge + '</span>' + tip + minis + '</div>';
     }).join('');
     syncFieldStatus();
     syncRoutePanel();
@@ -11689,6 +11691,7 @@ showSplitPreview();
       const value = parseFloat(document.getElementById('habAdjSpeed').value);
       a.speedScale = Math.max(0.02, Math.min(3, Number.isFinite(value) ? value : 1));
       panelVal('habAdjSpeedVal', a.speedScale.toFixed(2) + '×');
+      renderList();   // 图层面板里标出「单块 ×0.40」这种，免得忘了谁改过
     });
     // r49：模拟编排（左栏）
     const tlModeEl = document.getElementById('habTlMode');
@@ -11699,6 +11702,24 @@ showSplitPreview();
     });
     bind('habTlInterval', () => { tl().interval = parseFloat(document.getElementById('habTlInterval').value); timelineChanged(); });
     bind('habTlSpeed', () => { tl().speed = parseFloat(document.getElementById('habTlSpeed').value); timelineChanged(); });
+    const tlSpeedResetEl = document.getElementById('habTlSpeedReset');
+    if (tlSpeedResetEl) tlSpeedResetEl.addEventListener('click', () => {
+      const odd = weaveUnits().filter(a => Number.isFinite(a.speedScale) && Math.abs(a.speedScale - 1) > 1e-6);
+      if (!odd.length) {
+        toast('所有单块的速度倍率都已经是 1.00×，全部跟着全场 ' + tl().speed.toFixed(3) + '× 走。', 'ok');
+        return;
+      }
+      const names = odd.slice(0, 6).map(a => a.id + ' ×' + a.speedScale.toFixed(2)).join('、');
+      if (!window.confirm('这 ' + odd.length + ' 块自己改过速度：' + names + (odd.length > 6 ? ' 等' : '') +
+        '\n要把它们全部清成 1.00×（跟着全场 ' + tl().speed.toFixed(3) + '× 走）吗？')) return;
+      pushUndo();
+      odd.forEach(a => { a.speedScale = 1; });
+      const cur = chosen();
+      if (cur && odd.indexOf(cur) >= 0) { panelSet('habAdjSpeed', 1); panelVal('habAdjSpeedVal', '1.00×'); }
+      timelineChanged();
+      renderList();
+      toast('已把 ' + odd.length + ' 块的单块速度清成 1.00×，现在全部跟全场 ' + tl().speed.toFixed(3) + '× 走。', 'ok');
+    });
     bind('habTlTail', () => { tl().tail = parseFloat(document.getElementById('habTlTail').value); timelineChanged(); });
     bind('habTlStart', () => {
       const v = parseFloat(document.getElementById('habTlStart').value);
