@@ -4821,7 +4821,7 @@ if (window.parent !== window) {
       <p class="hab-note" id="habFieldStatus">场地里现在还没有东西。</p>
       <button type="button" id="habAddWeave">放入织网单元</button>
       <button type="button" id="habAddOutline">按轮廓新建单元</button>
-      <button type="button" id="habAddMosaic">铺块群（≤20）</button>
+      <button type="button" id="habAddMosaic">铺块群 5×5（25 块同尺寸）</button>
       <button type="button" id="habDupUnit">原地复制单元（Ctrl+D）</button>
       <button type="button" id="habAddRandom">添加随机演示蚕</button>
       <button type="button" id="habHide">隐藏蚕体</button>
@@ -9139,53 +9139,49 @@ showSplitPreview();
     hint('轮廓单元已经建好；点「开始」让蚕在轮廓里织，或进编辑继续拖顶点。');
   }
 
-  // 铺块群：有上限的马赛克阵列（默认 6×6 网格里挑 ≤20 块，贴近参考图的块数与大小）
+  // 铺块群：5 列 × 5 排 = 25 块，全部同尺寸、按同一个缝对齐成一整片
+  // r49z-12：以前是随机挑六成、尺寸 ±5%、位置 ±4%，铺出来大小不一、看着松散；现在改成规整方阵
   function addWeaveMosaic() {
     const a = arenaSpec();
     const spanW = (a.kind === 'circle' ? a.r * 2 : a.hw * 2) * 0.98;
     const spanH = (a.kind === 'circle' ? a.r * 2 : a.hh * 2) * 0.98;
-    const cols = 5, rows = 5;
-    // 块的大小贴近参考图：单块约占场宽 1/4.5（参考图 1095px 宽、块≈245px）
-    const tile = Math.max(48, Math.min(340, Math.round(Math.min(spanW / 4.6, spanH / 4.6))));
-    const cap = 20;
+    const cols = 5, rows = 5, total = cols * rows;
+    const gap = 10;                                  // 块缝：25 块之间等距，横竖都是这 10px
+    const tile = Math.max(40, Math.min(420, Math.round(Math.min(
+      (spanW - gap * (cols - 1)) / cols,
+      (spanH - gap * (rows - 1)) / rows))));
+    const cap = 64;
     const existing = habitat.agents.filter(x => x.kind === 'weave').length;
-    if (existing >= cap) { toast('织网单元已经有 ' + existing + ' 个（上限 ' + cap + '），先删几个再铺。', 'err'); return; }
+    if (existing + total > cap) {
+      toast('织网单元上限 ' + cap + ' 块；现在已有 ' + existing + ' 块，放不下 ' + total + ' 块，先删几个再铺。', 'err');
+      return;
+    }
     pushUndo();
-    const cand = [];
+    let last = null, n = 0;
+    // 25 块一次性建完（每块 ≈20–30ms）。不要拆成逐帧建：逐帧会在中间反复重绘整个场景，反而慢一个数量级。
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < cols; i++) {
-        const x = (i - (cols - 1) / 2) * tile * 1.03;
-        const y = (j - (rows - 1) / 2) * tile * 1.03;
-        if (blocked(x, y)) continue;
-        cand.push({ x, y, i, j });
+        const x = (i - (cols - 1) / 2) * (tile + gap);
+        const y = (j - (rows - 1) / 2) * (tile + gap);
+        const agent = makeWeaveAgent(x, y);
+        agent.w = agent.h = tile;      // 同尺寸：25 块边长完全一样
+        agent.rot = 0;                 // 全部正放，方阵才会对齐
+        agent.gap = 8;
+        agent.strata = 2;
+        agent.worms = 6;
+        agent.shape = 'island';
+        agent.tone = 1;
+        agent.u = 0;
+        buildWeave(agent);
+        habitat.agents.push(agent);
+        last = agent;
+        n++;
       }
     }
-    // 打乱后按 60% 左右占有率取块，总数量不超过上限
-    for (let k = cand.length - 1; k > 0; k--) {
-      const r = Math.floor(Math.random() * (k + 1));
-      const tmp = cand[k]; cand[k] = cand[r]; cand[r] = tmp;
-    }
-    const want = Math.min(cap - existing, Math.max(9, Math.round(cand.length * 0.62)));
-    cand.slice(0, want).forEach(pos => {
-      // 块群不规则化：位置 ±4%、尺寸 ±5%、亮度随机（参考图里块边缘是轻微错位的）
-      const jx = (Math.random() - 0.5) * tile * 0.08;
-      const jy = (Math.random() - 0.5) * tile * 0.08;
-      const sz = tile * (0.95 + Math.random() * 0.10);
-      const agent = makeWeaveAgent(pos.x + jx, pos.y + jy);
-      agent.w = agent.h = Math.round(sz);
-      agent.gap = 8;
-      agent.strata = 2;
-      agent.worms = 6;
-      agent.shape = Math.random() < 0.72 ? 'island' : 'notchIsland';
-      agent.tone = 0.58 + Math.random() * 0.55;
-      agent.u = 0;
-      buildWeave(agent);
-      habitat.agents.push(agent);
-      habitat.selected = agent.id;
-    });
+    if (last) habitat.selected = last.id;
     renderList();
-    toast('已铺 ' + want + ' 块（' + cols + '×' + rows + ' 位阵里挑的，单元 ' + Math.round(tile) + 'px，上限 ' + cap + '）。', 'ok');
-    hint('块群是有上限的：5×5 位阵里挑出约六成，块大小一致、形状随机带大圆孔；每块都能单独拖/改形状/改亮度。');
+    toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大，横竖都按 ' + gap + 'px 的缝对齐。', 'ok');
+    hint('这 25 块是同一个尺寸的方阵：行列等距、边长一致。要整片接成没有缝的一张，先框选全部再点「接成一片」；单块仍可单独拖、改形状、改亮度。');
   }
 
   /* ===== r49u 织网单元旋转：绕自身中心转，角度存在 agent.rot 上（0 = 不转）===== */
