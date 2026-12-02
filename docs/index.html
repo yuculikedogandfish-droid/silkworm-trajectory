@@ -4822,8 +4822,19 @@ if (window.parent !== window) {
       <p class="hab-note" id="habFieldStatus">场地里现在还没有东西。</p>
       <button type="button" id="habAddWeave">放入织网单元</button>
       <button type="button" id="habAddOutline">按轮廓新建单元</button>
+      <div class="row" style="align-items:center;gap:8px;margin:6px 0 0">
+        <label style="font-size:12px;color:#cfe0d5">单块边长</label>
+        <input type="number" id="habMosaicTile" min="40" max="600" step="1" placeholder="自动铺满" style="width:104px">
+        <span style="font-size:12px;opacity:.7">px · 留空＝按场地算</span>
+      </div>
       <button type="button" id="habAddMosaic">铺块群 5×5（25 块同尺寸）</button>
       <button type="button" id="habDupUnit">原地复制单元（Ctrl+D）</button>
+      <div class="row" style="align-items:center;gap:8px;margin:6px 0 0">
+        <label style="font-size:12px;color:#cfe0d5">选中组缩放</label>
+        <input type="number" id="habScaleSel" min="10" max="400" step="5" value="120" style="width:84px">
+        <span style="font-size:12px;opacity:.7">%</span>
+        <button type="button" id="habScaleSelGo">等比缩放</button>
+      </div>
       <button type="button" id="habAddRandom">添加随机演示蚕</button>
       <button type="button" id="habHide">隐藏蚕体</button>
       <button type="button" id="habShow">显示蚕体</button>
@@ -9174,9 +9185,14 @@ showSplitPreview();
     const spanH = (a.kind === 'circle' ? a.r * 2 : a.hh * 2) * 0.98;
     const cols = 5, rows = 5, total = cols * rows;
     const gap = 10;                                  // 块缝：25 块等距，横竖都是这 10px（接成一片时会捏到 0）
-    const tile = Math.max(40, Math.min(420, Math.round(Math.min(
+    const tileAuto = Math.max(40, Math.min(600, Math.round(Math.min(
       (spanW - gap * (cols - 1)) / cols,
       (spanH - gap * (rows - 1)) / rows))));
+    // r49z-15：单块边长可以自己填（觉得自动算出来的 60 太小，就写 120）；留空＝按场地自动铺满
+    const tileEl = document.getElementById('habMosaicTile');
+    const tileAsk = tileEl ? Number(tileEl.value) : NaN;
+    const tileManual = Number.isFinite(tileAsk) && tileAsk >= 40;
+    const tile = Math.max(40, Math.min(600, Math.round(tileManual ? tileAsk : tileAuto)));
     pushUndo();
     /* r49z-13：连点两下「铺块群」不该叠成 50 块（有人就这么点出了 51 块，整页掉到十几帧）。
        上一批 25 块如果还整整齐齐没被动过 → 先收掉再铺；动过的（挪了/改了尺寸/转过/接过）当你的作品，一律不动。 */
@@ -9225,6 +9241,9 @@ showSplitPreview();
     if (last) habitat.selected = last.id;
     renderList();
     const totalNow = habitat.agents.filter(x => x.kind === 'weave').length;
+    if (tileManual && Math.abs(tile - tileAuto) > 1) {
+      hint('单块 ' + tile + 'px 是按你填的值铺的（自动铺满是 ' + tileAuto + 'px）。铺完想整体放大缩小：框选整片，在右栏「选中组缩放」填百分比（200＝放一倍）再点「等比缩放」。');
+    }
     toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大、' + gap + 'px 等距对齐；花纹每块都不同'
       + (replaced ? '（上一批 ' + replaced + ' 块已被替换）' : '') + '。', 'ok');
     hint('这 25 块尺寸一致、行列等距，孔洞与丝路各不相同。要整片接成没有缝的一张：先框选全部再点「接成一片」——它会先把 '
@@ -18165,6 +18184,7 @@ showSplitPreview();
   const octx = ov && ov.getContext('2d');
   let guides = [];
   let marquee = null;
+
   function resize() {
     const wrap = $('habWorldWrap'); const world = $('habWorld');
     if (!wrap || !ov) return;
@@ -18969,6 +18989,31 @@ showSplitPreview();
     ws.forEach(a => { delete a.seam; delete a.seamMode; });
     save(); sig = ''; refresh(true);
     say('已取消 '+ws.length+' 块的无缝。', 'ok');
+  });
+
+  /* ---------- 框选整组等比缩放（r49z-15） ---------- */
+  btn('habScaleSelGo', () => {
+    const ids = [...sel].filter(id => { const a = byId(id); return a && a.kind === 'weave'; });
+    if (!ids.length) { alert('先框选要缩放的织网块（拖框选整片，或点空白后 Ctrl+A）。'); return; }
+    const pct = Math.max(10, Math.min(400, Number(($('habScaleSel') || {}).value) || 100));
+    const k = pct / 100;
+    if (Math.abs(k - 1) < 0.005) { say('比例是 100%，没有变化。', 'warn'); return; }
+    const box = bboxOf(ids);
+    const cx0 = (box.l + box.r) / 2, cy0 = (box.t + box.b) / 2;
+    if (H().pushUndo) H().pushUndo();
+    ids.forEach(id => {
+      const a = byId(id);
+      if (!a || a.locked) return;
+      a.x = cx0 + (a.x - cx0) * k;
+      a.y = cy0 + (a.y - cy0) * k;
+      a.w = Math.max(16, a.w * k);
+      a.h = Math.max(16, a.h * k);
+      a.cache = new Map();
+      if (H().buildWeave) H().buildWeave(a);
+    });
+    sig = ''; refresh(true);
+    const one = byId(ids[0]);
+    say('选中的 ' + ids.length + ' 块已按 ' + pct + '% 等比缩放：每块约 ' + Math.round(one.w) + 'px，丝按新尺寸重织（不是把图拉大）。', 'ok');
   });
 
   /* ---------- 阵列复制 ---------- */
