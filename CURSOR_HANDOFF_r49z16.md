@@ -1,0 +1,341 @@
+# 蚕轨迹描图器 / Digital Habitat —— Cursor 交接文档（r49z-16）
+
+> 写于 2026-12-03。给在 Cursor 里接手的人／AI。读完这一份就能改代码、能验证、能发布。
+> 更细的历史（每一轮做了什么、为什么这么改）见 `H:\tool\数字蚕室-r49-模拟导演与成品预览-开发交接.md`（860 行，第 1–25 节）。
+> 仓库里原有的 `CURSOR_IMPLEMENTATION_HANDOFF.md` 已过期，以本文为准。
+
+---
+
+## 0. 一句话现状
+
+仓库里是一个**单文件、零构建、零依赖**的网页应用：`docs/index.html`（18,727 行 / 890,228 B），左边是蚕轨迹描图器，右边嵌入式「Digital Habitat 数字蚕室」（织网单元、孔洞、无缝成片、蚕、导演编排、取景框、导出）。当前版本 `r49z-16`，HEAD 提交 `097dcaf`，已发布在 GitHub Pages 且线上字节与哈希与本地一致。
+
+---
+
+## 1. 硬约束（违反任何一条都会把项目弄坏）
+
+1. **不引入构建步骤、不拆文件、不加 npm 依赖。** 全部逻辑在一个 HTML 的 13 个 `<script>` 块里，语法只用浏览器直接能跑的 ES2017 以内写法（沿用现有风格：`function`、`var/const`、字符串拼界面）。
+2. **三份副本必须完全一致**（页面是从 `docs/index.html` 发布的，另两份是给人直接打开的）：
+   - `docs/index.html`
+   - `editor/silkworm-tracer.html`
+   - `editor/蚕轨迹描图器.html`
+3. **纯前端、`file://` 也要能跑。** 任何 `fetch`／模块化／绝对路径资源都会让本地双击打不开。
+4. **工程数据结构只增不改**：`exportHabitat()` 存、`importHabitat()` 读，字段缺失要能兜底（老工程能打开）。
+5. **改 UI 文案要顺手改说明书** `docs/使用说明.html`（页脚版本号 + 对应小节），否则用户看到的和实际不一致。
+
+---
+
+## 2. 仓库与交付物
+
+| 项目 | 值 |
+| --- | --- |
+| 本地仓库 | `H:\tool\silkworm-trajectory` |
+| 远端 | `https://github.com/yuculikedogandfish-droid/silkworm-trajectory.git`（分支 `main`） |
+| 线上 | `https://yuculikedogandfish-droid.github.io/silkworm-trajectory/` |
+| 主程序 | `docs/index.html` — 890,228 B / SHA256 `492F2FE68AD8557EF03E3C602A62E619316BDDBEE948DFE679C0238207D61032` |
+| 说明书 | `docs/使用说明.html` — 2,101,000 B / SHA256 `EDD3594D…`（页脚 r49z-16，第 16 节讲过孔洞修复） |
+| 三副本 | 上述两份 editor 副本与 `docs/index.html` 逐字节相同 |
+| 历史提交 | `1e36760`(r49z-14) → `8423f9d`/`c495293`/`400d897`(r49z-15) → `3b979c4`/`ecbdda9`/`097dcaf`(r49z-16) |
+
+`docs/` 里另有 `路线织造.html`（独立旧页面，保留不动）、`蚕轨迹描图器_使用说明.pdf`（旧导出，不随版本更新）。
+
+---
+
+## 3. 架构地图（按行号从上到下，行号会漂移，请按名字 grep）
+
+| 区域 | 大约行 | 干什么 |
+| --- | --- | --- |
+| HTML 结构 + CSS | 1–~4800 | 左侧描图器面板、右侧 habitat 面板、`.row` 一行一个控件 |
+| 描图器逻辑 | ~800–7900 | 参考图识别、墙/丝路、轮廓、导出 |
+| `weaveCellSpecAt()` | 8056 | 随机生成一格的花纹规格：`notch`（缺口）、`islands`（大圆孔）、`outline` |
+| `weaveStrokePts()` | 8296 | 折线描边，`bez=true` 时用二次曲线过中点（丝更柔） |
+| `weaveThread()` | 8483 | 生成一根根丝的路径点（带壁面反弹、孔洞避让） |
+| `weaveCellContent()` | 8917 | **最核心**：一格的所有丝迹点 → `content{cell, paths, walls}`，含孔洞收口、跨孔加密、断弦 |
+| `holeFree / resolveOutOfHoles / clampCell / segHitsHole` | 9021–9147 | r49z-16 的孔洞合规层（见第 5 节） |
+| `buildWeave()` | 9209 | 建格：清缓存、生成 `(0,0)` 格、写 `agent.sample` |
+| `addWeaveMosaic()` | 9318 | 「铺块群 5×5」，读 `#habMosaicTile` 单块边长 |
+| `seamGroupFor()` | 9517 | 「接成一片」：把多块并成一张并集织场（`SEAM.map` 缓存） |
+| `drawWeave()` | 9605 | 每帧画一块：生长阶段画矢量，`u≈1` 走位图缓存 |
+| `weaveWallProject()` | 9956 | 把点推回孔缘/轮廓外的投影 |
+| `weaveRasterFor()` | 10159 | 离屏位图渲染 + `content.__rmap` 缓存表 |
+| `exportHabitat()` / `importHabitat()` | 15042 / 16280 | 工程存读 |
+| `window.__studioHabitat`（`H`） | 16483 | 调试/QA 钩子（第 7 节） |
+| 选择框 / 图层 / 分组 | ~18100–19200 | `window.__layerSel`（`set/clear/size/bbox/editing`） |
+| 右栏按钮事件 | 18800 起 | 每个按钮一个 `btn('id', fn)` |
+
+### 数据模型速查
+
+```js
+agent = {
+  id, kind: 'weave',
+  x, y, w, h,            // 世界坐标，中心点 + 尺寸
+  rot,                   // 弧度
+  seed, tone, coverage,  // 外观随机源
+  u,                     // 0..1 织到哪
+  gap,                   // 块缝（默认 6–10）
+  seam, seamMode,        // 无缝组 id / 'merge' | 'edge'
+  custom: { walls, paths, shapes },   // 手画覆盖：'0,0' 一格一份
+  cache: Map,            // weaveCellContent 的缓存，key 含尺寸/seed/tone/孔洞签名
+  mosaicBatch, mosaicHome,            // 铺块群用：批次 / 原始位置尺寸
+  hideSilk, tileField, strata
+}
+cell   = { w, h, ix, iy, notch, notchPts, islands[], holes[], outline }
+content= { __gid, cell, paths:[{pts:[{x,y}], a, b, custom?}], walls, seed, blank, dens, densMode, widthK }
+```
+
+---
+
+## 4. 渲染与缓存（改这里最容易踩坑）
+
+- **两套画法**：`u < 0.9999` 用矢量逐点描（会随 u 增长）；`u >= 1` 用 `weaveRasterFor()` 生成的离屏位图（每帧只 blit）。所以“看起来糊/闪”通常是位图分辨率问题，不是丝路问题。
+- **位图上限**：`pxW = clamp(格子在屏幕上的宽 * v.s, 256, 2048)`，导出时（`habitat.composing`）上限 4096。块很大时靠这个兜内存。
+- **位图缓存 key**：`content.__rmap` 按 key 存（LRU 18），`tone` 在 key 里按 0.05 归档。别退回单槽缓存，那会让 25 块每帧重画 25 遍（历史 bug：78ms/帧）。
+- **生长缓冲**：`agent.__growMap['i,j']`，key 里带 `content.__gid`。改丝向/密度重建 content 后必须换 gid，否则会接着旧图补画。
+- **兼容缓存**：`SEAM.map` 最多 4 组，key 里含孔洞签名、旋转、tone、u 相关项。改“接成一片”的几何一定要同步改 key，否则显示旧结果。
+- **性能预算**（本机实测，25 块）：默认单块 ~6.3ms/帧；单块 600px ~11.2ms/帧；单块 5000px ~34ms/帧；建组 ~11ms。超过 ~20ms 就要怀疑缓存失效。
+
+---
+
+## 5. 三个必须知道的“为什么”（别改回去）
+
+1. **孔洞合规层（r49z-16，最关键）**
+   孔是随机生成的，**会互相重叠**。旧写法“逐孔推出”会让点在两孔之间来回弹，最后仍留在孔里；后面的“夹进矩形”还会把点再拉回孔内。现在的顺序是：
+   先矩形/轮廓收口 → 再 `resolveOutOfHoles()`（`holeFree` 同时判**所有**孔/缺口/轮廓，留 1.2px 余量；不行就沿孔缘 48 角度 × 6 级半径采样取最近合法点；仍无解返回 `null`）。
+   最后整条折线再走一遍 `segHitsHole()` 总扫：相邻两点都在孔外、中间扎进孔里 >2px，就**断开成两段**。
+   验收口径：25 块 52 个孔 `孔内点 0 / 跨孔弦 0`；`接成一片` 后 52 个孔 `inside=0`、最小余量 1.25px。改孔相关逻辑后请重跑第 7 节的“孔洞体检”脚本。
+
+2. **接成一片的孔洞坐标**
+   `seamGroupFor()` 把每块孔换算到并集坐标系时必须减并集中心 `mcx/mcy`，不是只减组原点。少减这一下，对称方阵看不出来，一“捏缝”整片孔就整体偏移（历史 bug：孔里长丝）。
+
+3. **接成一片的进度**
+   `seam.u` 必须每帧从各块 `u` 取最小并刷新缓存命中时返回的 `info.u`。只在建组时算一次，会导致播放/拖时间轴时整组不长。
+
+---
+
+## 6. 改代码的固定动作（照做，别省）
+
+```
+1) 找锚点：Grep 函数名，不要靠行号（会漂）。
+2) 改完立刻：node --check 全部 <script>（第 7.1 节脚本）→ 期望 blocks 13 / bad 0。
+3) 任何改几何的行为都要 agent.cache = new Map() 再 buildWeave(agent)；
+   任何改显示的行为最后 sig = ''; refresh(true)（或 H().repaint()）。
+4) 破坏性编辑前 pushUndo()（撤销栈），按钮里调用 H().pushUndo() 也行。
+5) 三副本同步 + 说明书 + 版本号（r49z-NN）+ 交接文档追加一节。
+6) 发布按第 8 节，线上字节数与 SHA256 必须和本地一致才算完。
+```
+
+**风格要求**：中文注释写“为什么”（踩过什么坑），不写“做了什么”；新增 UI 放右栏对应分组里，一个 `div.row` 一行；提示优先用 `say()/toast()/hint()`，不要 `alert()`（除了明显的用户错误）。**交互设计原则：把参数决定权留给用户**（例如单块边长、缩放百分比都可填，留空走自动），并且尽量给“两个版本可切”而不是替他定死。
+
+---
+
+## 7. 本地调试手册（Playwright / CDP 都适用）
+
+### 7.1 语法检查（先跑这个）
+
+仓库里已经有 `tools/check-js.py`（本次交接一并加上的），内容如下，`python tools/check-js.py` 即可：
+
+```python
+# -*- coding: utf-8 -*-
+import io, re, subprocess, os, tempfile
+P = r'H:\tool\silkworm-trajectory\docs\index.html'
+s = io.open(P, encoding='utf-8').read()
+blocks = re.findall(r'<script(?:[^>]*)>(.*?)</script>', s, re.S)
+print('blocks', len(blocks))
+bad = 0
+for i, b in enumerate(blocks):
+    if len(b.strip()) < 10: continue
+    f = os.path.join(tempfile.gettempdir(), 'chk_%d.js' % i)
+    io.open(f, 'w', encoding='utf-8').write(b)
+    r = subprocess.run(['node', '--check', f], capture_output=True, text=True)
+    if r.returncode != 0:
+        bad += 1
+        print('BLOCK %d FAIL' % i); print(r.stderr[:800])
+print('bad', bad)
+```
+
+期望输出 `blocks 13` / `bad 0`。注意：HTML 里内联的 `<script>` 块有 13 个，拆分检查能抓到 99% 的语法错。
+
+### 7.2 关键钩子（页面里 `H = window.__studioHabitat`）
+
+| 钩子 | 用途 |
+| --- | --- |
+| `H.agents()` | 全部对象（**函数**，返回活数组，可原地改 `x/y/w/h/u`） |
+| `H.repaint()` | 同步重绘（可用来计时） |
+| `H.buildWeave(a)` / `H.weaveCellContent(a, ix, iy)` | 重建 / 取某格内容（`content.paths` 是真相） |
+| `H.view()` | `{px, py, s, cx, cy}` 世界↔屏幕换算 |
+| `H.camPreviewRect()` / `H.camAspect()` / `H.camRes()` / `H.camFit()` | 取景框与导出分辨率 |
+| `H.export()` / `H.import(data)` | 工程存读往返 |
+| `H.seamInfo(id)` | 并集中心/尺寸/孔洞清单/units |
+| `H.seamProbe(id)` | 每个孔的“丝迹点 inside 数 + 最小余量” |
+| `H.seamRotAllState()` / `H.rotateUnits(ids, pivot, deg)` | 成片旋转 |
+| `H.cacheKeys(id)` / `H.cachedCell(id, ix, iy)` | 缓存排查 |
+| `window.__layerSel` | 选择集：`set(ids) / clear() / size() / bbox()` |
+
+### 7.3 三条通用脚本模板（`page.evaluate` 里直接用）
+
+```js
+// A. 干净场景 + 铺块群
+await page.goto('file:///H:/tool/silkworm-trajectory/docs/index.html');
+await page.evaluate(() => localStorage.clear());
+await page.reload(); await page.waitForTimeout(900);
+await page.evaluate(() => {
+  document.querySelector('#habMosaicTile').value = '600';   // 留空=自动铺满
+  document.querySelector('#habAddMosaic').click();
+});
+
+// B. 全选 + 接成一片
+await page.evaluate(() => {
+  const H = window.__studioHabitat;
+  window.__layerSel.set(H.agents().filter(a => a.kind === 'weave').map(a => a.id));
+  document.querySelector('#habSeamGo').click();
+});
+
+// C. 孔洞体检（改孔逻辑后必跑；期望 inside 全 0、chord 0）
+const r = await page.evaluate(() => {
+  const H = window.__studioHabitat;
+  let pointInside = 0, chordBad = 0;
+  H.agents().filter(a => a.kind === 'weave').forEach(a => {
+    const c = H.weaveCellContent(a, 0, 0);
+    const holes = (c.cell.islands || []).concat(c.cell.notch ? [c.cell.notch] : [])
+      .concat((c.cell.holes || []).filter(h => !h.pts));
+    c.paths.forEach(p => {
+      p.pts.forEach(q => holes.forEach(o => {
+        const rr = (o.r != null ? o.r : Math.max(o.rx || 0, o.ry || 0));
+        if (Math.hypot(q.x - o.cx, q.y - o.cy) - rr < 0) pointInside++;
+      }));
+      for (let i = 1; i < p.pts.length; i++) {
+        const A = p.pts[i - 1], B = p.pts[i], L = Math.hypot(B.x - A.x, B.y - A.y);
+        if (L < 1e-6) continue;
+        const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+        holes.forEach(o => {
+          const rr = (o.r != null ? o.r : Math.max(o.rx || 0, o.ry || 0));
+          let t = (o.cx - A.x) * ux + (o.cy - A.y) * uy; t = Math.max(0, Math.min(L, t));
+          const d = Math.hypot(A.x + ux * t - o.cx, A.y + uy * t - o.cy);
+          if (rr - 2 - d > 0.5 && t > 2 && t < L - 2) chordBad++;
+        });
+      }
+    });
+  });
+  return { pointInside, chordBad };
+});
+
+// D. 取色（判断某个世界坐标亮不亮；孔心应≈0）
+const lum = await page.evaluate(() => {
+  const H = window.__studioHabitat, v = H.view();
+  const ctx = document.querySelector('#habWorld').getContext('2d');
+  const d = ctx.getImageData(Math.round(v.px(0)), Math.round(v.py(0)), 1, 1).data;
+  return Math.round(0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2]);
+});
+```
+
+### 7.4 三个已踩过的坑（别重复踩）
+
+1. **合成 `PointerEvent` 不可靠**：`toWorld(e)` 与实际 `clientX` 口径不一致（实测 pointerdown 拿到 `p=(-126,-130)` 而预期 `(320,320)`）。要验证拖拽，用真实鼠标且先把画布滚进视口；否则优先“设 DOM 值 + `click()`”。
+2. **`u` 会被时间轴每帧重置**：`H.agents().forEach(a => a.u = 1)` 只在同一帧有效，截图前请在同一 `evaluate` 里 `repaint()` 后立刻 `toDataURL`/`getImageData`。
+3. **画布在页面下方**：截图前 `#habWorld.scrollIntoView({block:'center'})`，否则 clip 区常在视口外，`page.screenshot` 会报 “Clipped area is outside”。
+
+---
+
+## 8. 发布（Windows + 网络受限环境）
+
+```powershell
+cd H:\tool\silkworm-trajectory
+Copy-Item docs\index.html editor\silkworm-tracer.html -Force
+Copy-Item docs\index.html 'editor\蚕轨迹描图器.html' -Force
+Get-FileHash docs\index.html,editor\silkworm-tracer.html,'editor\蚕轨迹描图器.html' -Algorithm SHA256   # 三个必须一样
+
+git add -A
+git -c user.name="yuculikedogandfish-droid" -c user.email="yuculikedogandfish-droid@users.noreply.github.com" `
+    commit -m "r49z-NN: 一句话说清改了什么"
+```
+
+推送要走隧道（直连会 TLS 断流）。**python 必须用全路径**，否则 `Start-Process` 会静默失败：
+
+```powershell
+$py='C:\Users\54364\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe'
+Start-Process $py -ArgumentList @('tools\gh-tunnel.py','--port','8899','--map','github.com=4.237.22.38,api.github.com=20.200.245.247') -WindowStyle Hidden
+Start-Sleep 6
+git -c http.proxy=http://127.0.0.1:8899 -c https.proxy=http://127.0.0.1:8899 -c http.version=HTTP/1.1 -c http.postBuffer=52428800 push origin main
+Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force
+```
+
+- `--map` 语法是 `host=IP,host=IP`，**不是** `IP:443:host`。
+- 可用 IP 轮换：`github.com` = `4.237.22.38` / `20.200.245.247` / `140.82.112.3`；`api.github.com` = `20.200.245.247` / `140.82.114.3`。
+- 报 `OpenSSL SSL_read: unexpected eof` 或 `Proxy CONNECT aborted` 就**换一个 IP 重试**（同一 IP 可能连上又断）。最多 3 轮，别死磕。
+
+线上核验（Pages 构建约 1–2 分钟，必须比字节 + SHA256）：
+
+```powershell
+$f="$env:TEMP\online.html"
+for($i=1;$i -le 10;$i++){
+  curl.exe -sL --http1.1 -H "Accept-Encoding: identity" --max-time 60 -o $f ('https://yuculikedogandfish-droid.github.io/silkworm-trajectory/index.html?cb=' + [guid]::NewGuid())
+  Start-Sleep 10
+  if((Get-Item $f).Length -eq (Get-Item docs\index.html).Length){ break }
+}
+(Get-FileHash $f -Algorithm SHA256).Hash; (Get-FileHash docs\index.html -Algorithm SHA256).Hash
+```
+
+说明书 `2.1MB`，一次常下不完，用 `curl -C -` 断点续传（同一个 URL 反复续）：
+
+```powershell
+curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g ('https://yuculikedogandfish-droid.github.io/silkworm-trajectory/使用说明.html?cb=' + [guid]::NewGuid())
+```
+
+---
+
+## 9. 待办 / 已知限制
+
+| 项 | 状态 |
+| --- | --- |
+| 拖选框四角等比缩放 | **没做**。四角手柄和单块编辑手柄抢事件，且 headless 下坐标口径对不上，已回滚。现有替代：右栏「整组缩放」百分比 + 按钮。若要做，建议只在“大框选模式”下出现手柄。 |
+| 块群很大时的性能 | 单块 600px 25 块 ~11ms/帧、5000px ~34ms/帧。超过建议减少块数，或调低 `strata` / 密度。 |
+| 孔里看到的淡直线/网格 | 是「显示场地格线」画在丝底下的参考线，取消勾选即消失；孔缘亮圈是壁痕，不是杂线。 |
+| 导出清晰度 | 位图上限编辑 2048 / 导出 4096；再往上拉近会糊。 |
+| 移动端 | 没有做触摸适配，移动端只能看。 |
+
+---
+
+## 10. 给 Cursor 的提示词模板（直接粘）
+
+**模板 A：修一个具体现象**
+
+```
+仓库：H:\tool\silkworm-trajectory（单文件应用 docs/index.html，18727 行，无构建）。
+现象：<用户在页面上的具体操作 + 看到的画面>。
+要求：
+1) 先用 Grep 找到相关函数（不要按行号），读清楚 weaveCellContent / drawWeave 这条链路。
+2) 只改必要的几行，保持 ES2017、零依赖；新增逻辑写中文注释说明“为什么”。
+3) 改完运行 tools/check-js.py，必须 blocks 13 / bad 0。
+4) 用 Playwright 打开 file:///H:/.../docs/index.html，localStorage.clear() 后复现，给出改前/改后的量化对比（亮度、点数、ms/帧）。
+5) 改完同步三副本 + 说明书页脚版本号 + 在 CURSOR_HANDOFF_r49z16.md 末尾追加一节说明根因。
+6) 不要自动 push，把改动和验证结果列给我确认。
+```
+
+**模板 B：加功能（UI）**
+
+```
+在右栏「操作」分组、<某个按钮> 上方加一个 <控件>，默认值 <x>，留空/无效时回落到自动值。
+交互要求：把参数决定权交给用户，不要替他定死；变更立即生效，不需要二次确认。
+实现要求：读参数 → 走 <函数> → pushUndo() → 清缓存 → repaint；文案与现有一致（中文、短句）。
+完成后给出：控件位置截图、默认/自定义两组的实际数值证明。
+```
+
+**模板 C：只做审查（不改代码）**
+
+```
+只审查，不要改代码：检查 docs/index.html 里 <模块> 的 <问题类型>（越界/缓存失效/性能/NPE）。
+输出格式：现象 → 证据（行号+代码片段+实测数字）→ 影响范围 → 建议改法（最小 diff）。
+没有实测证据的猜测请标注“待验证”。
+```
+
+---
+
+## 11. 文档索引
+
+| 文件 | 内容 |
+| --- | --- |
+| `CURSOR_HANDOFF_r49z16.md` | 本文：接手必读 |
+| `H:\tool\数字蚕室-r49-模拟导演与成品预览-开发交接.md` | 860 行历史台账（第 1–25 节，含 r49z-14/15/16 的根因、数据、命令） |
+| `docs/使用说明.html` | 面向用户的说明书（第 16 节是这次的孔洞修复） |
+| `SPEC_WEAVE_ENGINE_2026-11-16.md` | 早期织网引擎规格（部分已过时，看概念可以） |
+| `PLAN_LED_WEAVE_2026-11-16.md` | 早期 LED 织网计划（历史） |
