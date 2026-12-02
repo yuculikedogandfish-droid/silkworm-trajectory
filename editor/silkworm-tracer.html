@@ -4618,6 +4618,7 @@ if (window.parent !== window) {
       <div class="row" style="margin:8px 0 0;align-items:center;gap:8px;flex-wrap:wrap">
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamShow" checked style="flex:0 0 auto"> <span>显示取景框（导出就按这个框）</span></label>
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span>框内拖动＝平移取景（默认关，框内直接点选块）</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span>取景框跟着块群走（块一改框就跟着变；拖动框＝改手动）</span></label>
       </div>
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <button type="button" id="habCamFit">把块群装进框</button>
@@ -7694,6 +7695,7 @@ showSplitPreview();
     cam: null,
     camShow: true,
     camGrab: false,
+    camFollow: true,          // r49z-13：取景框跟着块群自动适配（手动拖框会关掉它）
     densMode: 'swarm',
     snapDrag: true,
     // r49：成品预览。为真时只画会出现在导出里的东西
@@ -9146,17 +9148,31 @@ showSplitPreview();
     const spanW = (a.kind === 'circle' ? a.r * 2 : a.hw * 2) * 0.98;
     const spanH = (a.kind === 'circle' ? a.r * 2 : a.hh * 2) * 0.98;
     const cols = 5, rows = 5, total = cols * rows;
-    const gap = 10;                                  // 块缝：25 块之间等距，横竖都是这 10px
+    const gap = 10;                                  // 块缝：25 块等距，横竖都是这 10px（接成一片时会捏到 0）
     const tile = Math.max(40, Math.min(420, Math.round(Math.min(
       (spanW - gap * (cols - 1)) / cols,
       (spanH - gap * (rows - 1)) / rows))));
-    const cap = 64;
-    const existing = habitat.agents.filter(x => x.kind === 'weave').length;
-    if (existing + total > cap) {
-      toast('织网单元上限 ' + cap + ' 块；现在已有 ' + existing + ' 块，放不下 ' + total + ' 块，先删几个再铺。', 'err');
-      return;
-    }
     pushUndo();
+    /* r49z-13：连点两下「铺块群」不该叠成 50 块（有人就这么点出了 51 块，整页掉到十几帧）。
+       上一批 25 块如果还整整齐齐没被动过 → 先收掉再铺；动过的（挪了/改了尺寸/转过/接过）当你的作品，一律不动。 */
+    let replaced = 0;
+    const batches = [];
+    habitat.agents.forEach(x => { if (x.kind === 'weave' && x.mosaicBatch && batches.indexOf(x.mosaicBatch) < 0) batches.push(x.mosaicBatch); });
+    batches.forEach(bid => {
+      const grp = habitat.agents.filter(x => x.kind === 'weave' && x.mosaicBatch === bid);
+      const pristine = grp.length === total && grp.every(x => x.mosaicHome &&
+        Math.abs(x.x - x.mosaicHome.x) < 0.6 && Math.abs(x.y - x.mosaicHome.y) < 0.6 &&
+        Math.abs(x.w - x.mosaicHome.w) < 0.6 && Math.abs(x.h - x.mosaicHome.w) < 0.6 &&
+        Math.abs(Number(x.rot) || 0) < 0.001 && !x.seam && !(x.hideSilk));
+      if (!pristine) return;
+      grp.forEach(x => { const k = habitat.agents.indexOf(x); if (k >= 0) habitat.agents.splice(k, 1); });
+      replaced += grp.length;
+    });
+    if (habitat.selected && !habitat.agents.some(x => x.id === habitat.selected)) habitat.selected = null;
+    const batch = 'ms' + Date.now().toString(36);
+    const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
+    // 每块的花纹都重新掷一次：尺寸完全一样，但孔洞大小/位置、丝路、厚薄、亮度各不相同
+    const shapes = ['island', 'island', 'island', 'notchIsland', 'notchIsland'];
     let last = null, n = 0;
     // 25 块一次性建完（每块 ≈20–30ms）。不要拆成逐帧建：逐帧会在中间反复重绘整个场景，反而慢一个数量级。
     for (let j = 0; j < rows; j++) {
@@ -9167,11 +9183,14 @@ showSplitPreview();
         agent.w = agent.h = tile;      // 同尺寸：25 块边长完全一样
         agent.rot = 0;                 // 全部正放，方阵才会对齐
         agent.gap = 8;
-        agent.strata = 2;
-        agent.worms = 6;
-        agent.shape = 'island';
-        agent.tone = 1;
+        agent.shape = shapes[Math.floor(Math.random() * shapes.length)];
+        agent.strata = Math.round(rnd(1, 3));
+        agent.worms = Math.round(rnd(4, 8));
+        agent.coverage = rnd(0.48, 0.76);
+        agent.tone = rnd(0.86, 1.12);
         agent.u = 0;
+        agent.mosaicBatch = batch;
+        agent.mosaicHome = { x: x, y: y, w: tile };
         buildWeave(agent);
         habitat.agents.push(agent);
         last = agent;
@@ -9180,8 +9199,12 @@ showSplitPreview();
     }
     if (last) habitat.selected = last.id;
     renderList();
-    toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大，横竖都按 ' + gap + 'px 的缝对齐。', 'ok');
-    hint('这 25 块是同一个尺寸的方阵：行列等距、边长一致。要整片接成没有缝的一张，先框选全部再点「接成一片」；单块仍可单独拖、改形状、改亮度。');
+    const totalNow = habitat.agents.filter(x => x.kind === 'weave').length;
+    toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大、' + gap + 'px 等距对齐；花纹每块都不同'
+      + (replaced ? '（上一批 ' + replaced + ' 块已被替换）' : '') + '。', 'ok');
+    hint('这 25 块尺寸一致、行列等距，孔洞与丝路各不相同。要整片接成没有缝的一张：先框选全部再点「接成一片」——它会先把 '
+      + gap + 'px 的缝捏到 0，再让丝整片穿过。'
+      + (totalNow > 60 ? ' 现在一共 ' + totalNow + ' 块：块越多越吃性能，动画会明显变慢。' : ''));
   }
 
   /* ===== r49u 织网单元旋转：绕自身中心转，角度存在 agent.rot 上（0 = 不转）===== */
@@ -9605,99 +9628,115 @@ showSplitPreview();
       }
       // 线宽用「世界单位 × 屏幕缩放」，与织满位图完全同一口径（否则完成瞬间会变暗）
       const baseW = Math.max(0.35, 1.15 * look.width * v.s * (content.widthK || 1));
-      // 按丝的实际长度顺序推进：蚕是一根一根往前织，不是整块同时长
       const cum = weavePathCum(content);
       const target = lu * cum.total;
-      let headPt = null;
-      // 柔雾 + 分层丝线：同一段画法既可以直接画在画布上，也可以先画进离屏再压交叉亮度
       const softK = silkSoftLevel();
       const crossK = silkCrossLevel();
-      const paintInto = (g, mapPt, lwK) => {
-        const kLW = Number.isFinite(lwK) ? lwK : 1;
-        let head = null;
-        // 柔雾只铺一遍（全量，不做位移），负责丝层的空气感；柔度越高越宽越厚
-        g.lineWidth = baseW * (1.6 + 1.9 * softK) * kLW;
-        eachIdx((idx, p) => {
-          const start = cum.acc[idx];
-          if (start >= target) return;
-          g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, look.gain).toFixed(2) + ')';
-          g.beginPath();
-          weaveStrokePts(g, p.pts, q => mapPt(q.x, q.y), silkBezierOn());
-          g.stroke();
-        });
-        // 分层：按带序号分给不同层，每层丝线集合不同、只有亚像素级错位
-        // （不再把同一套线整层平移复制，避免"两层一样的图叠在一起"的鬼影）
-        for (let L = 0; L < strata; L++) {
-          const off = (L - (strata - 1) / 2) * cw * 0.006;
-          const lTone = 1 - L * 0.12;
-          g.lineWidth = baseW * (1 - L * 0.08) * kLW;
-          eachIdx((idx, p) => {
-            if ((p.b != null ? p.b : idx) % strata !== L) return;
-            const start = cum.acc[idx];
-            if (start >= target) return;
-            const frac = Math.min(1, (target - start) / (cum.seg[idx] || 1));
-            const n = Math.max(2, Math.floor(p.pts.length * frac));
-            const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, look.gain);
-            g.strokeStyle = 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')';
-            g.beginPath();
-            weaveStrokePts(g, p.pts, q => mapPt(q.x + off, q.y + off), silkBezierOn(), n);
-            g.stroke();
-            if (L === strata - 1) head = p.pts[Math.min(p.pts.length - 1, Math.max(0, n - 1))];
-          });
-        }
-        return head;
-      };
-      const mapMain = (x, y) => ({ x: v.px(ox + x), y: v.py(oy + y) });
-      // r49z-7：多蚕同时织——同一格拆成 K 只蚕，各织自己那几根，同时往前推；吐丝头也跟着变成 K 个
       const densMode = habitat.densMode || 'swarm';
       const densNow = Math.max(1, (look.pathBoost || 1) * (typeof unitQuantity === 'function' ? unitQuantity(agent) : 1));
       const swarmK = densMode === 'swarm' ? Math.max(1, Math.min(12, Math.round(densNow))) : 1;
-      const swarmHeads = [];
-      if (swarmK > 1) {
-        const groups = weaveSwarmGroups(content, swarmK);
-        groups.forEach(g => {
-          if (!g.paths.length) return;
-          const target = lu * (g.total || 1);
-          // 柔雾：每只蚕负责的那几根各铺一遍（口径同单蚕）
-          g.lineWidth = baseW * (1.6 + 1.9 * softK);
-          g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, look.gain).toFixed(2) + ')';
-          let acc0 = 0;
-          g.paths.forEach((p, ii) => {
-            if (acc0 < target) {
-              g.beginPath();
-              weaveStrokePts(g, p.pts, q => mapMain(q.x, q.y), silkBezierOn());
-              g.stroke();
-            }
-            acc0 += g.lens[ii];
-          });
-          // 一根根的丝：这只蚕当前织到哪就画到哪（分层与单蚕同一套，只是各层只取自己那几根）
-          let head = null;
-          for (let L = 0; L < strata; L++) {
-            const off = (L - (strata - 1) / 2) * cw * 0.006;
-            const lTone = 1 - L * 0.12;
-            g.lineWidth = baseW * (1 - L * 0.08);
-            let acc = 0;
-            g.paths.forEach((p, ii) => {
-              const seg = g.lens[ii] || 1;
-              const band = (p.b != null ? p.b : ii);
-              if (acc < target && band % strata === L) {
-                const frac = Math.min(1, (target - acc) / seg);
-                const n = Math.max(2, Math.floor(p.pts.length * frac));
-                g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, look.gain).toFixed(2) + ')';
-                g.beginPath();
-                weaveStrokePts(g, p.pts, q => mapMain(q.x + off, q.y + off), silkBezierOn(), n);
-                g.stroke();
-                if (L === strata - 1) head = p.pts[Math.min(p.pts.length - 1, Math.max(0, n - 1))];
-              }
-              acc += seg;
-            });
-          }
-          if (head) swarmHeads.push(head);
-        });
-        headPt = swarmHeads[0] || null;
-      } else {
-        headPt = paintInto(ctx, mapMain, 1);
+      /* r49z-13：生长阶段只画「这一帧新长出来的那一小段」，不再每帧把整格几万个点全部重画。
+         实测 25 块 u=0.5 原来 25ms/帧、50 块 60ms/帧（≈15fps）；现在块多也不卡。
+         线宽 / 透明度 / 叠色 / 分层偏移全部沿用原来那套口径，外观没有改。 */
+      const visW = seam ? awb : (edgeMode ? cw : Math.max(1, cw - gap));
+      const visH = seam ? ahb : (edgeMode ? ch : Math.max(1, ch - gap));
+      const visX0 = seam ? (axb - ox) : (edgeMode ? -cw / 2 : -cw / 2 + gap / 2);
+      const visY0 = seam ? (ayb - oy) : (edgeMode ? -ch / 2 : -ch / 2 + gap / 2);
+      const cvW = Math.max(1, Math.round(visW * v.s)), cvH = Math.max(1, Math.round(visH * v.s));
+      // 生长缓冲封顶 1400px：导出或把取景框拉近时，一块可能被画到几千像素，
+      // 25 张全尺寸离屏会吃光内存；生长阶段用稍低的缓冲、织满后仍换成全分辨率位图，肉眼几乎看不出。
+      const gk = Math.min(1, 1400 / Math.max(cvW, cvH));
+      const bw = Math.max(1, Math.round(cvW * gk)), bh = Math.max(1, Math.round(cvH * gk));
+      const gsx = bw / Math.max(0.001, visW), gsy = bh / Math.max(0.001, visH);
+      const gkey = [agent.id, cw, ch, Math.round(visW * 100), Math.round(visH * 100), seed, strata, light, tone,
+        look.width, look.gain, look.rgb, look.comp, softK, silkBezierOn(), swarmK, bw, bh,
+        edgeMode ? 'e' : '', seam ? ('s' + agent.seam) : ''].join('|');
+      let grow = agent.__grow;
+      if (!grow || grow.key !== gkey || target < grow.t - 1e-9) {
+        const cv = document.createElement('canvas');
+        cv.width = bw; cv.height = bh;
+        const gc0 = cv.getContext('2d');
+        gc0.lineCap = 'round'; gc0.lineJoin = 'round';
+        grow = agent.__grow = { key: gkey, cv: cv, g: gc0, t: 0 };
       }
+      const gctx = grow.g;
+      const t0 = grow.t, t1 = Math.max(t0, target);
+      const bez = silkBezierOn();
+      const toG = (x, y) => ({ x: (x - visX0) * gsx, y: (y - visY0) * gsy });
+      const strokeRun = (p, n0, n1, offX, offY, color) => {
+        const cnt = n1 - n0;
+        if (cnt < 2) return;
+        gctx.strokeStyle = color;
+        gctx.beginPath();
+        const f0 = toG(p.pts[n0].x + offX, p.pts[n0].y + offY);
+        gctx.moveTo(f0.x, f0.y);
+        if (!bez || cnt < 3) {
+          for (let k = 1; k < cnt; k++) {
+            const q = toG(p.pts[n0 + k].x + offX, p.pts[n0 + k].y + offY);
+            gctx.lineTo(q.x, q.y);
+          }
+        } else {
+          for (let k = 1; k < cnt - 1; k++) {
+            const b2 = toG(p.pts[n0 + k].x + offX, p.pts[n0 + k].y + offY);
+            const c2 = toG(p.pts[n0 + k + 1].x + offX, p.pts[n0 + k + 1].y + offY);
+            gctx.quadraticCurveTo(b2.x, b2.y, (b2.x + c2.x) / 2, (b2.y + c2.y) / 2);
+          }
+          const lastP = toG(p.pts[n1 - 1].x + offX, p.pts[n1 - 1].y + offY);
+          gctx.lineTo(lastP.x, lastP.y);
+        }
+        gctx.stroke();
+      };
+      const swarmHeads = [];
+      if (t1 > t0) {
+        gctx.globalCompositeOperation = look.comp;
+        gctx.globalAlpha = 1;
+        // ① 柔雾：每条丝「刚起步」的那一帧铺一遍（以前每帧都重铺同一层，效果一样，纯白烧 CPU）
+        gctx.lineWidth = baseW * (1.6 + 1.9 * softK);
+        const mistCol = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, look.gain).toFixed(2) + ')';
+        for (let idx = 0; idx < content.paths.length; idx++) {
+          const start = cum.acc[idx];
+          if (start < t0 || start >= t1) continue;
+          const p = content.paths[idx];
+          strokeRun(p, 0, p.pts.length, 0, 0, mistCol);
+        }
+        // ② 一根一根的丝：分层，每层只补 [t0,t1] 这一小段
+        const headAt = new Array(Math.max(1, swarmK)).fill(null);
+        for (let L = 0; L < strata; L++) {
+          const off = (L - (strata - 1) / 2) * cw * 0.006;
+          const lTone = 1 - L * 0.12;
+          gctx.lineWidth = baseW * (1 - L * 0.08);
+          for (let idx = 0; idx < content.paths.length; idx++) {
+            const p = content.paths[idx];
+            const band = (p.b != null ? p.b : idx);
+            if ((((band % strata) + strata) % strata) !== L) continue;
+            const start = cum.acc[idx], seg = cum.seg[idx] || 1;
+            if (start >= t1) continue;
+            const f0 = Math.max(0, Math.min(1, (t0 - start) / seg));
+            const f1 = Math.max(0, Math.min(1, (t1 - start) / seg));
+            if (f1 <= f0) continue;
+            const nAll = p.pts.length;
+            const n0 = Math.max(0, Math.floor(nAll * f0));
+            const n1 = Math.min(nAll, Math.ceil(nAll * f1));
+            if (n1 - n0 < 2) continue;
+            const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, look.gain);
+            strokeRun(p, n0, n1, off, off, 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')');
+            if (L === strata - 1) {
+              const K = Math.max(1, swarmK);
+              const gi = ((band % K) + K) % K;
+              headAt[gi] = p.pts[Math.min(nAll - 1, n1 - 1)];
+            }
+          }
+        }
+        grow.t = t1;
+        headAt.forEach(hq => { if (hq) swarmHeads.push(hq); });
+      }
+      const headPt = swarmHeads[0] || null;
+      // 整块贴回主画布（叠色 / 覆盖口径与原来一致）
+      ctx.save();
+      ctx.globalCompositeOperation = look.comp;
+      ctx.globalAlpha = 1;
+      ctx.drawImage(grow.cv, v.px(ox + visX0), v.py(oy + visY0), cvW, cvH);
+      ctx.restore();
       if (crossK < 0.995) {
         silkCrossCap(ctx, content, light, look, crossK,
           v.px(ox - cw / 2) + gap / 2 * v.s, v.py(oy - ch / 2) + gap / 2 * v.s,
@@ -10610,6 +10649,8 @@ showSplitPreview();
     return Math.max(0.05, (r.w || 4) / (r.h || 3));
   }
   function camRect() {
+    // r49z-13：跟随模式＝永远走「自动构图」，铺块群 / 改尺寸 / 对齐 / 接成一片，框都跟着变
+    if (habitat.camFollow !== false) return null;
     const c = habitat.cam;
     if (!c || !(c.w > 1)) return null;
     const asp = camAspect();
@@ -10651,6 +10692,7 @@ showSplitPreview();
     const bw = Math.max(1, r - l), bh = Math.max(1, b - t);
     const w = Math.max(bw, bh * asp) * 1.08;
     habitat.cam = { x: (l + r) / 2, y: (t + b) / 2, w: w, h: w / asp };
+    habitat.camFollow = false;      // 手动装一次框 = 锁定，不再跟着块群走
     syncCamUI();
   }
   function bindHoleUI() {
@@ -10680,14 +10722,29 @@ showSplitPreview();
     if (grabBox) grabBox.addEventListener('change', () => { habitat.camGrab = !!grabBox.checked; });
     const fitB = document.getElementById('habCamFit');
     if (fitB) fitB.addEventListener('click', () => { camFitToBlocks(); toast('已把块群装进取景框（导出按这个框出图）。', 'ok'); });
+    const fbox = document.getElementById('habCamFollow');
+    if (fbox) fbox.addEventListener('change', () => {
+      habitat.camFollow = !!fbox.checked;
+      if (habitat.camFollow) {
+        habitat.cam = null;
+        toast('取景框开始跟着块群走：改块、铺块群、接成一片，框都跟着变。', 'ok');
+      } else {
+        const ar = camAutoRect();
+        habitat.cam = ar ? { x: ar.x + ar.w / 2, y: ar.y + ar.h / 2, w: ar.w, h: ar.h } : null;
+        toast('取景框锁成现在这样，改块也不会再动它（想恢复就再把左边勾上）。', 'ok');
+      }
+      syncCamUI();
+    });
     const rs = document.getElementById('habCamReset');
-    if (rs) rs.addEventListener('click', () => { habitat.cam = null; syncCamUI(); toast('已取消取景，导出回到「自动适配块群」。', 'ok'); });
+    if (rs) rs.addEventListener('click', () => { habitat.cam = null; habitat.camFollow = true; syncCamUI(); toast('已取消取景：回到「自动适配块群」，并重新跟着块群走。', 'ok'); });
   }
   function syncCamUI() {
     const box = document.getElementById('habCamShow');
     if (box) box.checked = !!habitat.camShow;
     const grabBox = document.getElementById('habCamGrab');
     if (grabBox) grabBox.checked = !!habitat.camGrab;
+    const followBox = document.getElementById('habCamFollow');
+    if (followBox) followBox.checked = habitat.camFollow !== false;
     const info = document.getElementById('habCamInfo');
     if (info) {
       const r = ledResolve();
@@ -10712,9 +10769,12 @@ showSplitPreview();
               : '占比合适。再拉近会更清楚，但会裁掉边缘；嫌整体糊优先调高码率。');
         }
       }
+      const follow = habitat.camFollow !== false;
       info.textContent = '取景框比例＝' + r.w + '×' + r.h + '。拖四个角＝缩放取景（比例锁定）；框内默认点选块（勾「框内拖动」或按 Alt 才平移取景）；框外变暗。' +
-        (c ? '当前取景：' + Math.round(c.w) + ' × ' + Math.round(c.h) + '（世界单位），导出就按这个框出图。' + dpi
-           : '当前＝自动适配块群（没有锁取景）；拖动框或点「把块群装进框」就锁住。');
+        (follow
+          ? '当前＝跟着块群自动适配：块一改、铺一群、接成一片，框都跟着变。拖动框或点「把块群装进框」＝改成手动锁定。'
+          : (c ? '当前取景：' + Math.round(c.w) + ' × ' + Math.round(c.h) + '（世界单位），手动锁定，导出就按这个框出图。' + dpi
+               : '当前＝手动锁定（还没有框数据）。'));
     }
   }
 
@@ -12602,6 +12662,13 @@ showSplitPreview();
         // 现在只有四角＝缩放；框内要平移取景，得勾「框内拖动＝平移取景」或按住 Alt。
         const grabInside = insideCam && (habitat.camGrab || ev.altKey);
         if (hitC || grabInside) {
+          // r49z-13：一动手就说明要自己构图 → 关掉跟随，并把现在这个框锁成 cam
+          if (habitat.camFollow !== false) {
+            habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
+            habitat.camFollow = false;
+            try { syncCamUI(); } catch (_) {}
+            try { toast('取景框已改成手动（跟随块群已关闭）；想恢复就勾回「取景框跟着块群走」。', 'ok'); } catch (_) {}
+          }
           habitat.drag = {
             kind: 'cam', corner: hitC ? hitC.id : '',
             px0: p.x, py0: p.y, cam0: { x: cr.x, y: cr.y, w: cr.w, h: cr.h },
@@ -14433,6 +14500,7 @@ showSplitPreview();
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
       camGrab: !!habitat.camGrab,
+      camFollow: habitat.camFollow !== false,
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
       snapCoincide: window.__habSnapCoincide !== false,
@@ -16056,6 +16124,7 @@ showSplitPreview();
       : null;
     habitat.camShow = data.camShow !== false;
     habitat.camGrab = !!data.camGrab;
+    habitat.camFollow = data.camFollow !== false;
     habitat.densMode = data.densMode || 'swarm';
     window.__habSnapDrag = data.snapDrag !== false;
     habitat.snapDrag = window.__habSnapDrag;
@@ -18726,6 +18795,51 @@ showSplitPreview();
   /* ---------- 无缝相邻衔接 ---------- */
   let seamSeq = 0;
   const say = (m, k) => { try { const H0 = window.__studioHabitat; if (H0 && H0.toast) H0.toast(m, k); } catch (e) {} };
+  /* r49z-13：接成一片 / 只去缝 之前，先把「一格一格的缝」捏到 0。
+     以前只是把 gap 设成 0，块与块之间的几何距离还在：并集里那 10px 宽的条带不属于任何一块的窗口，
+     谁都不画 → 用户看到的就是「去缝了依旧有缝」。这里按列/行把 <=28 的缝平移吃掉，两块真正贴边，
+     窗口才拼得上；斜着摆的块不动（会把构图推歪）。返回捏掉的缝数。 */
+  function closeSeamGaps(list) {
+    const units = list.filter(a => a && a.kind === 'weave');
+    if (units.length < 2) return 0;
+    const rotK = (a) => (window.__weaveGeom ? window.__weaveGeom.rot(a) : (Number(a.rot) || 0));
+    const ok90 = (r) => Math.abs(Math.round(r / (Math.PI / 2)) * (Math.PI / 2) - r) < 2e-3;
+    if (!units.every(a => ok90(rotK(a)))) return 0;
+    const box = (a) => {
+      const r = rotK(a), cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
+      const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
+      return { l: a.x - hw, r: a.x + hw, t: a.y - hh, b: a.y + hh };
+    };
+    let closed = 0;
+    const pass = (axis) => {
+      const items = units.map(a => ({ a: a, b: box(a) }));
+      items.sort((p, q) => axis === 'x' ? (p.b.l + p.b.r) - (q.b.l + q.b.r) : (p.b.t + p.b.b) - (q.b.t + q.b.b));
+      const cols = [];
+      items.forEach(it => {
+        const c = axis === 'x' ? (it.b.l + it.b.r) / 2 : (it.b.t + it.b.b) / 2;
+        const last = cols[cols.length - 1];
+        if (last && Math.abs(c - last.c) <= 2) last.items.push(it);
+        else cols.push({ c: c, items: [it] });
+      });
+      if (cols.length < 2) return;
+      const shifts = new Array(cols.length).fill(0);
+      for (let i = 1; i < cols.length; i++) {
+        shifts[i] = shifts[i - 1];
+        const prev = cols[i - 1], cur = cols[i];
+        const prevMax = (axis === 'x' ? Math.max(...prev.items.map(k => k.b.r)) : Math.max(...prev.items.map(k => k.b.b))) + shifts[i - 1];
+        const curMin = (axis === 'x' ? Math.min(...cur.items.map(k => k.b.l)) : Math.min(...cur.items.map(k => k.b.t))) + shifts[i];
+        const g = curMin - prevMax;
+        if (g > 0.4 && g <= 28) { shifts[i] -= g; closed++; }
+      }
+      cols.forEach((col, i) => {
+        if (!shifts[i]) return;
+        col.items.forEach(k => { if (axis === 'x') k.a.x += shifts[i]; else k.a.y += shifts[i]; });
+      });
+    };
+    pass('x'); pass('y');
+    return closed;
+  }
+
   btn('habSeamGo', () => {
     const ws = selAgents().filter(a => a.kind === 'weave');
     if (ws.length < 2) { alert('先勾选两块以上相邻的织网单元（框选或列表里勾）。'); return; }
@@ -18755,18 +18869,22 @@ showSplitPreview();
       ws.forEach(a => { a.rot = 0; });
       say('按你的勾选，先把 ' + ws.length + ' 块摆正（旋转归零）再接。', 'warn');
     }
+    const closed = closeSeamGaps(ws);     // 先把 10px 这类「几何缝」贴紧，否则并集里那一条永远没人画
     const gid = 'sm' + (++seamSeq) + '_' + Date.now().toString(36);
     ws.forEach(a => { a.seam = gid; a.seamMode = 'merge'; a.gap = 0; a.tileField = false; });
     save(); sig = ''; refresh(true);
-    say('已把 '+n+' 块接成一片：缝上不再裁黑边，丝会连过去。', 'ok');
+    say('已把 ' + n + ' 块接成一片：缝上不再裁黑边，丝会连过去'
+      + (closed ? '（顺手把 ' + closed + ' 道块缝贴到 0，不然缝里永远是一条黑线）。' : '。'), 'ok');
   });
   btn('habSeamEdge', () => {
     const ws = selAgents().filter(a => a.kind === 'weave');
     if (ws.length < 2) { alert('先勾选两块以上相邻的织网单元。'); return; }
+    const closed = closeSeamGaps(ws);
     const gid = 'eg' + (++seamSeq) + '_' + Date.now().toString(36);
     ws.forEach(a => { a.seam = gid; a.seamMode = 'edge'; a.gap = 0; });
     save(); sig = ''; refresh(true);
-    say('已只去缝：每块还是自己的花纹，只是缝上不再裁黑边、边缘互相叠一点。', 'ok');
+    say('已只去缝：每块还是自己的花纹，只是缝上不再裁黑边、边缘互相叠一点'
+      + (closed ? '（已经把 ' + closed + ' 道块缝贴到 0）。' : '。'), 'ok');
   });
   btn('habSeamOff', () => {
     const ws = selAgents().filter(a => a.kind === 'weave' && a.seam);
