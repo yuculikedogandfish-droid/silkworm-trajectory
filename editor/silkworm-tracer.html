@@ -4824,7 +4824,7 @@ if (window.parent !== window) {
       <button type="button" id="habAddOutline">按轮廓新建单元</button>
       <div class="row" style="align-items:center;gap:8px;margin:6px 0 0">
         <label style="font-size:12px;color:#cfe0d5">单块边长</label>
-        <input type="number" id="habMosaicTile" min="40" max="600" step="1" placeholder="自动铺满" style="width:104px">
+        <input type="number" id="habMosaicTile" min="40" max="20000" step="1" placeholder="自动铺满" style="width:104px">
         <span style="font-size:12px;opacity:.7">px · 留空＝按场地算</span>
       </div>
       <button type="button" id="habAddMosaic">铺块群 5×5（25 块同尺寸）</button>
@@ -8991,6 +8991,70 @@ showSplitPreview();
     const holeCenters = (cell.islands || (cell.island ? [cell.island] : []))
       .concat(cell.notch ? [cell.notch] : [])
       .concat((Array.isArray(cell.holes) ? cell.holes : []).filter(h => !h.pts));
+    // r49z-16：把点从闭合多边形（手画的孔 / 缺口）里推到最近边外侧
+    const pushPolyOut = (pts, x, y, pad) => {
+      if (!pts || pts.length < 3) return null;
+      const inside = weaveInPoly(pts, x, y);
+      const dEdge = weavePolyDist(pts, x, y);
+      if (!inside && dEdge >= pad) return null;
+      let bx = x, by = y, bd = Infinity;
+      for (let i = 0, n = pts.length; i < n; i++) {
+        const q0 = pts[i], q1 = pts[(i + 1) % n];
+        const ex = q1.x - q0.x, ey = q1.y - q0.y;
+        const L2 = ex * ex + ey * ey || 1;
+        let t = ((x - q0.x) * ex + (y - q0.y) * ey) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const cx1 = q0.x + ex * t, cy1 = q0.y + ey * t;
+        const dd = Math.hypot(x - cx1, y - cy1);
+        if (dd < bd) { bd = dd; bx = cx1; by = cy1; }
+      }
+      let nx = x - bx, ny = y - by;
+      const L = Math.hypot(nx, ny) || 1e-6;
+      nx /= L; ny /= L;
+      if (inside) { nx = -nx; ny = -ny; }
+      return { x: bx + nx * (pad + 0.6), y: by + ny * (pad + 0.6) };
+    };
+    // r49z-16（真 bug）：孔洞是随机生成的，两个岛经常叠在一起。以前「先把点推出 A、再推出 B」
+    // 会来回弹：推出 A 落进 B，推出 B 又落回 A，于是孔里留下一小截杂线（实测最深插到孔内 53px）。
+    // 现在改成判「对全部孔都自由」的采样法：踩孔了就沿各孔缘按 48 个角度采样、半径逐级放大，
+    // 取最近的、对每个孔都留出 1.2px 余量、且仍在格内的一点。
+    const holeFree = (x, y, tol) => {
+      const t = tol == null ? 1.2 : tol;
+      for (let k = 0; k < holeCenters.length; k++) if (holeDistOut(holeCenters[k], x, y) < t) return false;
+      if (Array.isArray(cell.holes)) {
+        for (let k = 0; k < cell.holes.length; k++) {
+          const h = cell.holes[k];
+          if (!h.pts) continue;
+          const pts = h._curve || (h._curve = weaveNotchCurve(h.pts));
+          if (weaveInPoly(pts, x, y) || weavePolyDist(pts, x, y) < t) return false;
+        }
+      }
+      if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
+        const pts = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+        if (weaveInPoly(pts, x, y) || weavePolyDist(pts, x, y) < t) return false;
+      }
+      return true;
+    };
+    const resolveOutOfHoles = (x, y) => {
+      if (holeFree(x, y)) return { x, y };
+      let best = null, bestD = Infinity;
+      const sample = (o, grow) => {
+        const rx = holeRXY(o)[0], ry = holeRXY(o)[1];
+        for (let i = 0; i < 48; i++) {
+          const th = (i / 48) * Math.PI * 2;
+          const px = o.cx + Math.cos(th) * (rx + 2.6) * grow;
+          const py = o.cy + Math.sin(th) * (ry + 2.6) * grow;
+          if (Math.abs(px) > cwHalf + 2 || Math.abs(py) > chHalf + 2) continue;
+          if (!holeFree(px, py)) continue;
+          const d = Math.hypot(px - x, py - y);
+          if (d < bestD) { bestD = d; best = { x: px, y: py }; }
+        }
+      };
+      const crowded = holeCenters.filter(o => holeDistOut(o, x, y) < 1.5);
+      [1, 1.2, 1.45, 1.75, 2.1, 2.6].forEach(g => crowded.forEach(o => sample(o, g)));
+      if (best) return best;
+      return null;   // 孔几乎铺满整格：这个点干脆不画（见下面的分段处理）
+    };
     const clampCell = (x, y) => {
       let qx = Math.max(-cwHalf, Math.min(cwHalf, x));
       let qy = Math.max(-chHalf, Math.min(chHalf, y));
@@ -9005,6 +9069,12 @@ showSplitPreview();
           if (dd < bd) { bd = dd; bx = cx1; by = cy1; }
         }
         qx = bx; qy = by;
+      }
+      // 矩形/轮廓收口会把刚推出孔的点又拉回孔里（孔贴着块边时最常见），所以孔洞判定放在最后
+      if (!edgeMargin && (holeCenters.length || cell.notchPts)) {
+        const r = resolveOutOfHoles(qx, qy);
+        if (!r) return null;
+        qx = r.x; qy = r.y;
       }
       return { x: qx, y: qy };
     };
@@ -9034,13 +9104,18 @@ showSplitPreview();
       }
       return false;
     };
+    const extraPaths = [];
     paths.forEach(p => {
       const src = p.pts;
-      const out = [];
+      const runs = [];
+      let out = [];
+      const flush = () => { if (out.length >= 2) runs.push(out); out = []; };
       for (let i = 0; i < src.length; i++) {
         const q = clampCell(src[i].x, src[i].y);
+        if (!q) { flush(); continue; }
         const proj = weaveWallProject(cell, q.x, q.y, 1.6);
         const c = proj ? clampCell(proj.x, proj.y) : q;
+        if (!c) { flush(); continue; }
         const prev = out.length ? out[out.length - 1] : null;
         if (prev && (holeCenters.length || cell.outline || cell.notchPts)
             && (nearHole(prev.x, prev.y) || nearHole(c.x, c.y) || segCrossHole(prev, c))) {
@@ -9051,13 +9126,20 @@ showSplitPreview();
             const t = k / n;
             const mx = prev.x + (c.x - prev.x) * t, my = prev.y + (c.y - prev.y) * t;
             const pr = weaveWallProject(cell, mx, my, 1.6);
-            out.push(pr ? clampCell(pr.x, pr.y) : clampCell(mx, my));
+            const cc = pr ? clampCell(pr.x, pr.y) : clampCell(mx, my);
+            if (!cc) { flush(); break; }
+            out.push(cc);
           }
         }
         out.push(c);
       }
-      p.pts = out;
+      flush();
+      if (!runs.length) { p.pts = []; return; }
+      p.pts = runs[0];
+      for (let k = 1; k < runs.length; k++) extraPaths.push(Object.assign({}, p, { pts: runs[k] }));
     });
+    // 被孔切断的丝拆成独立几段：各自从头画，不会跨孔连成一根弦
+    for (let k = 0; k < extraPaths.length; k++) paths.push(extraPaths[k]);
     // r49z-6：密度越高、单根越细（√反比），否则 720 条同宽丝会把整格涂成一块纯白
     const content = {
       // 每次重建给一个新号：生长阶段的离屏缓冲要凭它判断「丝路整体换了」，否则会接着旧图往上补
@@ -9192,7 +9274,7 @@ showSplitPreview();
     const tileEl = document.getElementById('habMosaicTile');
     const tileAsk = tileEl ? Number(tileEl.value) : NaN;
     const tileManual = Number.isFinite(tileAsk) && tileAsk >= 40;
-    const tile = Math.max(40, Math.min(600, Math.round(tileManual ? tileAsk : tileAuto)));
+    const tile = Math.max(40, Math.min(20000, Math.round(tileManual ? tileAsk : tileAuto)));
     pushUndo();
     /* r49z-13：连点两下「铺块群」不该叠成 50 块（有人就这么点出了 51 块，整页掉到十几帧）。
        上一批 25 块如果还整整齐齐没被动过 → 先收掉再铺；动过的（挪了/改了尺寸/转过/接过）当你的作品，一律不动。 */
@@ -9242,7 +9324,10 @@ showSplitPreview();
     renderList();
     const totalNow = habitat.agents.filter(x => x.kind === 'weave').length;
     if (tileManual && Math.abs(tile - tileAuto) > 1) {
-      hint('单块 ' + tile + 'px 是按你填的值铺的（自动铺满是 ' + tileAuto + 'px）。铺完想整体放大缩小：框选整片，在右栏「选中组缩放」填百分比（200＝放一倍）再点「等比缩放」。');
+      hint('单块 ' + tile + 'px 是按你填的值铺的（自动铺满是 ' + tileAuto + 'px）。'
+        + (tile * cols + gap * (cols - 1) > spanW + 1 || tile * rows + gap * (rows - 1) > spanH + 1
+          ? '这个尺寸下块群会比场地大，四边会露到场地外——这是允许的，后面接成一片 / 缩放都照常。' : '')
+        + '铺完想整体放大缩小：框选整片，在右栏「整组缩放」填百分比（200＝放一倍）再点「等比缩放」。');
     }
     toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大、' + gap + 'px 等距对齐；花纹每块都不同'
       + (replaced ? '（上一批 ' + replaced + ' 块已被替换）' : '') + '。', 'ok');
