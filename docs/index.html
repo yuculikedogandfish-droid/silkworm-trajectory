@@ -9140,6 +9140,60 @@ showSplitPreview();
     });
     // 被孔切断的丝拆成独立几段：各自从头画，不会跨孔连成一根弦
     for (let k = 0; k < extraPaths.length; k++) paths.push(extraPaths[k]);
+    // r49z-16（第二道保险）：兜底扫一遍「跨孔直弦」。
+    // 加密逻辑只要漏一处（点恰好都在孔缘外 9px 判据之外、或中途被 null 打断），
+    // 画面上就会出现一根横穿孔洞的直线。这里直接对成品折线做判据：
+    // 只要一段的两端都在孔外、中间却扎进孔里 >2px，就把这根丝在该处断成两段，绝不横穿。
+    const segHitsHole = (A, B) => {
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const L2 = dx * dx + dy * dy;
+      if (L2 < 4) return false;
+      for (let k = 0; k < holeCenters.length; k++) {
+        const o = holeCenters[k];
+        const rr = (o.r != null ? o.r : Math.max(o.rx || 0, o.ry || 0)) - 2;
+        if (rr <= 1) continue;
+        let t = ((o.cx - A.x) * dx + (o.cy - A.y) * dy) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const ddx = A.x + dx * t - o.cx, ddy = A.y + dy * t - o.cy;
+        if (ddx * ddx + ddy * ddy < rr * rr) return true;
+      }
+      if (Array.isArray(cell.holes)) {
+        for (let k = 0; k < cell.holes.length; k++) {
+          const h = cell.holes[k];
+          if (!h.pts) continue;
+          const pts = h._curve || (h._curve = weaveNotchCurve(h.pts));
+          for (let q = 1; q <= 4; q++) {
+            const t = q / 5;
+            if (weaveInPoly(pts, A.x + dx * t, A.y + dy * t)) return true;
+          }
+        }
+      }
+      if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
+        const pts = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+        for (let q = 1; q <= 4; q++) {
+          const t = q / 5;
+          if (weaveInPoly(pts, A.x + dx * t, A.y + dy * t)) return true;
+        }
+      }
+      return false;
+    };
+    const splitPaths = [];
+    for (let pi = 0; pi < paths.length; pi++) {
+      const pp = paths[pi];
+      if (!pp.pts || pp.pts.length < 2) continue;
+      const runs = [];
+      let cur = [pp.pts[0]];
+      for (let i = 1; i < pp.pts.length; i++) {
+        const A = cur[cur.length - 1], B = pp.pts[i];
+        if (segHitsHole(A, B)) { if (cur.length >= 2) runs.push(cur); cur = [B]; }
+        else cur.push(B);
+      }
+      if (cur.length >= 2) runs.push(cur);
+      if (!runs.length) { pp.pts = []; continue; }
+      pp.pts = runs[0];
+      for (let k = 1; k < runs.length; k++) splitPaths.push(Object.assign({}, pp, { pts: runs[k] }));
+    }
+    for (let k = 0; k < splitPaths.length; k++) paths.push(splitPaths[k]);
     // r49z-6：密度越高、单根越细（√反比），否则 720 条同宽丝会把整格涂成一块纯白
     const content = {
       // 每次重建给一个新号：生长阶段的离屏缓冲要凭它判断「丝路整体换了」，否则会接着旧图往上补
