@@ -9001,6 +9001,28 @@ showSplitPreview();
       || (cell.outline && cell.outline.length >= 3 && weavePolyDist(cell.outline, x, y) < 9)
       || (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3 && weavePolyDist(cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts)), x, y) < 9)
       || (Array.isArray(cell.holes) && cell.holes.some(h => h.pts && weavePolyDist(h._curve || (h._curve = weaveNotchCurve(h.pts)), x, y) < 9));
+    // r49z-14：一根长弦「擦着孔边飞过去」时，两端都不在孔附近，以前就不加密，丝会直接横穿孔洞。
+    // 这里补一段判据：线段本身离孔（或缺口多边形）够近就当作要穿洞，照样就地加密、逐点贴回孔缘。
+    const segCrossHole = (a, b) => {
+      const ex = b.x - a.x, ey = b.y - a.y;
+      const L2 = ex * ex + ey * ey;
+      if (L2 < 1e-9) return false;
+      for (let k = 0; k < holeCenters.length; k++) {
+        const o = holeCenters[k];
+        const rr = (o.r != null ? o.r : Math.max(o.rx || 0, o.ry || 0)) + 9;
+        let t = ((o.cx - a.x) * ex + (o.cy - a.y) * ey) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const dx = a.x + ex * t - o.cx, dy = a.y + ey * t - o.cy;
+        if (dx * dx + dy * dy < rr * rr) return true;
+      }
+      if (cell.outline || cell.notchPts || (Array.isArray(cell.holes) && cell.holes.some(h => h.pts))) {
+        for (let k = 1; k <= 3; k++) {
+          const t = k / 4;
+          if (nearHole(a.x + ex * t, a.y + ey * t)) return true;
+        }
+      }
+      return false;
+    };
     paths.forEach(p => {
       const src = p.pts;
       const out = [];
@@ -9009,7 +9031,8 @@ showSplitPreview();
         const proj = weaveWallProject(cell, q.x, q.y, 1.6);
         const c = proj ? clampCell(proj.x, proj.y) : q;
         const prev = out.length ? out[out.length - 1] : null;
-        if (prev && (holeCenters.length || cell.outline || cell.notchPts) && (nearHole(prev.x, prev.y) || nearHole(c.x, c.y))) {
+        if (prev && (holeCenters.length || cell.outline || cell.notchPts)
+            && (nearHole(prev.x, prev.y) || nearHole(c.x, c.y) || segCrossHole(prev, c))) {
           // 两个点都在孔附近：中间插入若干点，逐点贴回孔缘，避免一根弦横穿孔洞
           const seg = Math.hypot(c.x - prev.x, c.y - prev.y);
           const n = Math.max(1, Math.min(24, Math.ceil(seg / 4)));
@@ -9026,6 +9049,8 @@ showSplitPreview();
     });
     // r49z-6：密度越高、单根越细（√反比），否则 720 条同宽丝会把整格涂成一块纯白
     const content = {
+      // 每次重建给一个新号：生长阶段的离屏缓冲要凭它判断「丝路整体换了」，否则会接着旧图往上补
+      __gid: (window.__weaveContentGid = (window.__weaveContentGid || 0) + 1),
       cell, paths, walls: weaveContour(cell), customWalls, seed, blank, dens, densMode,
       widthK: (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, dens), 0.5),
     };
@@ -9369,7 +9394,10 @@ showSplitPreview();
       const u = units[a.id];
       // 孔洞是在「这一格的局部系」里记的，挪进并集系要带上这块自己的朝向差 u.d（90° 的整数倍）
       const dc = Math.cos(u.d), ds = Math.sin(u.d);
-      const mv = (cx, cy) => ({ x: u.x + cx * dc - cy * ds, y: u.y + cx * ds + cy * dc });
+      // r49z-14：孔洞要落进「并集织场」的坐标系，而织场坐标是相对并集中心的（master.x = mcx）。
+      // 以前只减到组的原点 P，排版中心一偏离原点（比如接成一片时把 10px 缝捏掉、整片中心挪了 20），
+      // 孔洞就整体偏一段，丝直接长进画好的孔里。这里补上 -mcx / -mcy。
+      const mv = (cx, cy) => ({ x: (u.x - mcx) + cx * dc - cy * ds, y: (u.y - mcy) + cx * ds + cy * dc });
       const isl = cellA.islands || (cellA.island ? [cellA.island] : []);
       isl.forEach(o => {
         const q = mv(o.cx, o.cy);
@@ -9389,8 +9417,13 @@ showSplitPreview();
       + Math.round(w) + ',' + Math.round(h) + '|' + (src.seed >>> 0) + '|' + Math.round((src.tone || 1) * 100)
       + '|' + Math.round((src.coverage || 0.55) * 100) + '|' + Math.round((src.worms || 6)) + '|' + Math.round((src.strata || 1))
       + '|' + holesKey + '|b' + silkBalanceLevel().toFixed(2) + '|r' + Math.round(th * 1000) + ':' + mates.map(a => Math.round(weaveRotOf(a) * 180 / Math.PI)).join('.');
+    // r49z-14：接成一片后「整体织到哪一根」是每帧从各块 u 里取最小的，
+    // 以前只在建组那一刻算一次、之后命中缓存就原样返回 → 整组卡在合并时的进度不动。
+    // 这里每次命中都刷新一次 u，播放/拖时间轴才真的会继续长。
+    let umin = 1;
+    mates.forEach(a => { umin = Math.min(umin, Math.max(0, Number.isFinite(a.u) ? a.u : 0)); });
     const hit = SEAM.map.get(agent.seam);
-    if (hit && hit.key === key) return hit.info;
+    if (hit && hit.key === key) { hit.info.u = umin; return hit.info; }
     const master = Object.assign({}, src, {
       id: '__seam__' + agent.seam,
       x: mcx, y: mcy,
@@ -9405,8 +9438,6 @@ showSplitPreview();
     }
     const content = weaveCellContent(master, 0, 0);
     if (content.blank) content.blank = false;
-    let umin = 1;
-    mates.forEach(a => { umin = Math.min(umin, Math.max(0, Number.isFinite(a.u) ? a.u : 0)); });
     const info = { cx: master.x, cy: master.y, w: w, h: h, master: master, content: content, u: umin, rot: th, pivot: P, units: units };
     SEAM.map.set(agent.seam, { key: key, info: info });
     if (SEAM.map.size > 4) SEAM.map.delete(SEAM.map.keys().next().value);
@@ -9648,16 +9679,18 @@ showSplitPreview();
       const gk = Math.min(1, 1400 / Math.max(cvW, cvH));
       const bw = Math.max(1, Math.round(cvW * gk)), bh = Math.max(1, Math.round(cvH * gk));
       const gsx = bw / Math.max(0.001, visW), gsy = bh / Math.max(0.001, visH);
-      const gkey = [agent.id, cw, ch, Math.round(visW * 100), Math.round(visH * 100), seed, strata, light, tone,
+      const gkey = [agent.id, content.__gid, cw, ch, Math.round(visW * 100), Math.round(visH * 100), seed, strata, light, tone,
         look.width, look.gain, look.rgb, look.comp, softK, silkBezierOn(), swarmK, bw, bh,
         edgeMode ? 'e' : '', seam ? ('s' + agent.seam) : ''].join('|');
-      let grow = agent.__grow;
+      const gcell = i + ',' + j;
+      if (!agent.__growMap) agent.__growMap = Object.create(null);
+      let grow = agent.__growMap[gcell];
       if (!grow || grow.key !== gkey || target < grow.t - 1e-9) {
         const cv = document.createElement('canvas');
         cv.width = bw; cv.height = bh;
         const gc0 = cv.getContext('2d');
         gc0.lineCap = 'round'; gc0.lineJoin = 'round';
-        grow = agent.__grow = { key: gkey, cv: cv, g: gc0, t: 0 };
+        grow = agent.__growMap[gcell] = { key: gkey, cv: cv, g: gc0, t: 0 };
       }
       const gctx = grow.g;
       const t0 = grow.t, t1 = Math.max(t0, target);
@@ -9981,13 +10014,24 @@ showSplitPreview();
     const densMode = habitat.densMode || 'swarm';
     const densK2 = (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, Number.isFinite(densV) ? densV : 1), 0.45);
     const W0 = Math.max(256, Math.min(4096, Math.round(pxW || 512)));
-    const key = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + tone.toFixed(2) + '|' + layers
+    // tone 按 0.05 归档：接成一片时每块 tone 都是随机小数，一位一位都比就是 25 张互不相同的整张并集位图
+    const key = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + (Math.round(tone * 20) / 20).toFixed(2) + '|' + layers
       + '|' + look.width.toFixed(2) + '|' + look.gain.toFixed(2) + '|' + look.mode + '|w' + W0
       + '|' + (silkBezierOn() ? 'bez' : 'line') + '|s' + silkSoftLevel() + '|p' + pt
       + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3)
       + '|dm' + densMode;
-    const ckv = 'raster_' + pt, ckk = ckv + 'Key';
-    if (content[ckv] && content[ckk] === key) return content[ckv];
+    // r49z-14：位图缓存以前是「一格里只存一张」。接成一片时 25 块共用同一份并集织场、
+    // 但每块的亮度/色调不一样 → 每块都自带一个 key，互相把对方那张挤掉，
+    // 于是每帧 25 次重画整张并集（实测 78ms/帧，同一块单独画只要 2ms）。
+    // 改成一张表按 key 存，最近用到的排前面，上限 18 张。
+    const ckv = 'raster_' + pt;
+    if (!content.__rmap) content.__rmap = new Map();
+    const rk = ckv + '|' + key;
+    const hitRaster = content.__rmap.get(rk);
+    if (hitRaster) {
+      content.__rmap.delete(rk); content.__rmap.set(rk, hitRaster);
+      return hitRaster;
+    }
     const W = W0;
     const H = Math.max(64, Math.round(W0 * chX / cwX));
     const cv = document.createElement('canvas');
@@ -10058,8 +10102,8 @@ showSplitPreview();
       g.fillRect(0, 0, W, H);
       g.restore();
     }
-    content[ckv] = cv;
-    content[ckk] = key;
+    content.__rmap.set(rk, cv);
+    if (content.__rmap.size > 18) content.__rmap.delete(content.__rmap.keys().next().value);
     if (pt === 'all') { content.raster = cv; content.rasterKey = key; }
     return cv;
   }
@@ -14853,6 +14897,11 @@ showSplitPreview();
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
       seamRotAll: seamRotAllOn(),
+      // r49z-14：取景框是构图决定，必须跟工程一起存；import 早就会读这三项，以前导出漏了，
+      // 存盘再打开取景框会跳回「自动适配块群」。
+      cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
+      camShow: !!habitat.camShow,
+      camFollow: habitat.camFollow !== false,
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
       simTime: habitat.simTime,
@@ -16320,6 +16369,34 @@ showSplitPreview();
       const a = habitat.agents.find(z => z.id === id);
       const sh = a && a.custom && a.custom.shapes && a.custom.shapes['0,0'];
       return (sh && sh.islands) ? sh.islands.length : 0;
+    },
+    // QA：接成一片的并集织场（中心 / 尺寸 / 孔洞），用来核对每一格的孔到底落在哪
+    seamInfo: (id) => {
+      const a = habitat.agents.find(z => z.id === id);
+      const g = a && a.seam ? seamGroupFor(a) : null;
+      if (!g) return null;
+      const hs = (g.content.cell.holes || []).map(h => h.pts
+        ? { poly: h.pts.length, x: h.pts[0].x, y: h.pts[0].y }
+        : { x: h.cx, y: h.cy, r: (h.r != null ? h.r : h.rx) });
+      return { cx: g.cx, cy: g.cy, w: g.w, h: g.h, rot: g.rot, holes: hs,
+        units: g.units, paths: g.content.paths.length };
+    },
+    // QA：量一下并集织场里「丝迹点离孔心最近多少」，用来判断丝有没有真的钻进孔
+    seamProbe: (id) => {
+      const a = habitat.agents.find(z => z.id === id);
+      const g = a && a.seam ? seamGroupFor(a) : null;
+      if (!g) return null;
+      const hs = (g.content.cell.holes || []).filter(h => !h.pts);
+      return hs.map(h => {
+        const r = (h.r != null ? h.r : h.rx);
+        let inside = 0, minD = Infinity;
+        g.content.paths.forEach(p => p.pts.forEach(q => {
+          const d = Math.hypot(q.x - h.cx, q.y - h.cy) - r;
+          if (d < 0) inside++;
+          if (d < minD) minD = d;
+        }));
+        return { x: +h.cx.toFixed(1), y: +h.cy.toFixed(1), r: +r.toFixed(1), inside, margin: +minD.toFixed(2) };
+      });
     },
     // QA：手柄几何（旋转后也应该是"丝在哪、手柄就在哪"）
     handles: (id, ix, iy) => {
