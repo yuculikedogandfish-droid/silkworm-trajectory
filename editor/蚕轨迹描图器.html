@@ -19464,24 +19464,38 @@ showSplitPreview();
     const gap = Math.max(0, Math.min(3000, Number.isFinite(gapWorld) ? gapWorld : 0));
     const F = seamLocalFrame(units);
     const its = units.map(a => Object.assign({ a: a }, F.toLocal(a)));
-    // 分列：按 x 中心聚，2 单位以内算同一列
+    // 分列：按 x 中心聚。容差随块宽自适应（约 0.35×块宽，最小 2 单位）。
+    // 原来是写死 2 单位：块的位置只要有一点抖动（手工拖放、阵列缝不是整数、旋转块的投影差），
+    // 同一列就会被拆成好几列，10×10 会被摊成一条又长又薄的带子（列数变多 + 每列都加一次缝）。
     const cols = [];
     its.slice().sort((p, q) => p.cx - q.cx).forEach(it => {
       const last = cols[cols.length - 1];
-      if (last && Math.abs(it.cx - last.cx) <= 2) last.items.push(it);
-      else cols.push({ cx: it.cx, items: [it] });   // cx 要记在列上，否则下一块永远比不到（NaN）→ 每块各成一列
+      const tol = last ? Math.max(2, (last.hw + it.hw) * 0.35) : 0;
+      if (last && Math.abs(it.cx - last.cx) <= tol) {
+        last.items.push(it);
+        last.hw = (last.hw * (last.items.length - 1) + it.hw) / last.items.length;   // 列的平均半宽，逐块更新
+      } else {
+        cols.push({ cx: it.cx, hw: it.hw, items: [it] });   // cx 要记在列上，否则下一块永远比不到（NaN）→ 每块各成一列
+      }
     });
     let cursorX = Math.min.apply(null, cols[0].items.map(k => k.cx - k.hw));
+    // 所有列都从这一堆的「最上边」往下排（原来每列各自从自己的最高块起排）：
+    // 各列原来有几十单位的上下抖动时，行会被错开、整体比正方多出一截 —— 顶对齐后行才是一条线
+    const topAll = Math.min.apply(null, its.map(k => k.cy - k.hh));
     cols.forEach(col => {
-      const left = Math.min.apply(null, col.items.map(k => k.cx - k.hw));
-      const right = Math.max.apply(null, col.items.map(k => k.cx + k.hw));
-      const dx = cursorX - left;
-      col.items.forEach(k => { k.cx += dx; });
+      // 列内左缘统一贴齐（跟下面行内竖直贴齐对称）：原来只加同一个 dx，
+      // 块本身几单位的横向抖动会原样留下，列看起来是歪的、缝也不齐
+      col.items.forEach(k => { k.cx = cursorX + k.hw; });
       // 列内：从上往下贴 gap 排（保持原来的上下顺序）
       col.items.sort((p, q) => (p.cy - p.hh) - (q.cy - q.hh));
-      let cursorY = Math.min.apply(null, col.items.map(k => k.cy - k.hh));
+      // 这一列的起点：跟这堆最上边只差不到 1/3 行高（几单位的抖动）就对齐到顶，
+      // 差一整块/半块的（故意错位的砖墙）保持原样
+      const t0 = col.items[0].cy - col.items[0].hh;
+      const pitchC = col.items[0].hh * 2 + gap;
+      let cursorY = (Math.abs(t0 - topAll) < pitchC * 0.34) ? topAll : t0;
       col.items.forEach(k => { k.cy = cursorY + k.hh; cursorY = k.cy + k.hh + gap; });
-      cursorX = (right + dx) + gap;
+      const colW = Math.max.apply(null, col.items.map(k => k.hw * 2));
+      cursorX = cursorX + colW + gap;
     });
     its.forEach(it => F.toWorld(it));
     const pushed = repairSeamOverlaps(units);
