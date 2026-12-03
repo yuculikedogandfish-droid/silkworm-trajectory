@@ -4691,7 +4691,7 @@ if (window.parent !== window) {
         <div class=row><button type=button id=habSeamGo>接成一片</button><button type=button id=habSeamEdge>只去缝</button><button type=button id=habSeamOff>取消无缝</button></div>
         <div class=row><label style="flex:1;display:flex;gap:6px;align-items:center;font-size:12px;color:#9aa"><input type=checkbox id=habSeamFlatten> 混角时先摆正（旋转归零）</label></div>
         <div class=row><label>组内间隙</label><input type=number id=habSeamGap min=0 max=3000 step=0.01 value=0 style="width:74px"><select id=habSeamGapUnit style="flex:1"><option value=pt>pt</option><option value=mm>mm</option><option value=px>px</option></select><button type=button id=habSeamGapGo style="white-space:nowrap">应用</button></div>
-        <span class=hab-note style=margin:0>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。</span>
+        <span class=hab-note style=margin:0 id=habSeamGapNote>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。<br>改数字是<b>实时生效</b>的（停手 0.18 秒就重排一次），不用点应用。</span>
       </div>
       <div class=lay-array>
         <span class=hab-note style=margin:0 0 2px>阵列复制（先只选一块）</span>
@@ -8470,6 +8470,34 @@ showSplitPreview();
     ctx.filter = 'none';
     ctx.restore();
   }
+  // r49z-18：位图尺寸分档。以前 pxW 跟着缩放连续变，滚一下滚轮就等于把每一块都重烤一遍
+  // （124 块实测一帧 196ms，缩放成了幻灯片）。现在只在跨档时重烤，档位取「不小于需求的最近一档」，
+  // 只会比需求更清楚，不会更糊。
+  // r49z-18：每帧最多重烤 4 张；超出的先拿旧图顶，下一帧接着补（画面会在一两帧内「逐渐变清楚」，
+  // 但任何一帧都不会因为重烤 124 张而卡住 100ms）。
+  let __rasBuilds = 0, __rasRaf = 0, __rasChain = 0;
+  function weaveRasterBudgetReset() { __rasBuilds = 0; }
+  function weaveRasterSchedule() {
+    if (__rasRaf) return;
+    // 补帧链封顶：万一碰上缓存互相挤（极少数），两秒后自停，不会一直空转烧 CPU
+    if (__rasChain > 120) { __rasChain = 0; return; }
+    __rasChain++;
+    __rasRaf = 1;
+    const run = () => {
+      __rasRaf = 0;
+      const S = window.__studioHabitat;
+      if (S && S.repaint) { try { S.repaint(); } catch (e) { } }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else setTimeout(run, 32);
+  }
+  const WEAVE_RASTER_STEPS = [256, 320, 384, 512, 640, 768, 1024, 1280, 1536, 2048, 2560, 3072, 4096];
+  function weaveRasterStep(need, cap) {
+    const n = Math.max(64, need);
+    for (let i = 0; i < WEAVE_RASTER_STEPS.length; i++) {
+      if (WEAVE_RASTER_STEPS[i] >= n) return Math.min(cap, WEAVE_RASTER_STEPS[i]);
+    }
+    return cap;
+  }
   // 已经织满的块：直接拿缓存位图带滤镜贴上去（一次 drawImage，比捞回来更便宜）
   function silkCrossBlit(ctx, img, content, light, look, k, x, y, w, h) {
     const fx = silkFxFor(k);
@@ -9654,7 +9682,16 @@ showSplitPreview();
       // 让那道框边亮痕正好跑到裁切线之外被切掉，两边的丝在缝上互相搭着——看不到白框，也没有黑缝。
       const tone = Math.max(0.12, Math.min(1.25, Number.isFinite(agent.tone) ? agent.tone : 0.85));
       // 块缝：四边裁掉 gap 的黑边，参考图里块与块之间是硬黑缝
+      const delay = weaveHash01(i, j, seed) * 0.06;
+      const lu = Math.max(0, Math.min(1, (u - delay) / (1 - delay || 1)));
+      const eShow = habitat.weaveEdit;
+      const wallsVisible = !habitat.composing && eShow && eShow.agentId === agent.id;
       ctx.save();
+      // r49z-18：ctx.clip() 在块多时很贵（124 块实测一帧十几毫秒）。生长阶段的离屏缓冲
+      // 本身只覆盖可见区（visW/visH 已扣掉 gap），贴回去不可能越界，可以不裁；
+      // 只有「织满后的位图（外扩了光晕）/ 只去缝 / 正在画壁」这几种会越界的才裁。
+      const needClip = edgeMode || wallsVisible || lu >= 0.9999;
+      if (needClip) {
       ctx.beginPath();
       if (seam) {
         // 接成一片：裁的是这块自己的矩形，没有 gap，左右邻居把同一片丝的相邻部分画出来。
@@ -9678,6 +9715,7 @@ showSplitPreview();
           Math.max(1, (cw - gap) * v.s), Math.max(1, (ch - gap) * v.s));
       }
       ctx.clip();
+      }
       // 织块边界：不再描 SDF 轮廓线（那条等粗细圆环会被读成「画出来的圆圈」），
       // 块缝由 gap 裁切形成；多边形单元只描自己的外框
       ctx.globalCompositeOperation = 'source-over';
@@ -9695,8 +9733,6 @@ showSplitPreview();
       }
       // 人工画的壁：只在“编辑这一格”时显示；画成圆滑曲线（不是折线），
       // 成品、导出的视频/图片/母版里都不出现
-      const eShow = habitat.weaveEdit;
-      const wallsVisible = !habitat.composing && eShow && eShow.agentId === agent.id;
       if (wallsVisible && content.customWalls && content.customWalls.length) {
         ctx.strokeStyle = 'rgba(236,242,238,0.62)';
         ctx.lineWidth = Math.max(1, 1.2 * v.s);
@@ -9731,8 +9767,6 @@ showSplitPreview();
         });
       }
       if (agent.bodyVisible === false) { ctx.restore(); return; }
-      const delay = weaveHash01(i, j, seed) * 0.06;
-      const lu = Math.max(0, Math.min(1, (u - delay) / (1 - delay || 1)));
       if (lu <= 0) { ctx.restore(); return; }
       const light = Math.max(0.06, Math.min(0.86, (0.30 + weaveHash01(i, j, seed + 101) * 0.30) * tone));
       ctx.globalCompositeOperation = look.comp;
@@ -9776,7 +9810,7 @@ showSplitPreview();
         // 否则取景框一拉近，块被画到 3000+ px 宽却只贴一张 2048 的位图 → 越放大越糊
         const needPx = Math.round(cw * Math.max(1, v.s));
         const capPx = habitat.composing ? 4096 : 2048;
-        const pxW = Math.round(Math.max(256, Math.min(capPx, needPx)));
+        const pxW = weaveRasterStep(needPx, capPx);
         const eo = edgeMode ? 14 : 0;
         const img = weaveRasterFor(edgeSrc || src, content, cw, ch, light, tone, strata, pxW, eo);
         if (seam) {
@@ -10194,11 +10228,16 @@ showSplitPreview();
     const densK2 = (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, Number.isFinite(densV) ? densV : 1), 0.45);
     const W0 = Math.max(256, Math.min(4096, Math.round(pxW || 512)));
     // tone 按 0.05 归档：接成一片时每块 tone 都是随机小数，一位一位都比就是 25 张互不相同的整张并集位图
-    const key = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + (Math.round(tone * 20) / 20).toFixed(2) + '|' + layers
-      + '|' + look.width.toFixed(2) + '|' + look.gain.toFixed(2) + '|' + look.mode + '|w' + W0
+    // r49z-18：key 拆成「不含宽度」的一半 + 宽度。不含宽度那半用来找「尺寸相近的旧图」直接顶。
+    const keyNoW = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + (Math.round(tone * 20) / 20).toFixed(2) + '|' + layers
+      // r49z-18：以前这里写的是 look.gain —— 但 <=1 的“调暗”是在贴图时按 gainL 乘的，
+      // 位图内容跟它无关。滑条一动，25/124 张位图全作废 → 每个滑动步都重烤全场（实测 ~490ms/步）。
+      // 改成烤进去的那个值 gainH（>=1），调暗只改贴图透明度：滑条现在是真·实时的，一帧都不用重烤。
+      + '|' + look.width.toFixed(2) + '|' + gainH.toFixed(2) + '|' + look.mode
       + '|' + (silkBezierOn() ? 'bez' : 'line') + '|s' + silkSoftLevel() + '|p' + pt
       + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3)
       + '|dm' + densMode;
+    const key = keyNoW + '|w' + W0;
     // r49z-14：位图缓存以前是「一格里只存一张」。接成一片时 25 块共用同一份并集织场、
     // 但每块的亮度/色调不一样 → 每块都自带一个 key，互相把对方那张挤掉，
     // 于是每帧 25 次重画整张并集（实测 78ms/帧，同一块单独画只要 2ms）。
@@ -10211,6 +10250,33 @@ showSplitPreview();
       content.__rmap.delete(rk); content.__rmap.set(rk, hitRaster);
       return hitRaster;
     }
+    // r49z-18：手感优先——滚轮缩一点就换一档、整场重烤（124 块实测一步 80ms+）。
+    // 同一块已经有「尺寸差不到 22%」的位图，就先拿它顶上（只会比需求更清楚或几乎一样），
+    // 真跨了档再重烤。导出 / 合成一律照原样重烤，绝不用顶替图。
+    if (!habitat.composing) {
+      const pre = ckv + '|' + keyNoW + '|w';
+      let best = null, bestD = Infinity;
+      content.__rmap.forEach((img2, k2) => {
+        if (k2.slice(0, pre.length) !== pre) return;
+        const w2 = img2.width;
+        if (w2 < W0 * 0.78 || w2 > W0 * 3) return;
+        const d = Math.abs(w2 - W0);
+        if (d < bestD) { bestD = d; best = img2; }
+      });
+      if (best) return best;
+      // 预算用完了：宁可拿一张「同参数但尺寸差得远」的旧图顶一帧（只是暂时糊一下），也不卡住这一帧
+      if (__rasBuilds >= 4) {
+        let loose = null, looseD = Infinity;
+        const pre2 = ckv + '|' + keyNoW + '|w';
+        content.__rmap.forEach((img2, k2) => {
+          if (k2.slice(0, pre2.length) !== pre2) return;
+          const d = Math.abs(img2.width - W0);
+          if (d < looseD) { looseD = d; loose = img2; }
+        });
+        if (loose) { weaveRasterSchedule(); return loose; }
+      }
+    }
+    __rasBuilds++;
     const W = W0;
     const H = Math.max(64, Math.round(W0 * chX / cwX));
     const cv = document.createElement('canvas');
@@ -10823,15 +10889,32 @@ showSplitPreview();
   const depth = document.getElementById('habDepth');
   const wrap = document.getElementById('habWorldWrap');
 
+  // r49z-18：每帧都 getBoundingClientRect() 会强制同步排版（DOM 一多就是几毫秒）。
+  // 改成缓存，靠 ResizeObserver 失效；布局真变了才重新量。
+  let __wrapBox = { w: 0, h: 0 };
+  try {
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => { __wrapBox.w = 0; }).observe(wrap);
+    }
+  } catch (e) { /* 老浏览器：退回每帧量 */ }
+  window.addEventListener('resize', () => { __wrapBox.w = 0; });
+  function wrapBox() {
+    if (!__wrapBox.w) {
+      const r = wrap.getBoundingClientRect();
+      __wrapBox.w = Math.max(2, r.width);
+      __wrapBox.h = Math.max(2, r.height);
+    }
+    return __wrapBox;
+  }
   function fit(canvas, scale) {
-    const r = wrap.getBoundingClientRect();
-    const w = Math.max(2, Math.floor(r.width * (scale || 1)));
-    const h = Math.max(2, Math.floor(r.height * (scale || 1)));
+    const r = wrapBox();
+    const w = Math.max(2, Math.floor(r.w * (scale || 1)));
+    const h = Math.max(2, Math.floor(r.h * (scale || 1)));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
-    return { w, h, cssW: r.width, cssH: r.height };
+    return { w, h, cssW: r.w, cssH: r.h };
   }
 
   function view() {
@@ -11489,6 +11572,7 @@ showSplitPreview();
   }
 
   function paintWorld() {
+    weaveRasterBudgetReset();
     fit(world, 1);
     const ctx = world.getContext('2d');
     const v = view();
@@ -11521,8 +11605,17 @@ showSplitPreview();
     habitat.agents.forEach(agent => {
       if (agent.mode === 'bench') return;
       if (agent.kind === 'weave') {
-        // r49u：转过角度的块，整块一起转（内容、选中框、闪框都在同一个坐标系里）
+        // r49z-18：视口剔除。块多起来（几十上百）之后，绝大多数块在画布外，
+        // 但每块仍要 save/clip/drawImage 一遍——124 块实测 32ms/帧，大半花在半张画布都碰不到的块上。
+        // 先按「旋转后的外框」判一次屏幕相交，画不到就整块跳过（手柄/闪框也一并不画）。
         const wRot = weaveRotOf(agent);
+        const rcs = Math.abs(Math.cos(wRot)), rsn = Math.abs(Math.sin(wRot));
+        const bhw = (agent.w * rcs + agent.h * rsn) / 2 + 3;
+        const bhh = (agent.w * rsn + agent.h * rcs) / 2 + 3;
+        const scrPad = 52;   // 手柄、闪框、编辑预览的外扩，别把贴边的块误裁掉
+        if (v.px(agent.x + bhw) < -scrPad || v.px(agent.x - bhw) > v.w + scrPad ||
+            v.py(agent.y + bhh) < -scrPad || v.py(agent.y - bhh) > v.h + scrPad) return;
+        // r49u：转过角度的块，整块一起转（内容、选中框、闪框都在同一个坐标系里）
         if (wRot) {
           ctx.save();
           weaveApplyRot(ctx, agent, v);
@@ -16803,14 +16896,35 @@ showSplitPreview();
   function say(t) { const el = $('habRecNote'); if (el) el.textContent = t; }
   function imgNote(t) { const el = $('habRecImageNote'); if (el) el.textContent = t; }
 
+  // r49z-18：以前这里每帧都读 clientWidth / offsetLeft —— 每一次都是「强制同步排版」。
+  // 块多、列表长、面板多的时候，一次排版就要 20–30ms，拖一个块 70ms/步里有一大半是它（实测占 38%）。
+  // 改成缓存 + 失效：只有窗口尺寸变了、面板收起了、按下鼠标时才重新量一次。
+  const __ovBox = { w: 0, h: 0, l: null, t: null };
+  function ovInvalidate() { __ovBox.w = 0; }
   function resizeOverlay() {
     const wrap = $('habWorldWrap');
     if (!wrap) return;
-    const w = wrap.clientWidth, h = wrap.clientHeight;
-    if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; }
+    if (!__ovBox.w) {
+      __ovBox.w = Math.max(1, wrap.clientWidth);
+      __ovBox.h = Math.max(1, wrap.clientHeight);
+    }
+    if (ov.width !== __ovBox.w || ov.height !== __ovBox.h) { ov.width = __ovBox.w; ov.height = __ovBox.h; }
     const world = $('habWorld');
-    if (world) { ov.style.left = world.offsetLeft + 'px'; ov.style.top = world.offsetTop + 'px'; }
+    if (world && __ovBox.l == null) {
+      __ovBox.l = world.offsetLeft; __ovBox.t = world.offsetTop;
+      ov.style.left = __ovBox.l + 'px'; ov.style.top = __ovBox.t + 'px';
+    }
   }
+  try {
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(ovInvalidate);
+      const wrap0 = $('habWorldWrap'); if (wrap0) ro.observe(wrap0);
+      const world0 = $('habWorld'); if (world0) ro.observe(world0);
+    }
+  } catch (e) { /* 老浏览器：退回按需量 */ }
+  window.addEventListener('resize', ovInvalidate);
+  window.addEventListener('pointerdown', ovInvalidate, true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ovInvalidate(); });
 
   function drawOverlay() {
     const H = S();
@@ -17127,12 +17241,28 @@ showSplitPreview();
   state.compare = true;
   state.pick = false;
 
+  // r49z-18：这块覆盖层原来每帧都读 clientWidth / offsetLeft 并写 style —— 全是强制同步排版。
+  // 124 块拖一个块 70ms/步，其中一大半是它（实测单次拖动里占 1000ms+）。改成缓存 + 失效。
+  const __ov43 = { w: 0, l: null, t: null };
+  function ov43Invalidate() { __ov43.w = 0; }
   function resize() {
     const world = $('habWorld');
     if (!wrap || !world) return;
-    if (ov.width !== wrap.clientWidth || ov.height !== wrap.clientHeight) { ov.width = wrap.clientWidth; ov.height = wrap.clientHeight; }
-    ov.style.left = world.offsetLeft + 'px'; ov.style.top = world.offsetTop + 'px';
+    if (!__ov43.w) {
+      __ov43.w = Math.max(1, wrap.clientWidth);
+      __ov43.h = Math.max(1, wrap.clientHeight);
+      __ov43.l = world.offsetLeft;
+      __ov43.t = world.offsetTop;
+      ov.style.left = __ov43.l + 'px';
+      ov.style.top = __ov43.t + 'px';
+    }
+    if (ov.width !== __ov43.w || ov.height !== __ov43.h) { ov.width = __ov43.w; ov.height = __ov43.h; }
   }
+  try {
+    if (typeof ResizeObserver === 'function') new ResizeObserver(ov43Invalidate).observe(wrap);
+  } catch (e) { }
+  window.addEventListener('resize', ov43Invalidate);
+  window.addEventListener('pointerdown', ov43Invalidate, true);
   function drawPoly(pts, close) {
     octx.beginPath();
     pts.forEach((p, i) => { const X = p[0], Y = p[1]; if (i) octx.lineTo(X, Y); else octx.moveTo(X, Y); });
@@ -18345,12 +18475,28 @@ showSplitPreview();
   let guides = [];
   let marquee = null;
 
+  // r49z-18：同上——框选覆盖层也不再每帧强制排版（这两处加起来是拖动卡顿的大头）
+  const __selOv = { w: 0, l: null, t: null };
+  function selOvInvalidate() { __selOv.w = 0; }
   function resize() {
     const wrap = $('habWorldWrap'); const world = $('habWorld');
     if (!wrap || !ov) return;
-    if (ov.width !== wrap.clientWidth || ov.height !== wrap.clientHeight) { ov.width = wrap.clientWidth; ov.height = wrap.clientHeight; }
-    if (world) { ov.style.left = world.offsetLeft + 'px'; ov.style.top = world.offsetTop + 'px'; }
+    if (!__selOv.w) { __selOv.w = Math.max(1, wrap.clientWidth); __selOv.h = Math.max(1, wrap.clientHeight); }
+    if (ov.width !== __selOv.w || ov.height !== __selOv.h) { ov.width = __selOv.w; ov.height = __selOv.h; }
+    if (world && __selOv.l == null) {
+      __selOv.l = world.offsetLeft; __selOv.t = world.offsetTop;
+      ov.style.left = __selOv.l + 'px'; ov.style.top = __selOv.t + 'px';
+    }
   }
+  try {
+    if (typeof ResizeObserver === 'function') {
+      const ro2 = new ResizeObserver(selOvInvalidate);
+      const w2 = $('habWorldWrap'); if (w2) ro2.observe(w2);
+      const w3 = $('habWorld'); if (w3) ro2.observe(w3);
+    }
+  } catch (e) { }
+  window.addEventListener('resize', selOvInvalidate);
+  window.addEventListener('pointerdown', selOvInvalidate, true);
   function unitBox(a) {
     const r = (window.__weaveGeom ? window.__weaveGeom.rot(a) : (a.rot || 0));
     if (!r) return { l: a.x - a.w / 2, r: a.x + a.w / 2, t: a.y - a.h / 2, b: a.y + a.h / 2 };
@@ -19306,6 +19452,46 @@ showSplitPreview();
       + r.n + ' 块：实测相邻缝 ' + after.min.toFixed(2) + ' 单位（' + after.same + ' 处一致），重叠 ' + after.overlaps + ' 处'
       + (before.overlaps ? '（原本 ' + before.overlaps + ' 处，已推开）' : '') + '。',
       after.overlaps ? 'warn' : 'ok');
+  });
+  /* r49z-18：改数字就实时重排 —— 拖时间轴那种"边调边看"的手感。
+     每串输入只记一次撤销：离上一次改动超过 0.7s 才算新的一串。
+     重排是纯几何（不动 content），25 块约 1ms，可以直接跟手。 */
+  let seamGapTimer = 0, seamGapBurst = 0;
+  function seamGapLiveNote() {
+    const el = document.getElementById('habSeamGapNote');
+    if (!el) return;
+    const g = seamGapSpec();
+    const mm = g.world / (96 / 25.4), pt = g.world / (96 / 72);
+    const st = seamGapStats(selAgents().filter(a => a && a.kind === 'weave'));
+    el.innerHTML = '当前 <b>' + g.val.toFixed(2) + ' ' + g.unit + '</b> ＝ ' + g.world.toFixed(2) + ' 单位 · '
+      + mm.toFixed(2) + ' mm · ' + pt.toFixed(2) + ' pt'
+      + (st.pairs ? '　实测相邻缝 ' + st.min.toFixed(2) + '（' + st.same + ' 处一致）· 重叠 ' + st.overlaps : '')
+      + '。<br>改数字<b>实时生效</b>（停手 0.18 秒重排一次）；pt / mm 按 96dpi：1pt＝1.33 单位、1mm＝3.78 单位。';
+  }
+  function seamGapLiveApply() {
+    const ws = selAgents().filter(a => a && a.kind === 'weave');
+    if (ws.length < 2) { seamGapLiveNote(); return; }
+    const g = seamGapSpec();
+    const now = performance.now();
+    if (now - seamGapBurst > 700) { if (H().pushUndo) H().pushUndo(); }
+    seamGapBurst = now;
+    layoutSeamGap(ws, g.world);
+    ws.forEach(a => { if (a.seam) a.seamGap = g.world; });
+    save(); sig = ''; refresh(true);
+    seamGapLiveNote();
+  }
+  ['habSeamGap', 'habSeamGapUnit'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      seamGapLiveNote();
+      clearTimeout(seamGapTimer);
+      seamGapTimer = setTimeout(seamGapLiveApply, 180);
+    });
+    el.addEventListener('change', () => {
+      clearTimeout(seamGapTimer);
+      seamGapLiveApply();
+    });
   });
   btn('habSeamOff', () => {
     const ws = selAgents().filter(a => a.kind === 'weave' && a.seam);

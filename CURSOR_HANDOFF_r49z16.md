@@ -372,3 +372,10 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **D. 新增 QA 钩子**：`H.seamGaps(ids?)` / `H.seamLayout(ids, gap)` / `H.seamRepair(ids)`（见第 7.2 节表）。
 
 **E. 交付**：三副本同步、说明书页脚 r49z-17 + 第 17 节、`数字蚕室-r49-…-开发交接.md` 第 26 节；`python tools/check-js.py` → `blocks 13 / bad 0`。
+
+## 13. r49z-18：实时数值 + 性能（Cursor 接手要点）
+
+- **实时**：`#habSeamGap`/`#habSeamGapUnit` 的 `input`（180ms 防抖）+ `change` 直接调 `layoutSeamGap`，一串输入只 `pushUndo` 一次；读数写 `#habSeamGapNote`。
+- **性能六处**：① weave 分支视口剔除（旋转 AABB，pad 52）；② 生长期 `needClip = edgeMode || wallsVisible || lu >= 0.9999` 才 clip；③ 位图 key 用 `gainH`（调暗在贴图时乘）；④ `weaveRasterStep` 分档；⑤ key 拆 `keyNoW` + 近尺寸旧图顶替 + 每帧 4 张预算（`weaveRasterSchedule` 补帧，链上限 120）；⑥ 三块覆盖层与 `fit()` 的排版读取全部缓存化（`ResizeObserver`/`resize`/`pointerdown` 失效）。
+- **别踩**：`fit()` 依赖 `__wrapBox` 缓存，动了 `#habWorldWrap` 布局要手动失效；`habitat.composing` 下禁止顶替图；改选中装饰要同步调剔除 pad。
+- 实测见主交接文档第 27 节；语法 `blocks 13 / bad 0`。
