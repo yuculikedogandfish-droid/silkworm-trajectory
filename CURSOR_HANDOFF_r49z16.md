@@ -503,3 +503,14 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - `#habFitView` 才是「适应场地」（恢复 100% 并居中），`#habFitYard` 不存在；世界画布是 `#habWorld` 本体。
 
 **⑤ 测试脚本**：`t78_junction.js`（93px 四格交汇三档）、`t82_onecell.js`（单格 300 单位角部 + 补角笔数）、`t84_bitmap_corner.js`（位图角/边 alpha 三档）、`t85_field_compare.js`（10×10 全场自然 vs 方正）、`t86_bigcell_small.js`（300 单位大格缩到 137px，复现用户视角）、`t88/t90`（drawImage 计数与像素账）、`t89_profile_idle200.js`（CDP 采样）、`t91_idle_gate.js`（静止门全速/降频验证）、`t94_idle_paused.js`（静止帧间隔）、`t70_perf200.js`（200 块播放/平移/缩放）。
+
+### 20b. r49z-25b：边口强化滑条（0–300%）＋ 边口带改成屏幕空间画
+
+- **UI**：`#habCornerMode` 下面新增 `#habCornerRim`（range 0–300 step 5，默认 100）+ `#habCornerRimVal` 读数 + 一段说明。只对 `crisp` 生效。
+- **取值**：`weaveCornerRimK()`（0–3，非 crisp 恒 0）；`habitat.cornerRim` 默认 1，随工程存/读（`cornerRim` 字段，老工程缺字段 → 1）。`syncSilkControls` 与 import 时同步滑条位置。
+- **关键改造**：边口带原来烤在 `weaveRasterFor` 的位图里 —— 改一次强度就要作废全场位图（200 格要几秒），滑条拖不动。现在改成 `drawWeaveRim(ctx, x, y, w, h, light, look, k)`：在 `drawWeave` 里**贴完这一格位图之后**按屏幕矩形补四条渐变带（`band = max(1.2, min(w,h)*0.022*k)`、`aMax = min(0.9, (0.14+0.10*min(1,light/0.42))*k)`、`0→a` / `0.42→0.5a` / `1→0`），画在 `ctx.globalAlpha = gainL` 上下文里，所以整块调暗时一起暗。
+- **收益**：改滑条零重烤（实测缓存条目数不变）、200 格仍 6 ms/帧；导出（`composing`）走同一份 `drawWeave`，预览与导出一致。
+- **位图 key 不用带 rim**（因为没烤进去），但仍带 `|cn<mode>`（几何不同）。
+- **坑**：别再把它烤回位图；`eo>0`（只去缝）与 `seam`（接成一片）分支没有边口带（沿用原取舍），要改需按各自矩形补，别整块叠加。
+- **实测**：0% / 100% / 300% 三档截图像素差（灰度）0↔100 均值 2.0（最大 67）、100↔300 均值 5.8（最大 105）；`export()` 里 `cornerRim: 3` 正确落盘。
+- **脚本**：`t98_rim_slider.js`（137px 三档）、`t99_rim_cell.js`（单格 300 单位角部四档）、`t100_rim_check.js`（实时性/存档/帧时）、`t101_rim300.js`（0/100/300 对比）。

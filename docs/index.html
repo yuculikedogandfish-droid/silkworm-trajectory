@@ -4526,6 +4526,8 @@ if (window.parent !== window) {
         <option value="natural">自然（原样，一像素不动）</option>
       </select></div>
       <p class="hab-note"><b>方正（默认）</b>：丝是一段一段朝同一个方向铺出去的，撞到块边就顺壁滑走，所以四角总比四边薄一层，远看像被磨圆了、边还发虚。<b>方正</b>＝每一角补 2 笔顺着两条边绕的丝，再把四条边最外面 2% 的丝口收直；两块并排时边就是一条直线、角是干净的直角。<b>只补角</b>只补丝、不动边口；<b>自然</b>＝完全回到 r49z-24 的织法。</p>
+      <div class="row"><label>边口强化</label><input type="range" id="habCornerRim" min="0" max="300" step="5" value="100"><span class="hab-note" id="habCornerRimVal" style="margin:0">100%</span></div>
+      <p class="hab-note">只作用在<b>方正</b>档：贴边那条丝色带的<b>宽度与浓度</b>一起乘这个百分比。<b>0%</b>＝完全不要这条带（只有补角，边口保持丝自己的毛边）；<b>100%</b>＝默认（2.2% 宽，贴边 alpha 0.14–0.24，边界是直线但不描边）；<b>150–200%</b>＝直角更硬、边界更像一条切线（<b>300%</b> 是上限，边上会出现明显的一圈亮带，做“切边/卡边”那种硬构图时用），代价是边上会看到一圈比格内亮的窄带。这条带在屏幕上直接画，拖滑条当场变，<b>不会重烤位图</b>，导出用的是同一套数值。</p>
       <div class="row" id="habSilkCrossRow"><label>交叉处亮度</label><input type="range" id="habSilkCross" min="0" max="1" step="0.05" value="1"><span class="hab-note" id="habSilkCrossVal" style="margin:0">1.00</span></div>
       <p class="hab-note"><b>1.00 = 不干预</b>（丝照原来那样叠）。往左拉＝把「几根丝叠在一起才亮出来的白斑」压下去：<b>0.50</b> 只削最亮的那四分之一，<b>0.00</b> 压到中灰（交叉不再比丝亮）。只压亮点、不动一根根的丝，所以丝亮度滑条怎么调它都有效。</p>
       <p class="hab-note">和描线器里的「平滑强度」是同一个数：上面改，这里跟着改；这里改，上面也回写。</p>
@@ -7723,6 +7725,8 @@ showSplitPreview();
     silkBalance: 0,
     // r49z-25：块角形态。natural=原样；corner=只补角；crisp=补角+边口收直（默认）
     cornerMode: 'crisp',
+    // r49z-25b：边口带强度倍数（0 = 不要那条带，1 = 默认，2 = 最硬）
+    cornerRim: 1,
     // r49：模拟编排 / 时间区间。rangeEnd=null 表示「还没定」，此时跟随建议值；一旦填写或点采用就锁定
     timeline: { mode: 'all', interval: 2, speed: 0.2, rangeStart: 0, rangeEnd: null, tail: 3 },
     // r49z：新孔的默认形状（circle / ellipse）与椭圆的扁度（ry = rx * ratio）
@@ -8359,6 +8363,38 @@ showSplitPreview();
     const m = weaveCornerMode();
     return m === 'natural' ? 0 : (m === 'corner' ? 1 : 0.85);
   }
+  // r49z-25b：边口带强度倍数（0–2）。0 = 不画那条带；1 = 默认；2 = 最硬
+  function weaveCornerRimK() {
+    if (weaveCornerMode() !== 'crisp') return 0;
+    const v = habitat && habitat.cornerRim;
+    return Math.max(0, Math.min(3, Number.isFinite(v) ? v : 1));
+  }
+  /* r49z-25b：边口收直带 —— 在「贴完这一格的位图之后」按屏幕矩形补四条丝色带。
+     贴边最满、往里 42% 处半浓、再往里归零：四条带在角上叠加，边界是一条直线、角是直角。
+     放在屏幕空间而不是烤进位图，是因为烤进位图时改一次强度要作废全场位图（200 格要几秒），
+     滑条根本拖不动；这样拖起来是实时的，导出（composing）走的也是这一份。 */
+  function drawWeaveRim(ctx, x, y, w, h, light, look, k) {
+    if (!(k > 0.01) || !(w > 2) || !(h > 2)) return;
+    const L = Math.min(w, h);
+    const band = Math.max(1.2, L * 0.022 * k);
+    const aMax = Math.min(0.9, (0.14 + 0.10 * Math.min(1, light / 0.42)) * k);
+    if (!(aMax > 0.002)) return;
+    const cOn = 'rgba(' + look.rgb + ',' + aMax.toFixed(3) + ')';
+    const cMid = 'rgba(' + look.rgb + ',' + (aMax * 0.5).toFixed(3) + ')';
+    const cOff = 'rgba(' + look.rgb + ',0)';
+    const grad = (x0, y0, x1, y1) => {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, cOn); g.addColorStop(0.42, cMid); g.addColorStop(1, cOff);
+      return g;
+    };
+    ctx.save();
+    ctx.globalCompositeOperation = look.comp;
+    ctx.fillStyle = grad(0, y, 0, y + band); ctx.fillRect(x, y, w, band);
+    ctx.fillStyle = grad(0, y + h, 0, y + h - band); ctx.fillRect(x, y + h - band, w, band);
+    ctx.fillStyle = grad(x, 0, x + band, 0); ctx.fillRect(x, y, band, h);
+    ctx.fillStyle = grad(x + w, 0, x + w - band, 0); ctx.fillRect(x + w - band, y, band, h);
+    ctx.restore();
+  }
 
   // r49v：交叉处亮度。0 = 压到中灰（交叉不再比丝亮）；1 = 不干预（原来的叠加亮度）；值越小越压
   // r49y-3：丝向均衡。0 = 原样；1 = 一半丝整段转 180°，密度对称
@@ -8849,6 +8885,12 @@ showSplitPreview();
     setR('habSilkCross', silkCrossLevel(), 'habSilkCrossVal', silkCrossLevel().toFixed(2));
     setR('habSilkBalance', silkBalanceLevel(), 'habSilkBalanceVal', silkBalanceLevel().toFixed(2));
     { const cmSel = document.getElementById('habCornerMode'); if (cmSel) cmSel.value = weaveCornerMode(); }
+    {
+      const crEl = document.getElementById('habCornerRim');
+      if (crEl) crEl.value = String(Math.round(weaveCornerRimK() * 100));
+      const crLab = document.getElementById('habCornerRimVal');
+      if (crLab) crLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+    }
   }
 
   /* ===================== r49：模拟编排与时间轴（唯一时间来源） =====================
@@ -10049,6 +10091,11 @@ showSplitPreview();
             } else {
               ctx.drawImage(img, bx, by, bw, bh);
             }
+            // r49z-25b：边口带（方正档）。跟位图同一个 globalAlpha，所以整块调暗时它一起暗。
+            if (weaveCornerMode() === 'crisp') {
+              drawWeaveRim(ctx, cropGap ? dbx : bx, cropGap ? dby : by,
+                cropGap ? dbw : bw, cropGap ? dbh : bh, light, look, weaveCornerRimK());
+            }
             ctx.globalAlpha = 1;
           }
         }
@@ -10525,36 +10572,9 @@ showSplitPreview();
         g.stroke();
       });
     }
-    /* r49z-25：边口收直（方正档）。
-       丝在格边是「撞壁 + 顺壁滑」收口的，最外那一两个像素永远半亮、发毛；两块并排时毛边互相渗，
-       远看就是边发虚、角不方。这里烤位图时给四条边内侧补一条 2% 宽的丝色斜带（贴边最满、
-       往里 2% 归零）：边缘 alpha 被顶到饱和 → 边界是一条直线，四条带在角上直接相交 → 直角分明的角。
-       只作用在「丝」这一层，柔雾层（pt==='mist'）和只去缝的外扩图（eo>0）都不动。 */
-    if (pt !== 'mist' && eo === 0 && weaveCornerMode() === 'crisp') {
-      // r49z-25d：带宽 3.2%、贴边 alpha 0.26~0.46（压住丝团内缩 6%~8% 的空档），
-      // 0~0.35 段保持饱和（实心肩）再往里归零 —— 边界是直线，角上四条带叠加 → 直角。
-      const bandW = Math.max(2, W * 0.022);
-      const aMax = (0.14 + 0.10 * Math.min(1, light / 0.42)).toFixed(3);
-      const aMid = (parseFloat(aMax) * 0.5).toFixed(3);
-      const cOn = 'rgba(' + look.rgb + ',' + aMax + ')';
-      const cMid = 'rgba(' + look.rgb + ',' + aMid + ')';
-      const cOff = 'rgba(' + look.rgb + ',0)';
-      g.save();
-      g.globalCompositeOperation = look.comp;
-      let gr2 = g.createLinearGradient(0, 0, 0, bandW);
-      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
-      g.fillStyle = gr2; g.fillRect(0, 0, W, bandW);
-      gr2 = g.createLinearGradient(0, H, 0, H - bandW);
-      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
-      g.fillStyle = gr2; g.fillRect(0, H - bandW, W, bandW);
-      gr2 = g.createLinearGradient(0, 0, bandW, 0);
-      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
-      g.fillStyle = gr2; g.fillRect(0, 0, bandW, H);
-      gr2 = g.createLinearGradient(W, 0, W - bandW, 0);
-      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
-      g.fillStyle = gr2; g.fillRect(W - bandW, 0, bandW, H);
-      g.restore();
-    }
+    /* r49z-25b：边口收直带已挪到 drawWeaveRim（屏幕空间）。
+       原来烤在这里，改一次强度就要作废全场位图（200 格几秒），滑条拖不动；
+       现在贴图那一步按屏幕矩形补四条带，强度随便拖都不重烤，导出同一套。 */
     // 柔雾的越界部分不能在格边上被硬切（那就是「有光晕/没光晕的分界线」）：
     // 按「贴邻居的边」给一条很短的渐隐带：格边外 alpha 渐降到 0，格边内回到 1；
     // 相邻两块各给 0.55，加起来约等于 1，所以缝上既不亮也不断。
@@ -12771,6 +12791,18 @@ showSplitPreview();
         // 角上多了丝（几何变了）+ 边口是新烤进去的：内容与位图两套缓存一起清。
         // 不倒退时间轴——站在当前进度上直接看到「方正的角」。
         invalidateWeaveSilk('content');
+        try { sig = ''; } catch (e) {}
+      });
+    }
+    const cornerRimEl = document.getElementById('habCornerRim');
+    if (cornerRimEl) {
+      cornerRimEl.value = String(Math.round(weaveCornerRimK() * 100));
+      const rimLab = document.getElementById('habCornerRimVal');
+      if (rimLab) rimLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+      cornerRimEl.addEventListener('input', () => {
+        habitat.cornerRim = Math.max(0, Math.min(3, parseFloat(cornerRimEl.value) / 100));
+        if (rimLab) rimLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+        // 边口带在屏幕空间画，位图不用重烤，只要重出一帧
         try { sig = ''; } catch (e) {}
       });
     }
@@ -15164,6 +15196,7 @@ showSplitPreview();
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
       cornerMode: weaveCornerMode(),
+      cornerRim: +(weaveCornerRimK() || 0).toFixed(2),
       seamRotAll: seamRotAllOn(),
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
@@ -15521,6 +15554,7 @@ showSplitPreview();
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
       cornerMode: weaveCornerMode(),
+      cornerRim: +(weaveCornerRimK() || 0).toFixed(2),
       seamRotAll: seamRotAllOn(),
       // r49z-14：取景框是构图决定，必须跟工程一起存；import 早就会读这三项，以前导出漏了，
       // 存盘再打开取景框会跳回「自动适配块群」。
@@ -16825,7 +16859,14 @@ showSplitPreview();
     // r49z-25：老工程没有 cornerMode 字段 → 用默认「方正」
     habitat.cornerMode = (data.cornerMode === 'natural' || data.cornerMode === 'corner' || data.cornerMode === 'crisp')
       ? data.cornerMode : 'crisp';
+    habitat.cornerRim = Number.isFinite(data.cornerRim) ? Math.max(0, Math.min(3, data.cornerRim)) : 1;
     { const cm = document.getElementById('habCornerMode'); if (cm) cm.value = weaveCornerMode(); }
+    {
+      const cr = document.getElementById('habCornerRim');
+      if (cr) cr.value = String(Math.round(weaveCornerRimK() * 100));
+      const crLab = document.getElementById('habCornerRimVal');
+      if (crLab) crLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+    }
     habitat.seamRotAll = !!data.seamRotAll;
     habitat.cam = (data.cam && Number.isFinite(data.cam.x) && Number.isFinite(data.cam.w) && data.cam.w > 1)
       ? { x: data.cam.x, y: data.cam.y, w: data.cam.w, h: Number.isFinite(data.cam.h) ? data.cam.h : data.cam.w * 3 / 4 }
