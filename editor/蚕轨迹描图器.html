@@ -4505,7 +4505,7 @@ if (window.parent !== window) {
       </select></div>
       <p class="hab-note" id="habDensTip" style="margin:2px 0 0">重复密度＝这一格里的丝总根数（一只蚕来回织几遍），不是蚕的数量。1.0 约 70 根，12.0 约 720 根。</p>
       <div class="row"><label>丝线粗细</label><input type="range" id="habSilkWidth" min="0.3" max="2.2" step="0.1" value="1"><span class="hab-note" id="habSilkWidthVal" style="margin:0">1.0</span></div>
-      <div class="row"><label>丝线亮度</label><input type="range" id="habSilkGain" min="0.3" max="2.5" step="0.1" value="1"><span class="hab-note" id="habSilkGainVal" style="margin:0">1.0×</span></div>
+      <div class="row"><label>丝线亮度</label><input type="range" id="habSilkGain" min="0.05" max="2.5" step="0.05" value="1"><span class="hab-note" id="habSilkGainVal" style="margin:0">1.00×</span></div>
       <div class="row"><label>丝线观感</label><select id="habSilkMode">
         <option value="silk" selected>真丝（默认）</option>
         <option value="matte">哑光</option>
@@ -4690,6 +4690,8 @@ if (window.parent !== window) {
         <span class=hab-note style=margin:0 0 2px>无缝相邻衔接：勾选相邻的几块，合成一片连着的织场（块缝不再裁黑边）</span>
         <div class=row><button type=button id=habSeamGo>接成一片</button><button type=button id=habSeamEdge>只去缝</button><button type=button id=habSeamOff>取消无缝</button></div>
         <div class=row><label style="flex:1;display:flex;gap:6px;align-items:center;font-size:12px;color:#9aa"><input type=checkbox id=habSeamFlatten> 混角时先摆正（旋转归零）</label></div>
+        <div class=row><label>组内间隙</label><input type=number id=habSeamGap min=0 max=3000 step=0.01 value=0 style="width:74px"><select id=habSeamGapUnit style="flex:1"><option value=pt>pt</option><option value=mm>mm</option><option value=px>px</option></select><button type=button id=habSeamGapGo style="white-space:nowrap">应用</button></div>
+        <span class=hab-note style=margin:0>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。</span>
       </div>
       <div class=lay-array>
         <span class=hab-note style=margin:0 0 2px>阵列复制（先只选一块）</span>
@@ -4732,14 +4734,14 @@ if (window.parent !== window) {
         <p class="hab-note" id="habWeaveScaleKNote">1.00× = 一次吐丝≈一格（实测 bbox 9.5×11.59 mm，样本 cell_mm=10）。</p>
         <div class="row"><label>每格蚕数</label><input type="range" id="habWeaveWorms" min="1" max="12" step="1" value="8"><span class="hab-adj-val" id="habWeaveWormsVal">8</span></div>
         <div class="row"><label>分层</label><input type="range" id="habWeaveStrata" min="1" max="3" step="1" value="2"><span class="hab-adj-val" id="habWeaveStrataVal">2</span></div>
-        <div class="row"><label>块亮度</label><input type="range" id="habWeaveTone" min="0.4" max="1.2" step="0.02" value="0.85"><span class="hab-adj-val" id="habWeaveToneVal">0.85</span></div>
+        <div class="row"><label>块亮度</label><input type="range" id="habWeaveTone" min="0.15" max="1.2" step="0.01" value="0.85"><span class="hab-adj-val" id="habWeaveToneVal">0.85</span></div>
         <div class="row"><label>块缝</label><input type="range" id="habWeaveGap" min="0" max="40" step="2" value="6"><span class="hab-adj-val" id="habWeaveGapVal">6</span></div>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
         <div class="row"><label>重复密度</label><input type="range" id="habUnitBoost" min="0.5" max="12" step="0.1" value="1"><span class="hab-adj-val" id="habUnitBoostVal">1.0×</span></div>
         <div class="row"><label>丝线粗细</label><input type="range" id="habUnitWidth" min="0.3" max="2.2" step="0.1" value="1"><span class="hab-adj-val" id="habUnitWidthVal">1.0</span></div>
-        <div class="row"><label>丝线亮度</label><input type="range" id="habUnitGain" min="0.3" max="2.5" step="0.1" value="1"><span class="hab-adj-val" id="habUnitGainVal">1.0×</span></div>
+        <div class="row"><label>丝线亮度</label><input type="range" id="habUnitGain" min="0.05" max="2.5" step="0.05" value="1"><span class="hab-adj-val" id="habUnitGainVal">1.00×</span></div>
         <div class="row"><label>丝线观感</label><select id="habUnitMode">
           <option value="">跟随全局</option>
           <option value="silk">真丝</option>
@@ -8619,7 +8621,7 @@ showSplitPreview();
     // r49z-6：密度上限放到 12（/3 就是 4 倍密），默认仍是 1，旧工程不受影响
     pathBoost: { min: 0.5, max: 12.0, def: 1 },
     silkWidth: { min: 0.3, max: 2.2, def: 1 },
-    silkGain: { min: 0.3, max: 2.5, def: 1 },
+    silkGain: { min: 0.05, max: 2.5, def: 1 },   // r49z-17：下限 0.3→0.05，丝真的能压到近乎全黑
     silkSmooth: { min: 0, max: 8, def: 3 },
     silkCross: { min: 0, max: 1, def: 1 },
   };
@@ -8735,7 +8737,7 @@ showSplitPreview();
     };
     setR('habPathBoost', d.pathBoost, 'habPathBoostVal', d.pathBoost.toFixed(1) + '×');
     setR('habSilkWidth', d.silkWidth, 'habSilkWidthVal', d.silkWidth.toFixed(1));
-    setR('habSilkGain', d.silkGain, 'habSilkGainVal', d.silkGain.toFixed(1) + '×');
+    setR('habSilkGain', d.silkGain, 'habSilkGainVal', d.silkGain.toFixed(2) + '×');
     const m = document.getElementById('habSilkMode');
     if (m) m.value = d.silkMode;
     setR('habSilkSmooth', d.silkSmooth, 'habSilkSmoothVal', String(d.silkSmooth));
@@ -9621,6 +9623,12 @@ showSplitPreview();
     const seed = src.seed >>> 0;
     // r49：这一块实际生效的样式（单元覆盖优先，否则全局默认）
     const look = silkLookOf(resolveUnitStyle(src));
+    // r49z-17：亮度分两层算——
+    // gainL（<=1）在「整块贴回主画布」时按图层透明度乘一次：丝叠得再密也整体一起暗，
+    // 这才是用户说的「丝线亮度」；以前只乘在单根 alpha 上，几万根一叠就饱和，调到最低还是亮。
+    // gainH（>=1）仍然乘在单根 alpha 上，保留原来「往上拉变亮」的手感。
+    const gainL = Math.max(0, Math.min(1, look.gain));
+    const gainH = Math.max(1, look.gain);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -9644,14 +9652,18 @@ showSplitPreview();
       // 只去缝：缝距离归零，但每块自己的丝在框边会「撞壁收口」堆出一道亮边。
       // 所以不放大裁切框（那只会把邻居的丝也拽进来），而是把这一块的丝图形整体向外放 9 个单位，
       // 让那道框边亮痕正好跑到裁切线之外被切掉，两边的丝在缝上互相搭着——看不到白框，也没有黑缝。
-      const tone = Math.max(0.35, Math.min(1.25, Number.isFinite(agent.tone) ? agent.tone : 0.85));
+      const tone = Math.max(0.12, Math.min(1.25, Number.isFinite(agent.tone) ? agent.tone : 0.85));
       // 块缝：四边裁掉 gap 的黑边，参考图里块与块之间是硬黑缝
       ctx.save();
       ctx.beginPath();
       if (seam) {
-        // 接成一片：裁的是这块自己的矩形，没有 gap，左右邻居把同一片丝的相邻部分画出来
-        ctx.rect(v.px(axb), v.py(ayb),
-          Math.max(1, awb * v.s), Math.max(1, ahb * v.s));
+        // 接成一片：裁的是这块自己的矩形，没有 gap，左右邻居把同一片丝的相邻部分画出来。
+        // r49z-17：边界取整到设备像素，且相邻两块共用同一条取整边（右块的 x0 = 左块的 x1）。
+        // 以前直接用浮点 v.px()：两块在边线上各盖住同一个像素半格 → 那一列丝被画两遍，
+        // 视觉上就是「方块之间有细细一条重叠、比别处亮」。取整后像素互不重叠。
+        const sx0 = Math.round(v.px(axb)), sy0 = Math.round(v.py(ayb));
+        const sx1 = Math.round(v.px(axb + awb)), sy1 = Math.round(v.py(ayb + ahb));
+        ctx.rect(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
       } else if (edgeMode) {
         // 只去缝：丝是硬边（裁回自己的矩形），柔雾则允许越过格边一两个像素——
         // 不然光晕会在缝上被切断，出现一条"有光晕 / 没光晕"的界线。
@@ -9722,7 +9734,7 @@ showSplitPreview();
       const delay = weaveHash01(i, j, seed) * 0.06;
       const lu = Math.max(0, Math.min(1, (u - delay) / (1 - delay || 1)));
       if (lu <= 0) { ctx.restore(); return; }
-      const light = Math.max(0.16, Math.min(0.86, (0.30 + weaveHash01(i, j, seed + 101) * 0.30) * tone));
+      const light = Math.max(0.06, Math.min(0.86, (0.30 + weaveHash01(i, j, seed + 101) * 0.30) * tone));
       ctx.globalCompositeOperation = look.comp;
       // 接成一片：整组只有一份并集织场的丝，但这一块只负责自己那一格。
       // 以前每块都从头到尾重画整张并集的所有丝，6 块就是 6 倍开销（实测 240 帧从 10 s 涨到 48 s）。
@@ -9773,15 +9785,18 @@ showSplitPreview();
           const sx0 = (axb - (ox - cw / 2)) * kx;
           const sy0 = (ayb - (oy - ch / 2)) * ky;
           const sw0 = awb * kx, sh0 = ahb * ky;
+          ctx.globalAlpha = gainL;
           ctx.drawImage(img,
             Math.max(0, sx0), Math.max(0, sy0), Math.min(sw0, img.width - Math.max(0, sx0)), Math.min(sh0, img.height - Math.max(0, sy0)),
             v.px(axb), v.py(ayb), awb * v.s, ahb * v.s);
+          ctx.globalAlpha = 1;
         } else {
           const exX = cw + eo * 2, exY = ch + eo * 2;
           const bx = v.px(ox - exX / 2), by = v.py(oy - exY / 2), bw = exX * v.s, bh = exY * v.s;
           if (edgeMode) {
             const softK = silkSoftLevel();
             let strandImg = img;
+            ctx.globalAlpha = gainL;
             if (softK > 0) {
               // 柔雾可以先铺（允许越过格边），丝本身仍然硬裁回自己的矩形
               ctx.drawImage(weaveRasterFor(edgeSrc || src, content, cw, ch, light, tone, strata, pxW, eo, 'mist'), bx, by, bw, bh);
@@ -9805,11 +9820,13 @@ showSplitPreview();
             }
           } else {
             const crossK = silkCrossLevel();
+            ctx.globalAlpha = gainL;
             if (crossK < 0.995) {
               silkCrossBlit(ctx, img, content, light, look, crossK, bx, by, bw, bh);
             } else {
               ctx.drawImage(img, bx, by, bw, bh);
             }
+            ctx.globalAlpha = 1;
           }
         }
         ctx.restore();
@@ -9883,7 +9900,7 @@ showSplitPreview();
         gctx.globalAlpha = 1;
         // ① 柔雾：每条丝「刚起步」的那一帧铺一遍（以前每帧都重铺同一层，效果一样，纯白烧 CPU）
         gctx.lineWidth = baseW * (1.6 + 1.9 * softK);
-        const mistCol = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, look.gain).toFixed(2) + ')';
+        const mistCol = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, gainH).toFixed(2) + ')';
         for (let idx = 0; idx < content.paths.length; idx++) {
           const start = cum.acc[idx];
           if (start < t0 || start >= t1) continue;
@@ -9909,7 +9926,7 @@ showSplitPreview();
             const n0 = Math.max(0, Math.floor(nAll * f0));
             const n1 = Math.min(nAll, Math.ceil(nAll * f1));
             if (n1 - n0 < 2) continue;
-            const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, look.gain);
+            const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
             strokeRun(p, n0, n1, off, off, 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')');
             if (L === strata - 1) {
               const K = Math.max(1, swarmK);
@@ -9922,10 +9939,10 @@ showSplitPreview();
         headAt.forEach(hq => { if (hq) swarmHeads.push(hq); });
       }
       const headPt = swarmHeads[0] || null;
-      // 整块贴回主画布（叠色 / 覆盖口径与原来一致）
+      // 整块贴回主画布（叠色 / 覆盖口径与原来一致）；亮度的「暗」在这一步乘
       ctx.save();
       ctx.globalCompositeOperation = look.comp;
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = gainL;
       ctx.drawImage(grow.cv, v.px(ox + visX0), v.py(oy + visY0), cvW, cvH);
       ctx.restore();
       if (crossK < 0.995) {
@@ -10166,6 +10183,10 @@ showSplitPreview();
     const cwX = cw + eo * 2, chX = ch + eo * 2;
     // r49：位图必须带样式，样式一变 key 就变，不会把旧观感留在画面上
     const look = silkLookOf(resolveUnitStyle(agent));
+    // r49z-17：暗的那一半（gain<1）不烤进位图，改在贴图时按图层透明度乘（drawWeave 的 gainL）——
+    // 位图里叠着几万根丝，alpha 会饱和，只有整体降透明度才压得下去。
+    // 变亮的那一半（gain>1）仍然烤进单根 alpha，保持原来的手感。
+    const gainH = Math.max(1, look.gain);
     // r49z-6：密度补偿（与 weaveCellContent 的 densK 同口径）。柔雾是按「所有丝」全量叠的，
     // 条数翻几倍就会糊成一整块白；dens=1 时系数正好 1，默认外观一像素都不变。
     const densV = Math.max(1, look.pathBoost * (typeof unitQuantity === 'function' ? unitQuantity(agent) : 1));
@@ -10209,7 +10230,7 @@ showSplitPreview();
     g.lineWidth = baseW * (1.6 + 1.9 * softK);
     const mistA = (0.03 + 0.035 * softK) * densK2;
     if (pt !== 'strand') content.paths.forEach(p => {
-      g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * mistA, 0.02, 0.16, look.gain).toFixed(2) + ')';
+      g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * mistA, 0.02, 0.16, gainH).toFixed(2) + ')';
       g.beginPath();
       weaveStrokePts(g, p.pts, q => ({ x: (q.x + cwX / 2) * kx, y: (q.y + chX / 2) * ky }), silkBezierOn());
       g.stroke();
@@ -10221,7 +10242,7 @@ showSplitPreview();
       g.lineWidth = baseW * (1 - L * 0.08);
       content.paths.forEach((p, idx) => {
         if ((p.b != null ? p.b : idx) % layers !== L) return;
-        const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, look.gain);
+        const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
         g.strokeStyle = 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')';
         g.beginPath();
         weaveStrokePts(g, p.pts, q => ({ x: (q.x + off + cwX / 2) * kx, y: (q.y + off + chX / 2) * ky }), silkBezierOn());
@@ -11845,7 +11866,7 @@ showSplitPreview();
       panelSet('habUnitWidth', uSt.silkWidth);
       panelVal('habUnitWidthVal', (uFollow ? '跟随全局 ' : '') + uSt.silkWidth.toFixed(1));
       panelSet('habUnitGain', uSt.silkGain);
-      panelVal('habUnitGainVal', (uFollow ? '跟随全局 ' : '') + uSt.silkGain.toFixed(1) + '×');
+      panelVal('habUnitGainVal', (uFollow ? '跟随全局 ' : '') + uSt.silkGain.toFixed(2) + '×');
       const unitModeSel = document.getElementById('habUnitMode');
       if (unitModeSel) unitModeSel.value = uFollow ? '' : uSt.silkMode;
       // r49：出场与时长
@@ -12107,7 +12128,7 @@ showSplitPreview();
     });
     bind('habWeaveTone', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
-      a.tone = Math.max(0.4, Math.min(1.2, parseFloat(document.getElementById('habWeaveTone').value) || 0.85));
+      a.tone = Math.max(0.15, Math.min(1.2, parseFloat(document.getElementById('habWeaveTone').value) || 0.85));
       panelVal('habWeaveToneVal', a.tone.toFixed(2));
     });
     bind('habWeaveGap', () => {
@@ -12331,7 +12352,7 @@ showSplitPreview();
     if (silkGainEl) silkGainEl.addEventListener('input', () => {
       const st = setSilkDefaults({ silkGain: parseFloat(silkGainEl.value) || 1 });
       const lab = document.getElementById('habSilkGainVal');
-      if (lab) lab.textContent = st.silkGain.toFixed(1) + '×';
+      if (lab) lab.textContent = st.silkGain.toFixed(2) + '×';
     });
     const silkModeEl = document.getElementById('habSilkMode');
     if (silkModeEl) silkModeEl.addEventListener('change', () => {
@@ -16421,7 +16442,7 @@ showSplitPreview();
             ? { walls: wv.custom.walls || {}, paths: wv.custom.paths || {}, shapes: wv.custom.shapes || {} }
             : { walls: {}, paths: {}, shapes: {} };
           agent.tileField = !!wv.tileField;
-          agent.tone = Number.isFinite(wv.tone) ? Math.max(0.4, Math.min(1.2, wv.tone)) : 0.85;
+          agent.tone = Number.isFinite(wv.tone) ? Math.max(0.15, Math.min(1.2, wv.tone)) : 0.85;
           agent.gap = Number.isFinite(wv.gap) ? Math.max(0, Math.min(40, wv.gap)) : 6;
           agent.seam = (typeof wv.seam === 'string' && wv.seam) ? wv.seam : null;
           agent.seamMode = agent.seam ? (wv.seamMode === 'edge' ? 'edge' : 'merge') : null;
@@ -19088,6 +19109,8 @@ showSplitPreview();
     const n = ws.length;
     let linked = false;
     for (let i = 0; i < n && !linked; i++) for (let j = i + 1; j < n; j++) if (touch(ws[i], ws[j])) { linked = true; break; }
+    // 已经是同一组无缝的（比如先接了片、再拉了「组内间隙」把块排开），再点一次不该被判成"隔着距离"
+    if (!linked && ws[0].seam) linked = ws.every(a => a.seam === ws[0].seam);
     if (!linked) { alert('这 '+n+' 块彼此都隔着距离，先让它们挨上（或用对齐/等距排成一排）再来无缝。'); return; }
     /* r49y-2：不再「一接成一片就把旋转销毁」。
        同角（差 90° 的整数倍也算）→ 直接按这个朝向接，丝照样贯穿缝；
@@ -19106,11 +19129,17 @@ showSplitPreview();
       say('按你的勾选，先把 ' + ws.length + ' 块摆正（旋转归零）再接。', 'warn');
     }
     const closed = closeSeamGaps(ws);     // 先把 10px 这类「几何缝」贴紧，否则并集里那一条永远没人画
+    // r49z-17：本来就已经压在一起的块，closeSeamGaps 不管（它只吃正缝），接片后会同一列丝画两遍
+    // ——看起来就是「方块之间有一小条重叠、比旁处亮」。这里先把它推开到正好贴边。
+    const fixedOv = repairSeamOverlaps(ws);
     const gid = 'sm' + (++seamSeq) + '_' + Date.now().toString(36);
-    ws.forEach(a => { a.seam = gid; a.seamMode = 'merge'; a.gap = 0; a.tileField = false; });
+    const keepGap = Math.max(0, Number(seamGapSpec().world) || 0);
+    ws.forEach(a => { a.seam = gid; a.seamMode = 'merge'; a.gap = 0; a.tileField = false; a.seamGap = keepGap; });
     save(); sig = ''; refresh(true);
     say('已把 ' + n + ' 块接成一片：缝上不再裁黑边，丝会连过去'
-      + (closed ? '（顺手把 ' + closed + ' 道块缝贴到 0，不然缝里永远是一条黑线）。' : '。'), 'ok');
+      + (closed ? '（顺手把 ' + closed + ' 道块缝贴到 0，不然缝里永远是一条黑线）' : '')
+      + (fixedOv ? '；另有 ' + fixedOv + ' 处原本压在一起，已推到正好贴边' : '') + '。', 'ok');
+    if (keepGap > 0.01) say('组内间隙仍是 ' + (keepGap / (96 / 72)).toFixed(2) + ' pt：要改就填上面的「组内间隙」再点应用。', 'warn');
   });
   btn('habSeamEdge', () => {
     const ws = selAgents().filter(a => a.kind === 'weave');
@@ -19122,6 +19151,162 @@ showSplitPreview();
     say('已只去缝：每块还是自己的花纹，只是缝上不再裁黑边、边缘互相叠一点'
       + (closed ? '（已经把 ' + closed + ' 道块缝贴到 0）。' : '。'), 'ok');
   });
+  /* ---------- r49z-17：组内间隙（pt / mm / px，两位小数） ---------- */
+  // 世界单位与 CSS px 1:1，所以按 96dpi 换算：1pt = 96/72 = 1.3333 单位，1mm = 96/25.4 = 3.7795 单位。
+  // 缝宽是真实几何（两块窗口之间的空白），所以要真把块按这个距离排开；不是画一条黑线盖上去。
+  const SEAM_GAP_UNITS = { px: 1, pt: 96 / 72, mm: 96 / 25.4 };
+  function seamGapSpec() {
+    const vEl = document.getElementById('habSeamGap');
+    const uEl = document.getElementById('habSeamGapUnit');
+    const raw = parseFloat(vEl && vEl.value);
+    const unit = (uEl && uEl.value) || 'pt';
+    const k = SEAM_GAP_UNITS[unit] || 1;
+    const val = Math.max(0, Math.min(3000, Number.isFinite(raw) ? raw : 0));
+    return { val: val, unit: unit, k: k, world: val * k };
+  }
+  // 组的局部系：同角（差 90° 整数倍）就用这个角，混角退回场地正放（与 seamGroupFor 同口径）
+  function seamLocalFrame(units) {
+    const r0 = (units[0] && window.__weaveGeom) ? window.__weaveGeom.rot(units[0]) : (Number(units[0] && units[0].rot) || 0);
+    const same = units.every(a => {
+      const r = window.__weaveGeom ? window.__weaveGeom.rot(a) : (Number(a.rot) || 0);
+      const q = Math.abs((((r - r0) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2));
+      return Math.min(q, Math.PI / 2 - q) < 2e-3;
+    });
+    const th = same ? r0 : 0;
+    const P = same
+      ? { x: units.reduce((t, a) => t + a.x, 0) / units.length, y: units.reduce((t, a) => t + a.y, 0) / units.length }
+      : { x: 0, y: 0 };
+    const cs = Math.cos(th), sn = Math.sin(th);
+    return {
+      th: th, P: P, cs: cs, sn: sn,
+      toLocal: (a) => {
+        const r = window.__weaveGeom ? window.__weaveGeom.rot(a) : (Number(a.rot) || 0);
+        const d = r - th, dc = Math.abs(Math.cos(d)), ds = Math.abs(Math.sin(d));
+        return {
+          cx: (a.x - P.x) * cs + (a.y - P.y) * sn,
+          cy: -(a.x - P.x) * sn + (a.y - P.y) * cs,
+          hw: (a.w * dc + a.h * ds) / 2,
+          hh: (a.w * ds + a.h * dc) / 2
+        };
+      },
+      toWorld: (it) => {
+        it.a.x = P.x + it.cx * cs - it.cy * sn;
+        it.a.y = P.y + it.cx * sn + it.cy * cs;
+      }
+    };
+  }
+  function seamOverlapCount(list) {
+    const units = (list || []).filter(a => a && a.kind === 'weave');
+    if (units.length < 2) return 0;
+    const F = seamLocalFrame(units);
+    const its = units.map(a => Object.assign({ a: a }, F.toLocal(a)));
+    let c = 0;
+    for (let i = 0; i < its.length; i++) for (let j = i + 1; j < its.length; j++) {
+      const p = its[i], q = its[j];
+      const ox = Math.min(p.cx + p.hw, q.cx + q.hw) - Math.max(p.cx - p.hw, q.cx - q.hw);
+      const oy = Math.min(p.cy + p.hh, q.cy + q.hh) - Math.max(p.cy - p.hh, q.cy - q.hh);
+      if (ox > 0.5 && oy > 0.5) c++;
+    }
+    return c;
+  }
+  // 只把互相压住的那几块推开（缝宽 0＝正好贴边），不动别的块。返回推开的对数。
+  function repairSeamOverlaps(list) {
+    const units = (list || []).filter(a => a && a.kind === 'weave');
+    if (units.length < 2) return 0;
+    const F = seamLocalFrame(units);
+    const its = units.map(a => Object.assign({ a: a }, F.toLocal(a)));
+    let fixed = 0;
+    for (let pass = 0; pass < 6; pass++) {
+      let hit = 0;
+      for (let i = 0; i < its.length; i++) for (let j = i + 1; j < its.length; j++) {
+        const p = its[i], q = its[j];
+        const ox = Math.min(p.cx + p.hw, q.cx + q.hw) - Math.max(p.cx - p.hw, q.cx - q.hw);
+        const oy = Math.min(p.cy + p.hh, q.cy + q.hh) - Math.max(p.cy - p.hh, q.cy - q.hh);
+        if (ox > 0.5 && oy > 0.5) {
+          // 横向压得多就沿横推，纵向压得多就沿纵推：只推右边/下边那块，保持左边的构图不动
+          const right = p.cx >= q.cx ? p : q;
+          if (ox <= oy * 1.4) right.cx += ox; else right.cy += oy;
+          F.toWorld(right);
+          hit++; fixed++;
+        }
+      }
+      if (!hit) break;
+    }
+    return fixed;
+  }
+  /* 按 gap（世界单位）把这几块重排成「列 / 行」网格：
+     同一列（x 中心差 <=2）内的块从上到下依次贴 gap；列与列之间也留 gap。
+     返回实际落地的统计。gap=0 就是贴边（等价于旧 closeSeamGaps 的效果，但不会因为
+     「列内块宽高不一样、按极值平移」而推出一处重叠）。 */
+  function layoutSeamGap(list, gapWorld) {
+    const units = (list || []).filter(a => a && a.kind === 'weave');
+    if (units.length < 2) return { ok: false, n: units.length, gap: 0, pushed: 0 };
+    const gap = Math.max(0, Math.min(3000, Number.isFinite(gapWorld) ? gapWorld : 0));
+    const F = seamLocalFrame(units);
+    const its = units.map(a => Object.assign({ a: a }, F.toLocal(a)));
+    // 分列：按 x 中心聚，2 单位以内算同一列
+    const cols = [];
+    its.slice().sort((p, q) => p.cx - q.cx).forEach(it => {
+      const last = cols[cols.length - 1];
+      if (last && Math.abs(it.cx - last.cx) <= 2) last.items.push(it);
+      else cols.push({ cx: it.cx, items: [it] });   // cx 要记在列上，否则下一块永远比不到（NaN）→ 每块各成一列
+    });
+    let cursorX = Math.min.apply(null, cols[0].items.map(k => k.cx - k.hw));
+    cols.forEach(col => {
+      const left = Math.min.apply(null, col.items.map(k => k.cx - k.hw));
+      const right = Math.max.apply(null, col.items.map(k => k.cx + k.hw));
+      const dx = cursorX - left;
+      col.items.forEach(k => { k.cx += dx; });
+      // 列内：从上往下贴 gap 排（保持原来的上下顺序）
+      col.items.sort((p, q) => (p.cy - p.hh) - (q.cy - q.hh));
+      let cursorY = Math.min.apply(null, col.items.map(k => k.cy - k.hh));
+      col.items.forEach(k => { k.cy = cursorY + k.hh; cursorY = k.cy + k.hh + gap; });
+      cursorX = (right + dx) + gap;
+    });
+    its.forEach(it => F.toWorld(it));
+    const pushed = repairSeamOverlaps(units);
+    return { ok: true, n: units.length, gap: gap, pushed: pushed, cols: cols.length };
+  }
+  // 量一下实际落地：最小/最大相邻缝（只统计投影相交、边对边的那一对）
+  function seamGapStats(list) {
+    const units = (list || []).filter(a => a && a.kind === 'weave');
+    if (units.length < 2) return { overlaps: 0, min: 0, max: 0, same: 0, pairs: 0 };
+    const F = seamLocalFrame(units);
+    const its = units.map(a => Object.assign({ a: a }, F.toLocal(a)));
+    const gaps = [];
+    let ov = 0;
+    for (let i = 0; i < its.length; i++) for (let j = i + 1; j < its.length; j++) {
+      const p = its[i], q = its[j];
+      const ox = Math.min(p.cx + p.hw, q.cx + q.hw) - Math.max(p.cx - p.hw, q.cx - q.hw);
+      const oy = Math.min(p.cy + p.hh, q.cy + q.hh) - Math.max(p.cy - p.hh, q.cy - q.hh);
+      if (ox > 0.5 && oy > 0.5) { ov++; continue; }
+      // 左右相邻：在 y 上投影相交（oy>0）、在 x 上分开 → 缝宽 = -ox；上下相邻同理。方向别写反。
+      if (oy > 0.5 && ox <= 0.5) gaps.push(-ox);
+      else if (ox > 0.5 && oy <= 0.5) gaps.push(-oy);
+    }
+    if (!gaps.length) return { overlaps: ov, min: 0, max: 0, same: 0, pairs: 0 };
+    const min = Math.max(0, Math.min.apply(null, gaps));
+    const max = Math.max(0, Math.max.apply(null, gaps));
+    // 相邻缝只在「贴得最近的那一圈」比才有意义：对角线/隔一块的距离会大好几倍，不算
+    const near = gaps.filter(g => g <= min + 0.6);
+    return { overlaps: ov, min: +min.toFixed(2), max: +max.toFixed(2), same: near.length, pairs: gaps.length };
+  }
+  btn('habSeamGapGo', () => {
+    const ws = selAgents().filter(a => a && a.kind === 'weave');
+    if (ws.length < 2) { alert('先框选两块以上要排缝的织网块。'); return; }
+    const g = seamGapSpec();
+    const before = seamGapStats(ws);
+    if (H().pushUndo) H().pushUndo();
+    const r = layoutSeamGap(ws, g.world);
+    ws.forEach(a => { if (a.seam) a.seamGap = g.world; });
+    const after = seamGapStats(ws);
+    save(); sig = ''; refresh(true);
+    const mm = g.world / (96 / 25.4), pt = g.world / (96 / 72);
+    say('已按 ' + g.val.toFixed(2) + ' ' + g.unit + '（' + g.world.toFixed(2) + ' 单位 ≈ ' + mm.toFixed(2) + ' mm ≈ ' + pt.toFixed(2) + ' pt）重排 '
+      + r.n + ' 块：实测相邻缝 ' + after.min.toFixed(2) + ' 单位（' + after.same + ' 处一致），重叠 ' + after.overlaps + ' 处'
+      + (before.overlaps ? '（原本 ' + before.overlaps + ' 处，已推开）' : '') + '。',
+      after.overlaps ? 'warn' : 'ok');
+  });
   btn('habSeamOff', () => {
     const ws = selAgents().filter(a => a.kind === 'weave' && a.seam);
     if (!ws.length) { alert('选中的块里没有无缝组。'); return; }
@@ -19130,6 +19315,15 @@ showSplitPreview();
     say('已取消 '+ws.length+' 块的无缝。', 'ok');
   });
 
+  /* ---------- r49z-17：把组内间隙/重叠的读数量出来，挂到 H 上给 Cursor 与自动化用 ---------- */
+  (function () {
+    const Hq = window.__studioHabitat;
+    if (!Hq) return;
+    const pick = (ids) => (ids && ids.length ? ids.map(id => byId(id)) : selAgents()).filter(a => a && a.kind === 'weave');
+    Hq.seamGaps = (ids) => seamGapStats(pick(ids));            // { overlaps, min, max }（世界单位）
+    Hq.seamLayout = (ids, gap) => layoutSeamGap(pick(ids), gap); // 按 gap 重排，返回 { n, gap, pushed, cols }
+    Hq.seamRepair = (ids) => repairSeamOverlaps(pick(ids));      // 只把压在一起的推开，返回推开次数
+  })();
   /* ---------- 框选整组等比缩放（r49z-15） ---------- */
   btn('habScaleSelGo', () => {
     const ids = [...sel].filter(id => { const a = byId(id); return a && a.kind === 'weave'; });

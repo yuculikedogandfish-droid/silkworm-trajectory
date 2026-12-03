@@ -1,7 +1,8 @@
-# 蚕轨迹描图器 / Digital Habitat —— Cursor 交接文档（r49z-16）
+# 蚕轨迹描图器 / Digital Habitat —— Cursor 交接文档（r49z-17）
 
 > 写于 2026-12-03。给在 Cursor 里接手的人／AI。读完这一份就能改代码、能验证、能发布。
-> 更细的历史（每一轮做了什么、为什么这么改）见 `H:\tool\数字蚕室-r49-模拟导演与成品预览-开发交接.md`（860 行，第 1–25 节）。
+> 文件名保留 `r49z16` 是为了不动已有链接；版本以第 12 节为准（当前 r49z-17）。
+> 更细的历史（每一轮做了什么、为什么这么改）见 `H:\tool\数字蚕室-r49-模拟导演与成品预览-开发交接.md`（888 行，第 1–26 节）。
 > 仓库里原有的 `CURSOR_IMPLEMENTATION_HANDOFF.md` 已过期，以本文为准。
 
 ---
@@ -167,6 +168,9 @@ print('bad', bad)
 | `H.export()` / `H.import(data)` | 工程存读往返 |
 | `H.seamInfo(id)` | 并集中心/尺寸/孔洞清单/units |
 | `H.seamProbe(id)` | 每个孔的“丝迹点 inside 数 + 最小余量” |
+| `H.seamGaps(ids?)` | r49z-17：`{overlaps,min,max,same,pairs}`；接片/排缝后 `overlaps` 必须是 0 |
+| `H.seamLayout(ids, gap)` | r49z-17：按世界单位排一次缝，返回 `{n,gap,pushed,cols}` |
+| `H.seamRepair(ids)` | r49z-17：只推开压在一起的块，返回次数 |
 | `H.seamRotAllState()` / `H.rotateUnits(ids, pivot, deg)` | 成片旋转 |
 | `H.cacheKeys(id)` / `H.cachedCell(id, ix, iy)` | 缓存排查 |
 | `window.__layerSel` | 选择集：`set(ids) / clear() / size() / bbox()` |
@@ -331,11 +335,40 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 ---
 
 ## 11. 文档索引
-
 | 文件 | 内容 |
 | --- | --- |
 | `CURSOR_HANDOFF_r49z16.md` | 本文：接手必读 |
-| `H:\tool\数字蚕室-r49-模拟导演与成品预览-开发交接.md` | 860 行历史台账（第 1–25 节，含 r49z-14/15/16 的根因、数据、命令） |
-| `docs/使用说明.html` | 面向用户的说明书（第 16 节是这次的孔洞修复） |
+| `H:\tool\数字蚕室-r49-模拟导演与成品预览-开发交接.md` | 888 行历史台账（第 1–26 节，含 r49z-14/15/16/17 的根因、数据、命令） |
+| `docs/使用说明.html` | 面向用户的说明书（第 16 节孔洞修复、第 17 节亮度下限与组内间隙） |
 | `SPEC_WEAVE_ENGINE_2026-11-16.md` | 早期织网引擎规格（部分已过时，看概念可以） |
 | `PLAN_LED_WEAVE_2026-11-16.md` | 早期 LED 织网计划（历史） |
+
+---
+
+## 12. r49z-17 变更（本文写完后追加）
+
+版本 r49z-17 · 主程序 902,514 B · 三副本 SHA256 `217ECC7653AF9C6A…`。
+
+**A. 丝线亮度能压到近乎全黑**
+- 根因：`silkAlpha(base, lo, hi, gain)` 把 gain 乘在**单根** alpha 上；一个格子几万根丝在 `look.comp='lighter'` 下相加，单根再淡也会累计饱和（0.3× 只是略暗）。
+- 现在 `drawWeave` 拆两个量（行号会漂，按名字找）：
+  - `gainL = clamp(look.gain,0,1)` → 整块贴回主画布时 `ctx.globalAlpha` 乘一次（矢量在 `grow.cv` 的 drawImage，位图在 seam / edge / 普通三条分支的 drawImage）。**改这块时三条分支都要盖到**，漏一条就会“某档亮度不对”。
+  - `gainH = max(1, look.gain)` → 仍乘单根 alpha，保留 >1 变亮的手感。1.0× 时两者皆 1 ⇒ 与旧版逐像素一致（回归口径）。
+  - `weaveRasterFor()` 同样：`gainH` 烤进位图，`gain<1` 不烤。
+- 下限：`SILK_RANGE.silkGain.min` 0.3→0.05；`#habSilkGain`/`#habUnitGain` 的 min/step 0.05；读数 `.toFixed(2)`；`#habWeaveTone` 0.4→0.15；`light` 下限 0.16→0.06。
+- 实测亮像素：1.00× 32503 → 0.5× 20675 → 0.3× 10306 → 0.1× 2384 → 0.05× 2094。
+
+**B. 无缝组内间隙（pt / mm / px，两位小数）**
+- 控件 `#habSeamGap` + `#habSeamGapUnit` + `#habSeamGapGo`，在右栏「无缝相邻衔接」按钮下面。
+- `layoutSeamGap(list, gap)`：组局部系内分列（x 中心差 ≤2 同列）→ 列内自上而下贴 gap → 列间贴 gap → 写回 → `repairSeamOverlaps` 兜底。
+- 缝是**几何缝**（块真排开），不是叠黑线；并集织场仍是一张，两侧花纹对得上。
+- 96dpi 换算：pt ×1.3333、mm ×3.7795。实测 25/22/20/18 pt → 33.33/29.33/26.67/24.00 单位，`same=40`、`overlaps=0`；反复改不漂移。
+- `habSeamGo` 放宽相邻判定：同属一个 seam 组的块即使被排开到 >28 也不再报“隔着距离”。
+
+**C. 接片重叠（用户报的 bug，两个真因）**
+1. **亚像素**：seam 裁切框原为浮点 `rect(px(axb), …, awb*v.s, ahb*v.s)`，相邻两块在同一条边上各盖半个像素 → 那一列丝画两遍 → 比旁处亮的细线。改为整像素取整且相邻块共边（右块 `sx0 == 左块 sx1`）。**别改回浮点**。
+2. **本来就压着的块没人管**：`closeSeamGaps()` 只吃正缝（0.4<g≤28）。新增 `repairSeamOverlaps()`，`habSeamGo` 在捏缝之后调用并报数。
+
+**D. 新增 QA 钩子**：`H.seamGaps(ids?)` / `H.seamLayout(ids, gap)` / `H.seamRepair(ids)`（见第 7.2 节表）。
+
+**E. 交付**：三副本同步、说明书页脚 r49z-17 + 第 17 节、`数字蚕室-r49-…-开发交接.md` 第 26 节；`python tools/check-js.py` → `blocks 13 / bad 0`。
