@@ -514,3 +514,19 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - **坑**：别再把它烤回位图；`eo>0`（只去缝）与 `seam`（接成一片）分支没有边口带（沿用原取舍），要改需按各自矩形补，别整块叠加。
 - **实测**：0% / 100% / 300% 三档截图像素差（灰度）0↔100 均值 2.0（最大 67）、100↔300 均值 5.8（最大 105）；`export()` 里 `cornerRim: 3` 正确落盘。
 - **脚本**：`t98_rim_slider.js`（137px 三档）、`t99_rim_cell.js`（单格 300 单位角部四档）、`t100_rim_check.js`（实时性/存档/帧时）、`t101_rim300.js`（0/100/300 对比）。
+
+### 20c. r49z-25c：补角强度滑条（0–300%）＋ 补角笔改成「按满浓度生成、画时乘浓淡」
+
+- **UI**：`#habCornerFill`（range 0–300 step 5，默认 100）+ `#habCornerFillVal`，插在「块角」说明之后、「边口强化」之前。只对非 natural 档有意义（natural 恒不补角）。
+- **取值**：`weaveCornerFillMul()`：natural→0，否则 `clamp(habitat.cornerFill, 0, 3)`，缺省 1。`habitat.cornerFill` 默认 1，随工程存/读。
+- **关键改造**：补角笔原来是**生成时**乘 `cornerK2`（crisp=0.85）——改强度就得重建整格几何（几千个点，200 格两秒）。现在改成：`weaveCellContent` 里 `const cornerOn = weaveCornerMode() !== 'natural'`，`a:` 计算**不再乘** cornerK2（满浓度生成）；浓淡在 `drawWeave`（生长阶段）与 `weaveRasterFor`（烤位图）里乘 `offs = p.corner ? cfGain : 1`。于是改滑条**零重建几何**，只 `invalidateWeaveRasters()`（清 `a.cache` 各项的 `__rmap`）+ `sig=''`。
+- **基准对齐**：`cfGain = 0.85 * 强度`、`cfWK = 1 + 0.17*(强度-1)`。0.85 就是老 crisp 的 `cornerK2`，所以**100% 严格等于 r49z-25b**（同一工程导入新旧两版截图逐像素比对：mean 0.0000 / max 0 / >2 的像素 0.000%）。线宽在强度 1 时是 1.0，200% 时 1.17，300% 时 1.34。
+- **缓存 key**：内容 key 加版本位 `'|cn'+mode+'f1'+holesSig`（alpha 口径变了，防旧缓存）；位图 key 追加 `'|cf'+weaveCornerFillMul().toFixed(2)`。
+- **防抖**：`input` 只写 `habitat.cornerFill` + 更新读数；停手 **90 ms** 后再 `invalidateWeaveRasters()`，拖动过程不卡。
+- **存档取值改口径**：两处 export 原来写 `weaveCornerRimK()` / `weaveCornerFillMul()`（= 当前档位下的生效值），在 natural 档存档会写成 0 → 切回方正就丢设置。改成写 `habitat.cornerRim` / `habitat.cornerFill` 原值（clamp 0–3）。这条同时修了 r49z-25b 遗留的同一个坑。
+- **实测**：单格 300 单位 / 521 px，四角各 15% 方块平均 alpha **0% 72.7 / 100% 73.2 / 200% 75.9 / 300% 79.7**；整格像素差 0↔100 mean 0.15（max 37）、100↔200 mean 0.65（max 101）、0↔200 mean 0.80（max 130）。200 格拖滑条：重烤那一趟 p95 75 ms / max 98（一次性），松手后 **6.0 ms/帧**（p95 15.3）。
+- **坑**：
+  - `docs/index.html` 里「生长阶段」与「烤位图」两处 `const alpha = silkAlpha((p.a != null ? p.a : 0.4) * ...)` 文本几乎一样，且 **8 空格模式串是 12 空格行的后缀**（12 空格 = 4 + 8），单用 8 空格去 replace 会命中两次。必须先用「12 空格 + 下一行 `strokeRun(p, n0, n1, off, off,`」作唯一锚点改生长阶段，再改剩下那一处烤位图。
+  - 存档别再写生效值（见上），否则 natural 档一存就归零。
+  - 补角强度是**逐点乘 alpha + 改线宽**，不改几何、不改笔数；想“角更硬”还有两条路：块角档（几何）、边口强化（屏幕带）。
+- **脚本**：`t102_fill_slider.js`（137px 三档）、`t103_fill_cell.js`（单格 + 帧时）、`t104_fill_measure.js`（单格 521px 三档出图）、`t105/t106_regress*.js`（默认 100% 与上一版逐像素回归）、`t107_fill300.js`（0/100/200/300 + 200 格帧时 + export）、`t108_fill_field.js`（197px 全场三档）、`t109_fill_func.js`（存读/切档/读数）。

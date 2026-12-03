@@ -4526,6 +4526,8 @@ if (window.parent !== window) {
         <option value="natural">自然（原样，一像素不动）</option>
       </select></div>
       <p class="hab-note"><b>方正（默认）</b>：丝是一段一段朝同一个方向铺出去的，撞到块边就顺壁滑走，所以四角总比四边薄一层，远看像被磨圆了、边还发虚。<b>方正</b>＝每一角补 2 笔顺着两条边绕的丝，再把四条边最外面 2% 的丝口收直；两块并排时边就是一条直线、角是干净的直角。<b>只补角</b>只补丝、不动边口；<b>自然</b>＝完全回到 r49z-24 的织法。</p>
+      <div class="row"><label>补角强度</label><input type="range" id="habCornerFill" min="0" max="300" step="5" value="100"><span class="hab-note" id="habCornerFillVal" style="margin:0">100%</span></div>
+      <p class="hab-note">角上那几笔补丝的<b>浓淡</b>。<b>0%</b>＝不补角（四角回到丝的天然圆角，边口带仍然照画）；<b>100%</b>＝默认；<b>150–300%</b>＝角上的丝更实、直角更硬（往 200% 以上推，角上的补丝开始接近全白，代价是角上会比格内亮）。补角的<b>位置和笔数</b>不跟着变，只改浓淡和粗细（100% 时与原来逐像素一致；200% 补丝浓一倍、粗 17%；300% 补丝浓约两倍半、粗 34%）——所以改它不重建几千个点，拖起来是实时的。</p>
       <div class="row"><label>边口强化</label><input type="range" id="habCornerRim" min="0" max="300" step="5" value="100"><span class="hab-note" id="habCornerRimVal" style="margin:0">100%</span></div>
       <p class="hab-note">只作用在<b>方正</b>档：贴边那条丝色带的<b>宽度与浓度</b>一起乘这个百分比。<b>0%</b>＝完全不要这条带（只有补角，边口保持丝自己的毛边）；<b>100%</b>＝默认（2.2% 宽，贴边 alpha 0.14–0.24，边界是直线但不描边）；<b>150–200%</b>＝直角更硬、边界更像一条切线（<b>300%</b> 是上限，边上会出现明显的一圈亮带，做“切边/卡边”那种硬构图时用），代价是边上会看到一圈比格内亮的窄带。这条带在屏幕上直接画，拖滑条当场变，<b>不会重烤位图</b>，导出用的是同一套数值。</p>
       <div class="row" id="habSilkCrossRow"><label>交叉处亮度</label><input type="range" id="habSilkCross" min="0" max="1" step="0.05" value="1"><span class="hab-note" id="habSilkCrossVal" style="margin:0">1.00</span></div>
@@ -7727,6 +7729,8 @@ showSplitPreview();
     cornerMode: 'crisp',
     // r49z-25b：边口带强度倍数（0 = 不要那条带，1 = 默认，2 = 最硬）
     cornerRim: 1,
+    // r49z-25c：补角强度倍数（0 = 不补角，1 = 默认，2 = 最浓）
+    cornerFill: 1,
     // r49：模拟编排 / 时间区间。rangeEnd=null 表示「还没定」，此时跟随建议值；一旦填写或点采用就锁定
     timeline: { mode: 'all', interval: 2, speed: 0.2, rangeStart: 0, rangeEnd: null, tail: 3 },
     // r49z：新孔的默认形状（circle / ellipse）与椭圆的扁度（ry = rx * ratio）
@@ -8363,6 +8367,20 @@ showSplitPreview();
     const m = weaveCornerMode();
     return m === 'natural' ? 0 : (m === 'corner' ? 1 : 0.85);
   }
+  // r49z-25c：补角强度倍数（0–2）。0 = 不补角；1 = 默认；2 = 最浓（只乘角上那几笔的 alpha）
+  function weaveCornerFillMul() {
+    if (weaveCornerMode() === 'natural') return 0;
+    const v = habitat && habitat.cornerFill;
+    return Math.max(0, Math.min(3, Number.isFinite(v) ? v : 1));
+  }
+  // 只作废「烤出来的位图」，不动丝的几何（改补角浓淡这种参数用这个）
+  function invalidateWeaveRasters() {
+    if (!habitat || !habitat.agents) return;
+    habitat.agents.forEach(a => {
+      if (!a || a.kind !== 'weave' || !a.cache || typeof a.cache.forEach !== 'function') return;
+      a.cache.forEach(c => { if (c && c.__rmap) c.__rmap.clear(); });
+    });
+  }
   // r49z-25b：边口带强度倍数（0–2）。0 = 不画那条带；1 = 默认；2 = 最硬
   function weaveCornerRimK() {
     if (weaveCornerMode() !== 'crisp') return 0;
@@ -8886,6 +8904,12 @@ showSplitPreview();
     setR('habSilkBalance', silkBalanceLevel(), 'habSilkBalanceVal', silkBalanceLevel().toFixed(2));
     { const cmSel = document.getElementById('habCornerMode'); if (cmSel) cmSel.value = weaveCornerMode(); }
     {
+      const cfEl = document.getElementById('habCornerFill');
+      if (cfEl) cfEl.value = String(Math.round(weaveCornerFillMul() * 100));
+      const cfLab = document.getElementById('habCornerFillVal');
+      if (cfLab) cfLab.textContent = Math.round(weaveCornerFillMul() * 100) + '%';
+    }
+    {
       const crEl = document.getElementById('habCornerRim');
       if (crEl) crEl.value = String(Math.round(weaveCornerRimK() * 100));
       const crLab = document.getElementById('habCornerRimVal');
@@ -9080,7 +9104,7 @@ showSplitPreview();
         : 'c' + Math.round(h.cx) + ':' + Math.round(h.cy) + ':' + Math.round(h.r)).join(';')
       : '';
     const key = cellKey + ',' + dens.toFixed(2) + '|b' + silkBalanceLevel().toFixed(2)
-      + '|cn' + weaveCornerMode() + holesSig;
+      + '|cn' + weaveCornerMode() + 'f1' + holesSig;
     const hit = agent.cache.get(key);
     if (hit) return hit;
     const seed = (((agent.seed >>> 0) ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263)) ^ 0x9e3779b9) >>> 0;
@@ -9137,8 +9161,10 @@ showSplitPreview();
          补法：每一角补几笔「L 形」——沿一条边走进角、再从角里沿另一条边走回来，
          和真实丝在壁上「顺壁滑」的痕迹是同一种走法；再斜插一笔把角的内侧也补上。
          角上的丝因此一直铺到格子边上，轮廓自然变成直角。 */
-      const cornerK2 = weaveCornerFillK();
-      if (cornerK2 > 0) {
+      // r49z-25c：补角笔一律按「满浓度」生成，浓淡由 weaveCornerFillMul() 在绘制时乘 ——
+      // 这样改「补角强度」不用重建这一格的几千个点（200 格重建要两秒）。
+      const cornerOn = weaveCornerMode() !== 'natural';
+      if (cornerOn) {
         const hwC = cell.w / 2, hhC = cell.h / 2;
         const minWHc = Math.min(cell.w, cell.h);
         const perL = weaveCornerMode() === 'corner' ? 4 : 3;
@@ -9168,7 +9194,7 @@ showSplitPreview();
               }
               paths.push({
                 pts: L, seed, b: bC, corner: true,
-                a: (0.16 + weaveHash01(bC, bC + 31, seed) * 0.20) * (0.72 + covN * 0.5) * 0.95 * cornerK2 * densK,
+                a: (0.16 + weaveHash01(bC, bC + 31, seed) * 0.20) * (0.72 + covN * 0.5) * 0.95 * densK,
               });
               // 斜插一笔：从角外 22%–32% 斜着扎进角里，把 L 的内侧也补上（圆角变方的关键）
               const D = [];
@@ -9184,7 +9210,7 @@ showSplitPreview();
               }
               paths.push({
                 pts: D, seed, b: bC, corner: true,
-                a: (0.13 + weaveHash01(bC, bC + 71, seed) * 0.16) * (0.72 + covN * 0.5) * 0.9 * cornerK2 * densK,
+                a: (0.13 + weaveHash01(bC, bC + 71, seed) * 0.16) * (0.72 + covN * 0.5) * 0.9 * densK,
               });
             }
           }
@@ -10104,6 +10130,10 @@ showSplitPreview();
       }
       // 线宽用「世界单位 × 屏幕缩放」，与织满位图完全同一口径（否则完成瞬间会变暗）
       const baseW = Math.max(0.35, 1.15 * look.width * v.s * (content.widthK || 1));
+      // r49z-25c/e：生长阶段角上补丝也按强度乘；0.85 是让「100%」回到 r49z-25b 的老观感
+      const cfMulGrow = weaveCornerFillMul();
+      const cfGain = 0.85 * cfMulGrow;
+      const cfWK = 1 + 0.17 * (cfMulGrow - 1);
       const cum = weavePathCum(content);
       const target = lu * cum.total;
       const softK = silkSoftLevel();
@@ -10198,7 +10228,8 @@ showSplitPreview();
             const n0 = Math.max(0, Math.floor(nAll * f0));
             const n1 = Math.min(nAll, Math.ceil(nAll * f1));
             if (n1 - n0 < 2) continue;
-            const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
+            const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (p.corner ? cfGain : 1) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
+            if (p.corner) gctx.lineWidth = baseW * (1 - L * 0.08) * cfWK;
             strokeRun(p, n0, n1, off, off, 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')');
             if (L === strata - 1) {
               const K = Math.max(1, swarmK);
@@ -10492,7 +10523,7 @@ showSplitPreview();
       + '|' + look.width.toFixed(2) + '|' + gainH.toFixed(2) + '|' + look.mode
       + '|' + (silkBezierOn() ? 'bez' : 'line') + '|s' + silkSoftLevel() + '|p' + pt
       + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3)
-      + '|dm' + densMode + '|cn' + weaveCornerMode();
+      + '|dm' + densMode + '|cn' + weaveCornerMode() + '|cf' + weaveCornerFillMul().toFixed(2);
     const key = keyNoW + '|w' + W0;
     // r49z-14：位图缓存以前是「一格里只存一张」。接成一片时 25 块共用同一份并集织场、
     // 但每块的亮度/色调不一样 → 每块都自带一个 key，互相把对方那张挤掉，
@@ -10552,6 +10583,10 @@ showSplitPreview();
     const softK = silkSoftLevel();
     g.lineWidth = baseW * (1.6 + 1.9 * softK);
     const mistA = (0.03 + 0.035 * softK) * densK2;
+    // r49z-25c/e：角上那几笔按强度乘（其余丝原样）；0.85 = 让 100% 等于 r49z-25b
+    const cfMul = weaveCornerFillMul();
+    const cfGain = 0.85 * cfMul;
+    const cfWK = 1 + 0.17 * (cfMul - 1);
     if (pt !== 'strand') content.paths.forEach(p => {
       g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * mistA, 0.02, 0.16, gainH).toFixed(2) + ')';
       g.beginPath();
@@ -10565,7 +10600,8 @@ showSplitPreview();
       g.lineWidth = baseW * (1 - L * 0.08);
       content.paths.forEach((p, idx) => {
         if ((p.b != null ? p.b : idx) % layers !== L) return;
-        const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
+        const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (p.corner ? cfGain : 1) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
+        if (p.corner) g.lineWidth = baseW * (1 - L * 0.08) * cfWK;
         g.strokeStyle = 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')';
         g.beginPath();
         weaveStrokePts(g, p.pts, q => ({ x: (q.x + off + cwX / 2) * kx, y: (q.y + off + chX / 2) * ky }), silkBezierOn());
@@ -12792,6 +12828,23 @@ showSplitPreview();
         // 不倒退时间轴——站在当前进度上直接看到「方正的角」。
         invalidateWeaveSilk('content');
         try { sig = ''; } catch (e) {}
+      });
+    }
+    const cornerFillEl = document.getElementById('habCornerFill');
+    if (cornerFillEl) {
+      cornerFillEl.value = String(Math.round(weaveCornerFillMul() * 100));
+      const fillLab = document.getElementById('habCornerFillVal');
+      if (fillLab) fillLab.textContent = Math.round(weaveCornerFillMul() * 100) + '%';
+      let fillTimer = 0;
+      cornerFillEl.addEventListener('input', () => {
+        habitat.cornerFill = Math.max(0, Math.min(3, parseFloat(cornerFillEl.value) / 100));
+        if (fillLab) fillLab.textContent = Math.round(weaveCornerFillMul() * 100) + '%';
+        // 只作废位图（几何不动）；停手 90 ms 再烤，拖动过程不卡
+        clearTimeout(fillTimer);
+        fillTimer = setTimeout(() => {
+          invalidateWeaveRasters();
+          try { sig = ''; } catch (e) {}
+        }, 90);
       });
     }
     const cornerRimEl = document.getElementById('habCornerRim');
@@ -15196,7 +15249,9 @@ showSplitPreview();
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
       cornerMode: weaveCornerMode(),
-      cornerRim: +(weaveCornerRimK() || 0).toFixed(2),
+      // r49z-25g：存「用户设的值」，不存「当前档位下的生效值」——否则在自然档存档会把 0 写进去
+      cornerRim: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerRim) ? habitat.cornerRim : 1))).toFixed(2),
+      cornerFill: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerFill) ? habitat.cornerFill : 1))).toFixed(2),
       seamRotAll: seamRotAllOn(),
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
@@ -15554,7 +15609,9 @@ showSplitPreview();
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
       cornerMode: weaveCornerMode(),
-      cornerRim: +(weaveCornerRimK() || 0).toFixed(2),
+      // r49z-25g：存「用户设的值」，不存「当前档位下的生效值」——否则在自然档存档会把 0 写进去
+      cornerRim: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerRim) ? habitat.cornerRim : 1))).toFixed(2),
+      cornerFill: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerFill) ? habitat.cornerFill : 1))).toFixed(2),
       seamRotAll: seamRotAllOn(),
       // r49z-14：取景框是构图决定，必须跟工程一起存；import 早就会读这三项，以前导出漏了，
       // 存盘再打开取景框会跳回「自动适配块群」。
@@ -16860,7 +16917,14 @@ showSplitPreview();
     habitat.cornerMode = (data.cornerMode === 'natural' || data.cornerMode === 'corner' || data.cornerMode === 'crisp')
       ? data.cornerMode : 'crisp';
     habitat.cornerRim = Number.isFinite(data.cornerRim) ? Math.max(0, Math.min(3, data.cornerRim)) : 1;
+    habitat.cornerFill = Number.isFinite(data.cornerFill) ? Math.max(0, Math.min(3, data.cornerFill)) : 1;
     { const cm = document.getElementById('habCornerMode'); if (cm) cm.value = weaveCornerMode(); }
+    {
+      const cf = document.getElementById('habCornerFill');
+      if (cf) cf.value = String(Math.round(weaveCornerFillMul() * 100));
+      const cfLab = document.getElementById('habCornerFillVal');
+      if (cfLab) cfLab.textContent = Math.round(weaveCornerFillMul() * 100) + '%';
+    }
     {
       const cr = document.getElementById('habCornerRim');
       if (cr) cr.value = String(Math.round(weaveCornerRimK() * 100));
