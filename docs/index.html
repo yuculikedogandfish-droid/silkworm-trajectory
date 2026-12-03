@@ -4824,6 +4824,13 @@ if (window.parent !== window) {
       <p class="hab-note" id="habFieldStatus">场地里现在还没有东西。</p>
       <button type="button" id="habAddWeave">放入织网单元</button>
       <button type="button" id="habAddOutline">按轮廓新建单元</button>
+      <div class="row" style="align-items:center;gap:6px;margin:6px 0 0">
+        <label style="font-size:12px;color:#cfe0d5;white-space:nowrap">块群行列</label>
+        <input type="number" id="habMosaicCols" min="1" max="20" step="1" value="5" title="列数（左→右）" style="width:56px;min-width:56px;flex:0 0 auto">
+        <span style="font-size:12px;opacity:.75;flex:0 0 auto">×</span>
+        <input type="number" id="habMosaicRows" min="1" max="20" step="1" value="5" title="排数（上→下）" style="width:56px;min-width:56px;flex:0 0 auto">
+      </div>
+      <p class="hab-note" style="margin:2px 0 0;font-size:11px">默认 5×5；单批最多 120 块（4×4＝16、10×10＝100 都行）</p>
       <div class="row" style="align-items:center;gap:8px;margin:6px 0 0">
         <label style="font-size:12px;color:#cfe0d5">单块边长</label>
         <input type="number" id="habMosaicTile" min="40" max="20000" step="1" placeholder="自动铺满" style="width:104px">
@@ -9349,7 +9356,17 @@ showSplitPreview();
     const a = arenaSpec();
     const spanW = (a.kind === 'circle' ? a.r * 2 : a.hw * 2) * 0.98;
     const spanH = (a.kind === 'circle' ? a.r * 2 : a.hh * 2) * 0.98;
-    const cols = 5, rows = 5, total = cols * rows;
+    // r49z-22：行列可自己填（默认 5×5）；单批最多 120 块，免得一口气铺出几百块把页面压死
+    const rcEl = (id) => document.getElementById(id);
+    const readRC = (id, dft) => {
+      const el = rcEl(id);
+      const v = el ? Math.round(Number(el.value)) : NaN;
+      return Number.isFinite(v) && v >= 1 ? Math.max(1, Math.min(20, v)) : dft;
+    };
+    let cols = readRC('habMosaicCols', 5), rows = readRC('habMosaicRows', 5);
+    let capped = 0;
+    if (cols * rows > 120) { capped = cols * rows; rows = Math.max(1, Math.floor(120 / cols)); }
+    const total = cols * rows;
     const gap = 10;                                  // 块缝：25 块等距，横竖都是这 10px（接成一片时会捏到 0）
     const tileAuto = Math.max(40, Math.min(600, Math.round(Math.min(
       (spanW - gap * (cols - 1)) / cols,
@@ -9407,6 +9424,7 @@ showSplitPreview();
     if (last) habitat.selected = last.id;
     renderList();
     const totalNow = habitat.agents.filter(x => x.kind === 'weave').length;
+    const totalNow0 = n;
     if (tileManual && Math.abs(tile - tileAuto) > 1) {
       hint('单块 ' + tile + 'px 是按你填的值铺的（自动铺满是 ' + tileAuto + 'px）。'
         + (tile * cols + gap * (cols - 1) > spanW + 1 || tile * rows + gap * (rows - 1) > spanH + 1
@@ -9414,8 +9432,9 @@ showSplitPreview();
         + '铺完想整体放大缩小：框选整片，在右栏「整组缩放」填百分比（200＝放一倍）再点「等比缩放」。');
     }
     toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大、' + gap + 'px 等距对齐；花纹每块都不同'
+      + (capped ? '（按你填的会铺 ' + capped + ' 块，单批上限 120，排数已收到 ' + rows + '）' : '')
       + (replaced ? '（上一批 ' + replaced + ' 块已被替换）' : '') + '。', 'ok');
-    hint('这 25 块尺寸一致、行列等距，孔洞与丝路各不相同。要整片接成没有缝的一张：先框选全部再点「接成一片」——它会先把 '
+    hint('这 ' + totalNow0 + ' 块尺寸一致、行列等距，孔洞与丝路各不相同。要整片接成没有缝的一张：先框选全部再点「接成一片」——它会先把 '
       + gap + 'px 的缝捏到 0，再让丝整片穿过。'
       + (totalNow > 60 ? ' 现在一共 ' + totalNow + ' 块：块越多越吃性能，动画会明显变慢。' : ''));
   }
@@ -14561,6 +14580,38 @@ showSplitPreview();
   if (addOutlineBtn) addOutlineBtn.addEventListener('click', startOutlineUnit);
   const addMosaicBtn = document.getElementById('habAddMosaic');
   if (addMosaicBtn) addMosaicBtn.addEventListener('click', addWeaveMosaic);
+  /* r49z-22：块群的行 × 列可自己填（默认 5×5）。按钮上直接写出来现在会铺多少块，
+     并把这次填的值记在本机，下次打开还是这个行列。 */
+  (function mosaicRC() {
+    const cEl = document.getElementById('habMosaicCols'), rEl = document.getElementById('habMosaicRows');
+    if (!cEl || !rEl) return;
+    const KEY = 'habMosaicRC';
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (saved && saved.c >= 1 && saved.r >= 1) { cEl.value = saved.c; rEl.value = saved.r; }
+    } catch (e) {}
+    const val = (el, dft) => {
+      const v = Math.round(Number(el.value));
+      return Number.isFinite(v) && v >= 1 ? Math.max(1, Math.min(20, v)) : dft;
+    };
+    const sync = () => {
+      const c = val(cEl, 5), r = val(rEl, 5);
+      const cappedRow = (c * r > 120) ? Math.max(1, Math.floor(120 / c)) : r;
+      const n = c * cappedRow;
+      if (addMosaicBtn) {
+        addMosaicBtn.textContent = '铺块群 ' + c + '×' + cappedRow + '（' + n + ' 块同尺寸）';
+        addMosaicBtn.title = (cappedRow !== r)
+          ? '你填的是 ' + c + '×' + r + '＝' + (c * r) + ' 块，单批上限 120，实际按 ' + c + '×' + cappedRow + ' 铺'
+          : '按 ' + c + ' 列 × ' + r + ' 排铺，单块边长见上面那一行';
+      }
+      try { localStorage.setItem(KEY, JSON.stringify({ c: c, r: r })); } catch (e) {}
+    };
+    cEl.addEventListener('input', sync);
+    rEl.addEventListener('input', sync);
+    cEl.addEventListener('change', sync);
+    rEl.addEventListener('change', sync);
+    sync();
+  })();
   const dupUnitBtn = document.getElementById('habDupUnit');
   if (dupUnitBtn) dupUnitBtn.addEventListener('click', () => { duplicateSelectedWeave(); });
   window.addEventListener('keydown', (ev) => {
