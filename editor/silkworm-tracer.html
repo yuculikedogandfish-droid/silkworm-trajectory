@@ -4520,6 +4520,12 @@ if (window.parent !== window) {
       <div class="row"><label>丝线柔度</label><input type="range" id="habSilkSoft" min="0" max="3" step="1" value="0"><span class="hab-note" id="habSilkSoftVal" style="margin:0">0</span></div>
       <div class="row"><label>丝向均衡</label><input type="range" id="habSilkBalance" min="0" max="1" step="0.05" value="0"><span class="hab-note" id="habSilkBalanceVal" style="margin:0">0.00</span></div>
       <p class="hab-note"><b>0.00 = 原样</b>：丝路都是一段一段朝同一个方向铺的，撞到块边就压到边上，所以每块总有一角更密、对角发虚（块转过角度后那一角也跟着转，看着就怪）。<b>往上拉＝把一部分丝整段转 180°</b>（起点还在原落点），密的角会分到对面去：<b>0.5</b> 约四分之一反向，<b>1.00</b> 约一半反向（最均匀，两头都密）。只改丝的走向，不改丝量、粗细和亮度。</p>
+      <div class="row"><label>块角</label><select id="habCornerMode">
+        <option value="crisp" selected>方正（补角 + 边口收直）</option>
+        <option value="corner">只补角（不收紧边口）</option>
+        <option value="natural">自然（原样，一像素不动）</option>
+      </select></div>
+      <p class="hab-note"><b>方正（默认）</b>：丝是一段一段朝同一个方向铺出去的，撞到块边就顺壁滑走，所以四角总比四边薄一层，远看像被磨圆了、边还发虚。<b>方正</b>＝每一角补 2 笔顺着两条边绕的丝，再把四条边最外面 2% 的丝口收直；两块并排时边就是一条直线、角是干净的直角。<b>只补角</b>只补丝、不动边口；<b>自然</b>＝完全回到 r49z-24 的织法。</p>
       <div class="row" id="habSilkCrossRow"><label>交叉处亮度</label><input type="range" id="habSilkCross" min="0" max="1" step="0.05" value="1"><span class="hab-note" id="habSilkCrossVal" style="margin:0">1.00</span></div>
       <p class="hab-note"><b>1.00 = 不干预</b>（丝照原来那样叠）。往左拉＝把「几根丝叠在一起才亮出来的白斑」压下去：<b>0.50</b> 只削最亮的那四分之一，<b>0.00</b> 压到中灰（交叉不再比丝亮）。只压亮点、不动一根根的丝，所以丝亮度滑条怎么调它都有效。</p>
       <p class="hab-note">和描线器里的「平滑强度」是同一个数：上面改，这里跟着改；这里改，上面也回写。</p>
@@ -7715,6 +7721,8 @@ showSplitPreview();
     silkCross: 1,
     // r49y-3：丝向均衡。0 = 原样（丝都朝一个方向铺，撞边堆在同一侧）；>0 = 按比例把一部分丝整段反向
     silkBalance: 0,
+    // r49z-25：块角形态。natural=原样；corner=只补角；crisp=补角+边口收直（默认）
+    cornerMode: 'crisp',
     // r49：模拟编排 / 时间区间。rangeEnd=null 表示「还没定」，此时跟随建议值；一旦填写或点采用就锁定
     timeline: { mode: 'all', interval: 2, speed: 0.2, rangeStart: 0, rangeEnd: null, tail: 3 },
     // r49z：新孔的默认形状（circle / ellipse）与椭圆的扁度（ry = rx * ratio）
@@ -8046,7 +8054,11 @@ showSplitPreview();
     } else {
       // 只去缝档：可织范围也放宽到格框外面，丝才不会被"挡"在格边上堆成一道亮边
       const em = Math.max(0, Number(cell.edgeMargin) || 0);
-      if (Math.abs(x) > cell.w / 2 - m + em || Math.abs(y) > cell.h / 2 - m + em) return false;
+      // r49z-25c：方正档——丝一直走到格子边上（只留 0.25 给抗锯齿）。
+      // 以前一律内收 1.2–1.6，格子的最外一圈永远是空的，两块并排时就是一条发虚的暗带、
+      // 角上更是缺一大块，远看整块像圆角。这一档把这圈补满，块边才是硬的直线。
+      const mo = weaveCornerMode() === 'crisp' ? Math.min(m, 0.25) : m;
+      if (Math.abs(x) > cell.w / 2 - mo + em || Math.abs(y) > cell.h / 2 - mo + em) return false;
     }
     if (cell.notch && Math.hypot(x - cell.notch.cx, y - cell.notch.cy) < cell.notch.r + m) return false;
     // 手画的缺口：任意闭合多边形（不是圆），内侧与贴边都算不能织
@@ -8337,6 +8349,17 @@ showSplitPreview();
     return Math.max(0, Math.min(3, Number.isFinite(v) ? Math.round(v) : 1));
   }
 
+  // r49z-25：块角形态。natural = 原样（一像素不动）；corner = 只补角；crisp = 补角 + 边口收直
+  function weaveCornerMode() {
+    const m = habitat && habitat.cornerMode;
+    return (m === 'natural' || m === 'corner') ? m : 'crisp';
+  }
+  // 角上补丝的浓淡：方正档还要再叠一道边口，所以补得稍淡一点，免得角上发白
+  function weaveCornerFillK() {
+    const m = weaveCornerMode();
+    return m === 'natural' ? 0 : (m === 'corner' ? 1 : 0.85);
+  }
+
   // r49v：交叉处亮度。0 = 压到中灰（交叉不再比丝亮）；1 = 不干预（原来的叠加亮度）；值越小越压
   // r49y-3：丝向均衡。0 = 原样；1 = 一半丝整段转 180°，密度对称
   // r49z：旋转的作用范围。默认 false = 只转选中的块；true = 无缝组整片一起转（r49y-2 的旧行为）
@@ -8493,6 +8516,30 @@ showSplitPreview();
   // 但任何一帧都不会因为重烤 124 张而卡住 100ms）。
   let __rasBuilds = 0, __rasRaf = 0, __rasChain = 0;
   function weaveRasterBudgetReset() { __rasBuilds = 0; }
+  /* r49z-25：离屏位图总量记个总账。
+     200 个格子、每格几张 256–2048 的离屏图，浏览器要一直留成纹理；一多就掉帧、还容易崩。
+     超过 32 MP（约 128 MB）就把「3 秒以上没用过」的那张丢掉，下次真要用再重烤。
+     当前画面在用的（刚贴过的）一律不丢——否则会每帧重烤，越优化越慢。 */
+  const __rasGlobal = [];
+  let __rasPixels = 0;
+  function __rasNow() { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); }
+  function weaveRasterTrack(content, rk, cv) {
+    cv.__usedAt = __rasNow();
+    __rasGlobal.push({ content: content, key: rk, cv: cv, px: cv.width * cv.height });
+    __rasPixels += cv.width * cv.height;
+    let guard = 0;
+    while (__rasPixels > 32e6 && __rasGlobal.length > 1 && guard++ < 600) {
+      let drop = -1;
+      for (let i = 0; i < __rasGlobal.length && i < 96; i++) {
+        if (__rasNow() - (__rasGlobal[i].cv.__usedAt || 0) > 3000) { drop = i; break; }
+      }
+      if (drop < 0) break;
+      const old = __rasGlobal.splice(drop, 1)[0];
+      __rasPixels -= old.px;
+      if (old.content && old.content.__rmap && old.content.__rmap.get(old.key) === old.cv) old.content.__rmap.delete(old.key);
+    }
+    if (__rasGlobal.length > 4000) __rasGlobal.splice(0, 800);
+  }
   function weaveRasterSchedule() {
     if (__rasRaf) return;
     // 补帧链封顶：万一碰上缓存互相挤（极少数），两秒后自停，不会一直空转烧 CPU
@@ -8506,7 +8553,7 @@ showSplitPreview();
     };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else setTimeout(run, 32);
   }
-  const WEAVE_RASTER_STEPS = [256, 320, 384, 512, 640, 768, 1024, 1280, 1536, 2048, 2560, 3072, 4096];
+  const WEAVE_RASTER_STEPS = [160, 192, 224, 256, 320, 384, 512, 640, 768, 1024, 1280, 1536, 2048, 2560, 3072, 4096];
   function weaveRasterStep(need, cap) {
     const n = Math.max(64, need);
     for (let i = 0; i < WEAVE_RASTER_STEPS.length; i++) {
@@ -8526,7 +8573,9 @@ showSplitPreview();
   }
 
 
-  function weaveThread(cell, agent, seed, customWalls, bandIndex, bandCount) {
+  function W0x(img) { return img && img.width ? img.width : 1; }
+
+  function weaveThread(cell, agent, seed, customWalls, bandIndex, bandCount, startSpec) {
     const rng = mulberry32(seed >>> 0);
     const W = cell.w, H = cell.h;
     const minWH = Math.min(W, H);
@@ -8565,6 +8614,12 @@ showSplitPreview();
       px0 += (rng() - 0.5) * W * 0.16;
       py0 += (rng() - 0.5) * H * 0.16;
     }
+    // r49z-25：补角用的指定起笔——不再从 3×3 位阵落笔，直接从角上朝角外走，
+    // 撞上两条边就在角里绕，把「顺壁滑走」留下的那块空缺填成直角。
+    if (startSpec && Number.isFinite(startSpec.x) && Number.isFinite(startSpec.y)) {
+      px0 = startSpec.x;
+      py0 = startSpec.y;
+    }
     /* r49y-3：丝向均衡（0 = 原样）。
        一条丝 = 一段实测笔迹缩放后铺出去，方向基本一致，撞到块边就被压到边框上收口；
        于是整块总是「顺着丝方向的那一角」特别密、对角发虚。块转过 90° 之后这块密角跟着转走，
@@ -8574,7 +8629,8 @@ showSplitPreview();
     const balK = silkBalanceLevel();
     // 最高只反一半：全都反向只是把「密的那一头」镜像到对面，还是偏；一半反向才两头都密、中间平
     const flipAng = (balK > 0 && weaveHash01(bi, 977, seed) < balK * 0.5) ? Math.PI : 0;
-    const baseAng = weaveBandAngle(cell) + (rng() - 0.5) * 0.6 + vi * 0.35 + flipAng;
+    const baseAng = (startSpec && Number.isFinite(startSpec.ang) ? startSpec.ang : weaveBandAngle(cell))
+      + (rng() - 0.5) * 0.6 + vi * 0.35 + (startSpec ? 0 : flipAng);
     const wob = Math.max(0.6, minWH * 0.003);
     const wallR = minWH * 0.02;
     let cur = [];
@@ -8603,7 +8659,9 @@ showSplitPreview();
     let off = 0;              // 撞壁带来的朝向偏移（之后每一段都带着它）
     let bounces = 0;
     push(px1, py1);
-    for (let i2 = 0; i2 < steps.length; i2++) {
+    // 补角的笔只走半程：留在角附近加厚，不铺满整格（否则整块一起变亮，等于没补角）
+    const stepEnd = startSpec ? Math.max(8, Math.round(steps.length * 0.5)) : steps.length;
+    for (let i2 = 0; i2 < stepEnd; i2++) {
       const st = steps[i2];
       let h = ang + st.a + off;
       let qx = px1 + Math.cos(h) * st.len + (rng() - 0.5) * wob;
@@ -8624,7 +8682,9 @@ showSplitPreview();
           const L = Math.hypot(vx, vy) || 1e-6; vx /= L; vy /= L;   // 向内法线
           const cx = c ? c.x : qx + vx * 1.2, cy = c ? c.y : qy + vy * 1.2;
           // ① 碰壁点（略微内收，丝不会糊在裁切线上）
-          const ins0 = 1.0 + rng() * 1.8;
+          // r49z-25c：方正档只收 0.35–1.25，丝贴着格边走；自然档保持原来的 1.0–2.8
+          const crispEdge0 = weaveCornerMode() === 'crisp';
+          const ins0 = crispEdge0 ? (0.35 + rng() * 0.9) : (1.0 + rng() * 1.8);
           push(cx + vx * ins0, cy + vy * ins0);
           // ② 顺壁滑一小段：短、带抖、越滑越往内一点点
           const tx = -vy, ty = vx;
@@ -8788,6 +8848,7 @@ showSplitPreview();
     setR('habSilkSoft', silkSoftLevel(), 'habSilkSoftVal', String(silkSoftLevel()));
     setR('habSilkCross', silkCrossLevel(), 'habSilkCrossVal', silkCrossLevel().toFixed(2));
     setR('habSilkBalance', silkBalanceLevel(), 'habSilkBalanceVal', silkBalanceLevel().toFixed(2));
+    { const cmSel = document.getElementById('habCornerMode'); if (cmSel) cmSel.value = weaveCornerMode(); }
   }
 
   /* ===================== r49：模拟编排与时间轴（唯一时间来源） =====================
@@ -8976,7 +9037,8 @@ showSplitPreview();
         ? 'p' + h.pts.length + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.x, 0)) + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.y, 0))
         : 'c' + Math.round(h.cx) + ':' + Math.round(h.cy) + ':' + Math.round(h.r)).join(';')
       : '';
-    const key = cellKey + ',' + dens.toFixed(2) + '|b' + silkBalanceLevel().toFixed(2) + holesSig;
+    const key = cellKey + ',' + dens.toFixed(2) + '|b' + silkBalanceLevel().toFixed(2)
+      + '|cn' + weaveCornerMode() + holesSig;
     const hit = agent.cache.get(key);
     if (hit) return hit;
     const seed = (((agent.seed >>> 0) ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263)) ^ 0x9e3779b9) >>> 0;
@@ -9025,6 +9087,67 @@ showSplitPreview();
           });
         });
       }
+      /* r49z-25b：块角补丝（把「圆角」填成直角）。
+         为什么要补：一条丝 = 一段实测丝路按 minWH 缩到约一格宽，实测丝路本身是个近圆的团，
+         从 3×3 位阵铺 9 份 → 整格的丝是 9 个圆团的并集。四边中点被圆团盖满，
+         但四个角离最近的团心还有约半格，圆团半径不够 → 角上那一块一直空着，
+         远看整块就是「圆角方块」（用户说的「四角不够干净、没有直角感」就是这个）。
+         补法：每一角补几笔「L 形」——沿一条边走进角、再从角里沿另一条边走回来，
+         和真实丝在壁上「顺壁滑」的痕迹是同一种走法；再斜插一笔把角的内侧也补上。
+         角上的丝因此一直铺到格子边上，轮廓自然变成直角。 */
+      const cornerK2 = weaveCornerFillK();
+      if (cornerK2 > 0) {
+        const hwC = cell.w / 2, hhC = cell.h / 2;
+        const minWHc = Math.min(cell.w, cell.h);
+        const perL = weaveCornerMode() === 'corner' ? 4 : 3;
+        let cIdx = 0;
+        for (let syC = -1; syC <= 1; syC += 2) {
+          for (let sxC = -1; sxC <= 1; sxC += 2) {
+            for (let kC = 0; kC < perL; kC++) {
+              const bC = bandCount + cIdx;
+              cIdx++;
+              const r1 = weaveHash01(bC, 191, seed), r2 = weaveHash01(bC, 733, seed), r3 = weaveHash01(bC, 457, seed);
+              let jn = 0;
+              const jit = () => (weaveHash01(bC + jn * 131, 6151, seed) - 0.5) * Math.max(0.5, minWHc * 0.004) * (jn++ ? 1 : 0);
+              // 离壁距离 1.4–3.6：贴太近会被块边裁掉，太远又填不满角
+              const ins = 1.4 + r1 * 2.2;
+              // 两条臂伸多长（18%–34% 边长）：臂越长，直角越硬
+              const armX = cell.w * (0.18 + r2 * 0.16);
+              const armY = cell.h * (0.18 + r3 * 0.16);
+              const L = [];
+              const nArm = 7;
+              for (let k = 0; k <= nArm; k++) {      // 竖臂：从远处走上来到角
+                const t = k / nArm;
+                L.push({ x: sxC * (hwC - ins) + (r1 - 0.5) * 1.2, y: syC * (hhC - ins - armY * (1 - t)) + jit() });
+              }
+              for (let k = 1; k <= nArm; k++) {      // 横臂：从角向右走出去
+                const t = k / nArm;
+                L.push({ x: sxC * (hwC - ins - armX * (1 - t)) + jit(), y: syC * (hhC - ins) + (r2 - 0.5) * 1.2 });
+              }
+              paths.push({
+                pts: L, seed, b: bC, corner: true,
+                a: (0.16 + weaveHash01(bC, bC + 31, seed) * 0.20) * (0.72 + covN * 0.5) * 0.95 * cornerK2 * densK,
+              });
+              // 斜插一笔：从角外 22%–32% 斜着扎进角里，把 L 的内侧也补上（圆角变方的关键）
+              const D = [];
+              const nD = 8;
+              const ax = sxC * (hwC - ins - cell.w * (0.22 + r2 * 0.10));
+              const ay = syC * (hhC - ins - cell.h * (0.22 + r3 * 0.10));
+              for (let k = 0; k <= nD; k++) {
+                const t = k / nD;
+                D.push({
+                  x: ax + (sxC * (hwC - ins) - ax) * t + jit() * 1.4,
+                  y: ay + (syC * (hhC - ins) - ay) * t + jit() * 1.4,
+                });
+              }
+              paths.push({
+                pts: D, seed, b: bC, corner: true,
+                a: (0.13 + weaveHash01(bC, bC + 71, seed) * 0.16) * (0.72 + covN * 0.5) * 0.9 * cornerK2 * densK,
+              });
+            }
+          }
+        }
+      }
       customPaths.forEach(p => {
         const pts = (p.pts || p).map(q => ({ x: q.x, y: q.y }));
         if (pts.length > 2) paths.push({ pts, seed, custom: true });
@@ -9033,7 +9156,9 @@ showSplitPreview();
     // 丝迹一律收口：先躲开孔洞/缺口，再夹进格子矩形；穿洞的线段就地加密后逐点贴回孔缘
     // edgeMargin > 0 = 只去缝档：丝不收口在格子框上（那圈亮边就是收口撞出来的），让它自然穿过边界
     const edgeMargin = Math.max(0, Number(cell.edgeMargin) || 0);
-    const cwHalf = Math.max(8, cell.w / 2 - 1.2 + edgeMargin), chHalf = Math.max(8, cell.h / 2 - 1.2 + edgeMargin);
+    // r49z-25c：方正档收口从「边内 1.2」收到「边内 0.3」，丝真正铺到块边上
+    const edgeInset = weaveCornerMode() === 'crisp' ? 0.3 : 1.2;
+    const cwHalf = Math.max(8, cell.w / 2 - edgeInset + edgeMargin), chHalf = Math.max(8, cell.h / 2 - edgeInset + edgeMargin);
     const holeCenters = (cell.islands || (cell.island ? [cell.island] : []))
       .concat(cell.notch ? [cell.notch] : [])
       .concat((Array.isArray(cell.holes) ? cell.holes : []).filter(h => !h.pts));
@@ -9738,7 +9863,11 @@ showSplitPreview();
       // r49z-18：ctx.clip() 在块多时很贵（124 块实测一帧十几毫秒）。生长阶段的离屏缓冲
       // 本身只覆盖可见区（visW/visH 已扣掉 gap），贴回去不可能越界，可以不裁；
       // 只有「织满后的位图（外扩了光晕）/ 只去缝 / 正在画壁」这几种会越界的才裁。
-      const needClip = edgeMode || wallsVisible || lu >= 0.9999;
+      /* r49z-25：织满的普通块（eo=0）不再走 ctx.clip()——以前每块每帧一次 clip，
+         几百块的时候这是纯开销。块缝的 gap 改用「裁源图」实现：位图按格矩形线性铺开，
+         裁掉 gap/2 那一条的源像素 = 原来的 clip 结果，一个像素都不差，但省掉 clip 的路径与遮罩。 */
+      const cropGap = !edgeMode && !seam && lu >= 0.9999 && gap > 0;
+      const needClip = edgeMode || wallsVisible || (lu >= 0.9999 && !cropGap);
       if (needClip) {
       ctx.beginPath();
       if (seam) {
@@ -9858,7 +9987,10 @@ showSplitPreview();
         // 否则取景框一拉近，块被画到 3000+ px 宽却只贴一张 2048 的位图 → 越放大越糊
         const needPx = Math.round(cw * Math.max(1, v.s));
         const capPx = habitat.composing ? 4096 : 2048;
-        const pxW = weaveRasterStep(needPx, capPx);
+        /* r49z-25e：位图只要「够这次显示」就行。原来下限 256，屏幕上一格 137px 也要烤 256²，
+           200 块每帧就要混合 13 亿像素，这是 200 格卡顿的主因；改成显示像素 ×1.15 取档后
+           137px 的格只烤 160²，填充量降到约 40%。导出（composing）仍按实际像素取档，不吃这个折扣。 */
+        const pxW = weaveRasterStep(habitat.composing ? needPx : Math.round(needPx * 1.15), capPx);
         const eo = edgeMode ? 14 : 0;
         const img = weaveRasterFor(edgeSrc || src, content, cw, ch, light, tone, strata, pxW, eo);
         if (seam) {
@@ -9875,6 +10007,11 @@ showSplitPreview();
         } else {
           const exX = cw + eo * 2, exY = ch + eo * 2;
           const bx = v.px(ox - exX / 2), by = v.py(oy - exY / 2), bw = exX * v.s, bh = exY * v.s;
+          // 裁源图版块缝：目标矩形按 gap/2 内缩，源矩形同步内缩 → 与 clip 结果一致
+          const gpx = cropGap ? gap / 2 * (W0x(img) / cw) : 0;
+          const gpy = cropGap ? gap / 2 * (img.height / ch) : 0;
+          const dbx = cropGap ? bx + gap / 2 * v.s : bx, dby = cropGap ? by + gap / 2 * v.s : by;
+          const dbw = cropGap ? Math.max(1, bw - gap * v.s) : bw, dbh = cropGap ? Math.max(1, bh - gap * v.s) : bh;
           if (edgeMode) {
             const softK = silkSoftLevel();
             let strandImg = img;
@@ -9905,6 +10042,10 @@ showSplitPreview();
             ctx.globalAlpha = gainL;
             if (crossK < 0.995) {
               silkCrossBlit(ctx, img, content, light, look, crossK, bx, by, bw, bh);
+            } else if (cropGap) {
+              ctx.drawImage(img,
+                gpx, gpy, Math.max(1, img.width - gpx * 2), Math.max(1, img.height - gpy * 2),
+                dbx, dby, dbw, dbh);
             } else {
               ctx.drawImage(img, bx, by, bw, bh);
             }
@@ -9983,9 +10124,10 @@ showSplitPreview();
         // ① 柔雾：每条丝「刚起步」的那一帧铺一遍（以前每帧都重铺同一层，效果一样，纯白烧 CPU）
         gctx.lineWidth = baseW * (1.6 + 1.9 * softK);
         const mistCol = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, gainH).toFixed(2) + ')';
-        for (let idx = 0; idx < content.paths.length; idx++) {
+        const mistFrom = weaveRangeByStart(cum.acc, t0);
+        for (let idx = mistFrom; idx < content.paths.length; idx++) {
           const start = cum.acc[idx];
-          if (start < t0 || start >= t1) continue;
+          if (start >= t1) break;
           const p = content.paths[idx];
           strokeRun(p, 0, p.pts.length, 0, 0, mistCol);
         }
@@ -9995,12 +10137,13 @@ showSplitPreview();
           const off = (L - (strata - 1) / 2) * cw * 0.006;
           const lTone = 1 - L * 0.12;
           gctx.lineWidth = baseW * (1 - L * 0.08);
-          for (let idx = 0; idx < content.paths.length; idx++) {
+          const segFrom = weaveRangeByEnd(cum.acc, cum.seg, t0);
+          for (let idx = segFrom; idx < content.paths.length; idx++) {
             const p = content.paths[idx];
             const band = (p.b != null ? p.b : idx);
             if ((((band % strata) + strata) % strata) !== L) continue;
             const start = cum.acc[idx], seg = cum.seg[idx] || 1;
-            if (start >= t1) continue;
+            if (start >= t1) break;
             const f0 = Math.max(0, Math.min(1, (t0 - start) / seg));
             const f1 = Math.max(0, Math.min(1, (t1 - start) / seg));
             if (f1 <= f0) continue;
@@ -10237,6 +10380,22 @@ showSplitPreview();
     return groups;
   }
 
+  // r49z-25：cum.acc 是单调前缀和。生长阶段以前每帧要把整格几百条丝从头扫一遍
+  // （200 块 × 3 层 × 每格上百条，每帧十几万次空转），这里二分出真正落在这段里的区间。
+  function weaveRangeByStart(acc, t) {
+    let lo = 0, hi = acc.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (acc[mid] < t) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  function weaveRangeByEnd(acc, seg, t) {
+    let lo = 0, hi = acc.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (acc[mid] + (seg && seg[mid] != null ? seg[mid] : 0) <= t) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
   // 每条丝的长度与前缀和（按实际折线长度推进用）
   function weavePathCum(content) {    if (content.cum) return content.cum;
     const acc = [], seg = [];
@@ -10274,7 +10433,9 @@ showSplitPreview();
     const densV = Math.max(1, look.pathBoost * (typeof unitQuantity === 'function' ? unitQuantity(agent) : 1));
     const densMode = habitat.densMode || 'swarm';
     const densK2 = (densMode === 'bright' || densMode === 'swarm') ? 1 : Math.pow(1 / Math.max(1, Number.isFinite(densV) ? densV : 1), 0.45);
-    const W0 = Math.max(256, Math.min(4096, Math.round(pxW || 512)));
+    // r49z-25f：下限从 256 放到 128 —— 屏幕上一格 110px 时 256² 是 5 倍过采样，
+    // 200 格每帧要混合 1500 万像素，这是 200 多格卡顿的主因。导出时 pxW 本身就大，不受影响。
+    const W0 = Math.max(128, Math.min(4096, Math.round(pxW || 512)));
     // tone 按 0.05 归档：接成一片时每块 tone 都是随机小数，一位一位都比就是 25 张互不相同的整张并集位图
     // r49z-18：key 拆成「不含宽度」的一半 + 宽度。不含宽度那半用来找「尺寸相近的旧图」直接顶。
     const keyNoW = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + (Math.round(tone * 20) / 20).toFixed(2) + '|' + layers
@@ -10284,7 +10445,7 @@ showSplitPreview();
       + '|' + look.width.toFixed(2) + '|' + gainH.toFixed(2) + '|' + look.mode
       + '|' + (silkBezierOn() ? 'bez' : 'line') + '|s' + silkSoftLevel() + '|p' + pt
       + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3)
-      + '|dm' + densMode;
+      + '|dm' + densMode + '|cn' + weaveCornerMode();
     const key = keyNoW + '|w' + W0;
     // r49z-14：位图缓存以前是「一格里只存一张」。接成一片时 25 块共用同一份并集织场、
     // 但每块的亮度/色调不一样 → 每块都自带一个 key，互相把对方那张挤掉，
@@ -10295,6 +10456,7 @@ showSplitPreview();
     const rk = ckv + '|' + key;
     const hitRaster = content.__rmap.get(rk);
     if (hitRaster) {
+      hitRaster.__usedAt = __rasNow();
       content.__rmap.delete(rk); content.__rmap.set(rk, hitRaster);
       return hitRaster;
     }
@@ -10363,6 +10525,36 @@ showSplitPreview();
         g.stroke();
       });
     }
+    /* r49z-25：边口收直（方正档）。
+       丝在格边是「撞壁 + 顺壁滑」收口的，最外那一两个像素永远半亮、发毛；两块并排时毛边互相渗，
+       远看就是边发虚、角不方。这里烤位图时给四条边内侧补一条 2% 宽的丝色斜带（贴边最满、
+       往里 2% 归零）：边缘 alpha 被顶到饱和 → 边界是一条直线，四条带在角上直接相交 → 直角分明的角。
+       只作用在「丝」这一层，柔雾层（pt==='mist'）和只去缝的外扩图（eo>0）都不动。 */
+    if (pt !== 'mist' && eo === 0 && weaveCornerMode() === 'crisp') {
+      // r49z-25d：带宽 3.2%、贴边 alpha 0.26~0.46（压住丝团内缩 6%~8% 的空档），
+      // 0~0.35 段保持饱和（实心肩）再往里归零 —— 边界是直线，角上四条带叠加 → 直角。
+      const bandW = Math.max(2, W * 0.022);
+      const aMax = (0.14 + 0.10 * Math.min(1, light / 0.42)).toFixed(3);
+      const aMid = (parseFloat(aMax) * 0.5).toFixed(3);
+      const cOn = 'rgba(' + look.rgb + ',' + aMax + ')';
+      const cMid = 'rgba(' + look.rgb + ',' + aMid + ')';
+      const cOff = 'rgba(' + look.rgb + ',0)';
+      g.save();
+      g.globalCompositeOperation = look.comp;
+      let gr2 = g.createLinearGradient(0, 0, 0, bandW);
+      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
+      g.fillStyle = gr2; g.fillRect(0, 0, W, bandW);
+      gr2 = g.createLinearGradient(0, H, 0, H - bandW);
+      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
+      g.fillStyle = gr2; g.fillRect(0, H - bandW, W, bandW);
+      gr2 = g.createLinearGradient(0, 0, bandW, 0);
+      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
+      g.fillStyle = gr2; g.fillRect(0, 0, bandW, H);
+      gr2 = g.createLinearGradient(W, 0, W - bandW, 0);
+      gr2.addColorStop(0, cOn); gr2.addColorStop(0.42, cMid); gr2.addColorStop(1, cOff);
+      g.fillStyle = gr2; g.fillRect(W - bandW, 0, bandW, H);
+      g.restore();
+    }
     // 柔雾的越界部分不能在格边上被硬切（那就是「有光晕/没光晕的分界线」）：
     // 按「贴邻居的边」给一条很短的渐隐带：格边外 alpha 渐降到 0，格边内回到 1；
     // 相邻两块各给 0.55，加起来约等于 1，所以缝上既不亮也不断。
@@ -10396,7 +10588,10 @@ showSplitPreview();
       g.restore();
     }
     content.__rmap.set(rk, cv);
-    if (content.__rmap.size > 18) content.__rmap.delete(content.__rmap.keys().next().value);
+    weaveRasterTrack(content, rk, cv);
+    // 格子特别多的时候每格少留几张（全局那张总账才是主保险）
+    const capPer = habitat.agents.length > 100 ? 8 : 18;
+    while (content.__rmap.size > capPer) content.__rmap.delete(content.__rmap.keys().next().value);
     if (pt === 'all') { content.raster = cv; content.rasterKey = key; }
     return cv;
   }
@@ -12568,6 +12763,17 @@ showSplitPreview();
         try { sig = ''; } catch (e) {}
       });
     }
+    const cornerSelEl = document.getElementById('habCornerMode');
+    if (cornerSelEl) {
+      cornerSelEl.value = weaveCornerMode();
+      cornerSelEl.addEventListener('change', () => {
+        habitat.cornerMode = cornerSelEl.value;
+        // 角上多了丝（几何变了）+ 边口是新烤进去的：内容与位图两套缓存一起清。
+        // 不倒退时间轴——站在当前进度上直接看到「方正的角」。
+        invalidateWeaveSilk('content');
+        try { sig = ''; } catch (e) {}
+      });
+    }
     const silkCrossEl = document.getElementById('habSilkCross');
     if (silkCrossEl) {
       silkCrossEl.value = String(silkCrossLevel());
@@ -12834,6 +13040,19 @@ showSplitPreview();
   }
 
   let last = 0;
+  // r49z-25：出图节流用（块极多时生长阶段隔帧出图）
+  let __lastPaintMs = 0, __heavyPaint = false, __paintPhase = 0;
+  // r49z-25g：静止门 —— 记录最近一次「可能改变画面」的输入时刻
+  let __lastInputAt = (typeof performance !== 'undefined' ? performance.now() : Date.now()), __idleTick = 0;
+  // r49z-25h：world 的 client rect 缓存（每帧 getBoundingClientRect 会强制同步布局）
+  let __wrCache = null, __wrAt = -1e9, __driveAt = -1e9;
+  const __markInput = () => {
+    __lastInputAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    __idleTick = 0; __wrCache = null; __wrAt = -1e9;
+  };
+  ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'scroll', 'resize', 'touchstart', 'touchend']
+    .forEach(t => { try { window.addEventListener(t, __markInput, { capture: true, passive: true }); } catch (e) { } });
+  try { document.addEventListener('visibilitychange', __markInput, { passive: true }); } catch (e) { }
   function frame(ts) {
     const dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016);
     last = ts;
@@ -12849,13 +13068,36 @@ showSplitPreview();
         step(dt);
       }
     }
-    const wr = world ? world.getBoundingClientRect() : null;
+    // r49z-25：格子特别多（>120）时，生长阶段隔帧出图：一帧 30ms 的画面砍成两帧，
+    // 手感是稳的 30fps，而不是忽快忽慢；静止/拖动不隔帧（那些时候画面必须跟手）。
+    let weaveLive = 0;
+    for (let ai = 0; ai < habitat.agents.length; ai++) {
+      const ag = habitat.agents[ai];
+      if (ag.kind === 'weave' && ag.mode !== 'bench') weaveLive++;
+    }
+    __heavyPaint = weaveLive > 120 && __lastPaintMs > 24 && !!habitat.runningClock;
+    __paintPhase = (__paintPhase + 1) & 1;
+    // r49z-25h：rect 缓存 400ms；输入/滚动/缩放会立刻清掉（见 __markInput）
+    const __nowR = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (!__wrCache || __nowR - __wrAt > 400) { __wrAt = __nowR; __wrCache = world ? world.getBoundingClientRect() : null; }
+    const wr = __wrCache;
     const habVisible = !!(wr && wr.width > 0 && wr.height > 0 && wr.bottom > 0 && wr.top < window.innerHeight && wr.right > 0 && wr.left < window.innerWidth);
-    if (habVisible) {
+    // r49z-25g：真的「没在动」就不画（见 __markInput 处说明）。静止时每 12 帧补一帧，防止别的
+    // 合成路径（滚动、切标签、设备缩放）之后画布内容过期。
+    const __nowP = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const __anim = habitat.runningClock ||
+      (__nowP - __lastInputAt < 280) ||
+      habitat.agents.some(a => a.flashUntil && a.flashUntil > __nowP);
+    __idleTick++;
+    const __idleSkip = !__anim && (__idleTick % 12) !== 0;
+    if (habVisible && !__idleSkip && !(__heavyPaint && __paintPhase)) {
+      const __pt0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
       paintMist();
       paintWorld();
+      __lastPaintMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - __pt0;
     }
-    renderDrive();
+    // r49z-25h：右侧读数按 8Hz 刷（每帧改 DOM 会强制布局，200 格时白白吃掉 10ms+）
+    if (__nowR - __driveAt > 120) { __driveAt = __nowR; renderDrive(); }
     requestAnimationFrame(frame);
   }
 
@@ -14921,6 +15163,7 @@ showSplitPreview();
       silkSoftUser: !!habitat.silkSoftUser,
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
+      cornerMode: weaveCornerMode(),
       seamRotAll: seamRotAllOn(),
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
@@ -15277,6 +15520,7 @@ showSplitPreview();
       silkSoftUser: !!habitat.silkSoftUser,
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
+      cornerMode: weaveCornerMode(),
       seamRotAll: seamRotAllOn(),
       // r49z-14：取景框是构图决定，必须跟工程一起存；import 早就会读这三项，以前导出漏了，
       // 存盘再打开取景框会跳回「自动适配块群」。
@@ -16578,6 +16822,10 @@ showSplitPreview();
     if (!habitat.silkSoftUser && (habitat.silkSoft === 1 || habitat.silkSoft === 2)) habitat.silkSoft = 0;
     habitat.silkCross = Number.isFinite(data.silkCross) ? Math.max(0, Math.min(1, data.silkCross)) : 1;
     habitat.silkBalance = Number.isFinite(data.silkBalance) ? Math.max(0, Math.min(1, data.silkBalance)) : 0;
+    // r49z-25：老工程没有 cornerMode 字段 → 用默认「方正」
+    habitat.cornerMode = (data.cornerMode === 'natural' || data.cornerMode === 'corner' || data.cornerMode === 'crisp')
+      ? data.cornerMode : 'crisp';
+    { const cm = document.getElementById('habCornerMode'); if (cm) cm.value = weaveCornerMode(); }
     habitat.seamRotAll = !!data.seamRotAll;
     habitat.cam = (data.cam && Number.isFinite(data.cam.x) && Number.isFinite(data.cam.w) && data.cam.w > 1)
       ? { x: data.cam.x, y: data.cam.y, w: data.cam.w, h: Number.isFinite(data.cam.h) ? data.cam.h : data.cam.w * 3 / 4 }
