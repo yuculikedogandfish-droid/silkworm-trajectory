@@ -32,7 +32,8 @@ def main():
     head = git('rev-parse', 'HEAD', cwd=cwd).decode().strip()
     parent = git('rev-parse', 'HEAD^', cwd=cwd).decode().strip()
     files = [l.split('\t')[-1] for l in
-             git('diff', '--name-only', parent, head, cwd=cwd).decode().splitlines() if l.strip()]
+             git('-c', 'core.quotepath=false', 'diff', '--name-only', parent, head,
+                 cwd=cwd).decode().splitlines() if l.strip()]
     if not files:
         raise SystemExit('HEAD 相对父提交没有文件变化，不用推。')
     msg = git('log', '-1', '--format=%B', head, cwd=cwd).decode().rstrip('\n')
@@ -65,9 +66,13 @@ def main():
     tree = api('POST', '/repos/%s/git/trees' % a.repo,
                {'base_tree': git('rev-parse', parent + '^{tree}', cwd=cwd).decode().strip(), 'tree': items})
     assert tree['sha'] == tree_local, 'tree 不一致：%s vs %s' % (tree['sha'], tree_local)
-    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    # 身份和时间都显式传：GitHub 默认会用 token 账号 + 它自己的时区，和本地 git 建出来的
+    # commit 对象字节对不上，本地就没法指到同一个 sha（历史会分叉）。
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).replace(microsecond=0)
+    ident = {'name': name, 'email': email, 'date': now.isoformat()}
     commit = api('POST', '/repos/%s/git/commits' % a.repo,
-                 {'message': msg, 'tree': tree['sha'], 'parents': [parent]})
+                 {'message': msg, 'tree': tree['sha'], 'parents': [parent],
+                  'author': ident, 'committer': ident})
     api('PATCH', '/repos/%s/git/refs/heads/main' % a.repo, {'sha': commit['sha'], 'force': False})
     print('remote ->', commit['sha'])
 

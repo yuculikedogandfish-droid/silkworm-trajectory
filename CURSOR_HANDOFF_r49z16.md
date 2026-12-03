@@ -434,3 +434,18 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
   - 提示文案里写死的「这 25 块」改成实际块数。
 - **实测**：5×5（边长留空）→ 25 块、边长 63、横竖间距 73；8×6＋120 → 48 块、间距 130、边长全 120、耗时 1.09 s；3×4＋140 → 12 块、间距 150；20×20 → 自动收成 20×6＝120 块（耗时 2.5 s），按钮标签同步；重开页面仍是 8×6。连点两次仍是 12 块（pristine 批次被替换，旧行为不变）。
 - **别踩**：面板 input 的 `width` 会被 flex 压缩，必须 `min-width`；单批别放开到 400，一块 20–30 ms，400 块要 10 s 干等。
+
+## 18. r49z-23：取景框 ↔「自定义宽×高」双向联动
+
+- **诉求**（用户实拍）：屏体 2048×1536 + 自定义宽高 2240×2240，比例那行已是「1:1 · 2240×2240」，但画布上的金色取景框仍是 4:3、读数仍写 2048×1536。「取景框实际大小和自定义宽高要相互联动同步，改变自定义宽高时取景框也要同步数据变化」。
+- **根因**：`camAspect()` → `ledResolve()` 只读 `#habLedRes`（母版屏体），而「自定义宽×高」`#habVidW/#habVidH` 属于 `#habVidRes`＝custom（网页端导出）那一套，两套互不相通；`syncVidResUI()` 只改两行文案，从不调 `syncCamUI()`，所以框和读数都不动。
+- **改法**：
+  - `#habLedRes` 新增 `<option value="custom">自定义（跟随下面的宽×高）</option>`（`id=habLedResCustom`，文案实时写成「自定义（当前 2240×2240）」）；`ledResolve()` 遇到 `custom` 直接返回 `habVidDims()` 的 W/H（frames/fps 仍读 `#habLedFrames/#habLedFps`）。
+  - `mirrorRes(fromSel, toSel)`：谁改谁作主。对面有同值档就直接跟；没有就切 `custom`，并把 `\d+x\d+` 拆进 `#habVidW/#habVidH`。`syncVidResUI(from)` 按 `from`（`'led' | 'vid' | 'dims' | 'init'`）单向镜像，避免互相覆盖成死循环。
+  - 新增 `applyCamDims()`：手动锁定的取景框按新比例重塑——**中心不动、面积不变**（`w=sqrt(area*asp)`，`h=w/asp`，最小 24）；`habitat.camFollow!==false` 或没有 cam 时只刷读数。`syncVidResUI()` 末尾经 `window.__studioHabitat.camApplyDims()` 调它（跨闭包，走钩子）。
+  - `syncCamUI()` 末尾新增一行实时读数 `#habCamLive`：「取景框：611 × 611 世界单位 · 1:1 · 输出 2240×2240 px（手动锁定）」，拖框时跟着变；`#habVidRatioNote` 的非 4:3 提示里带上当前比例。
+  - 钩子新增 `camApplyDims()` / `camSyncUI()`。
+  - 排版：`#habVidW/#habVidH` 原来是 `.row` 里的两个 input，窄栏（实测可用宽仅 210px）会折成两行、`×` 吊在行尾；改成「`自定义宽×高（px）` 一行标题 + 下面 2240 × 2240 并排一行」的内层 flex。
+- **实测**（1600×1000，5×5 装进框后逐个改，控制台零报错）：2048×1536 → 706×529 / 1.333；2240×1536 → 738×506 / 1.458；**2240×2240 → 611×611 / 1.000**，`#habCamInfo`「取景框比例＝2240×2240」、`#habCamLive`「611 × 611 … 输出 2240×2240 px」、`#habVidRatio`「1:1 · 2240×2240」三处一致；LED 选 2419×1360 → 815×458 且视频栏自动 16:9；LED 选 2466×1333（视频表里没有）→ 视频切 custom 且宽高被抄成 2466/1333。五次改动取景框面积恒为 **373,404**。
+- **别踩**：`syncVidResUI` 若无 `from` 参数做单向镜像，LED 选了视频表里不存在的档会被对面反向改回 custom，用户的选择当场被吞；改比例务必「保面积」而非「保宽度」（4:3→16:9 只保宽会把框顶出场地）。
+- **测试脚本**：`t51_cam_link.js`（五档前后对照 + 读数）、`t52_cam_shot.js` / `t53_cam_shot2.js`（面板与画布截图）。

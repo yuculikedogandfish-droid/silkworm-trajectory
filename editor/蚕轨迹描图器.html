@@ -4558,6 +4558,7 @@ if (window.parent !== window) {
           <option value="2560x1920">2560×1920（4:3 2K）</option>
           <option value="2565x1282">2565×1282（2:1）</option>
           <option value="2466x1333">2466×1333（1.85:1）</option>
+          <option value="custom" id="habLedResCustom">自定义（跟随下面的宽×高）</option>
         </select>
       </div>
       <div class="row"><label>帧数 / 帧率</label>
@@ -4628,13 +4629,16 @@ if (window.parent !== window) {
       <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span>同时出剪辑副本（半分辨率 · 关键帧 3 秒）</span></label>
       <p class="hab-note" style="margin:2px 0 0">成片按上面的关键帧档位出（平顺、没有亮度起伏）；剪辑副本单独一份、关键帧密，专门拖时间线挑帧。两份共用一次渲染。</p>
       <div id="habVidCustomRow" style="display:none">
-        <div class="row" style="margin:2px 0 0">
-          <label>自定义宽×高</label>
-          <input type="number" id="habVidW" value="2048" min="320" max="3840" style="width:58px">
-          <span style="opacity:.6;font-size:12px">×</span>
-          <input type="number" id="habVidH" value="1536" min="240" max="2880" style="width:58px">
+        <div style="margin:2px 0 0">
+          <label for="habVidW" style="display:block;font-size:12px;line-height:1.5">自定义宽×高（px）</label>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <input type="number" id="habVidW" value="2048" min="320" max="3840" style="width:64px;min-width:64px;flex:0 0 auto">
+            <span style="opacity:.6;font-size:12px;flex:0 0 auto">×</span>
+            <input type="number" id="habVidH" value="1536" min="240" max="2880" style="width:64px;min-width:64px;flex:0 0 auto">
+          </div>
         </div>
         <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">4:3 · 2048×1536</p>
+        <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       </div>
       <p class="hab-note" id="habVidRatioNote">屏体是 4:3（约 3.14 m × 2.36 m）。按 4:3 录，上屏才不会左右加黑边。</p>
       <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
@@ -11101,6 +11105,31 @@ showSplitPreview();
           : (c ? '当前取景：' + Math.round(c.w) + ' × ' + Math.round(c.h) + '（世界单位），手动锁定，导出就按这个框出图。' + dpi
                : '当前＝手动锁定（还没有框数据）。'));
     }
+    // r49z-23：自定义宽高下面的那一行：取景框真实世界尺寸 × 比例 × 输出像素，跟着拖框实时变
+    const live = document.getElementById('habCamLive');
+    if (live) {
+      const c2 = camPreviewRect();
+      const rr = ledResolve();
+      const follow2 = habitat.camFollow !== false;
+      live.textContent = c2
+        ? '取景框：' + Math.round(c2.w) + ' × ' + Math.round(c2.h) + ' 世界单位 · '
+          + (Math.round(c2.w / c2.h * 100) / 100) + ':1 · 输出 ' + rr.w + '×' + rr.h + ' px'
+          + (follow2 ? '（自动适配块群）' : '（手动锁定）')
+        : '取景框：（还没框）';
+    }
+  }
+
+  /* r49z-23：导出比例变了（换分辨率 / 改自定义宽高）→ 手动锁定的取景框当场换成新比例。
+     保持中心不动、面积不变（≈ 视觉大小不变），所以从 4:3 换到 1:1 不会突然放大或跑出场地。 */
+  function applyCamDims() {
+    const c = habitat.cam;
+    if (habitat.camFollow === false && c && c.w > 1) {
+      const asp = camAspect();
+      const area = Math.max(1, c.w * c.h);
+      const w = Math.max(24, Math.sqrt(area * asp));
+      habitat.cam = { x: c.x, y: c.y, w: w, h: w / asp };
+    }
+    syncCamUI();
   }
 
   // 取景对齐导出：块群占安全框 92%，中心对准
@@ -15288,6 +15317,13 @@ showSplitPreview();
 
   function ledResolve() {
     const res = (document.getElementById('habLedRes') || {}).value || '2419x1360';
+    // r49z-23：屏体选「自定义」时，直接跟随「自定义宽×高」，这样取景框和你在面板里填的数字永远是同一个比例
+    if (res === 'custom') {
+      const d = habVidDims();
+      return { w: d.W, h: d.H,
+        frames: Math.max(1, Math.min(3600, parseInt((document.getElementById('habLedFrames') || {}).value, 10) || 900)),
+        fps: Math.max(12, Math.min(60, parseInt((document.getElementById('habLedFps') || {}).value, 10) || 30)) };
+    }
     const m = /^(\d+)\s*[xX×]\s*(\d+)$/.exec(res) || [0, 2419, 1360];
     const frames = Math.max(1, Math.min(3600, parseInt((document.getElementById('habLedFrames') || {}).value, 10) || 900));
     const fps = Math.max(12, Math.min(60, parseInt((document.getElementById('habLedFps') || {}).value, 10) || 30));
@@ -15531,23 +15567,46 @@ showSplitPreview();
     const vidWInput = document.getElementById('habVidW');
     const vidHInput = document.getElementById('habVidH');
     const vidRatioLabel = document.getElementById('habVidRatio');
-    function syncVidResUI() {
+    const ledResSel = document.getElementById('habLedRes');
+    // 谁改谁作主：把这一处的选择搬到另一处；对面没有这一档就切「自定义」并把数字抄进宽×高
+    function mirrorRes(fromSel, toSel) {
+      if (!fromSel || !toSel) return;
+      const v = fromSel.value;
+      if (v !== 'custom' && [...toSel.options].some(o => o.value === v)) { toSel.value = v; return; }
+      const m = /^(\d+)\s*[xX×]\s*(\d+)$/.exec(v);
+      if (m && toSel === vidResSel && vidWInput && vidHInput) {
+        vidWInput.value = m[1];
+        vidHInput.value = m[2];
+      }
+      toSel.value = 'custom';
+    }
+    function syncVidResUI(from) {
+      // 两处分辨率先对齐（from='led' ＝ 这次是屏体那一栏改的）
+      if (from === 'led') mirrorRes(ledResSel, vidResSel);
+      else mirrorRes(vidResSel, ledResSel);
       const custom = vidResSel && vidResSel.value === 'custom';
       if (vidCustomRow) vidCustomRow.style.display = custom ? 'block' : 'none';
       const d = habVidDims();
+      // 「自定义」那一档的名字带上当前数字，下拉里一眼能看到取景框现在是多大比例
+      const co = document.getElementById('habLedResCustom');
+      if (co) co.textContent = '自定义（当前 ' + d.W + '×' + d.H + '）';
       if (vidRatioLabel) vidRatioLabel.textContent = habVidRatioOf(d.W, d.H) + ' · ' + d.W + '×' + d.H;
       const note = document.getElementById('habVidRatioNote');
       if (note) {
         const r = d.W / d.H;
         note.textContent = Math.abs(r - 4 / 3) < 0.02
           ? '屏体是 4:3（约 3.14 m × 2.36 m），当前比例正好，上屏不会加黑边。'
-          : '当前比例不是 4:3。上屏会左右加黑边或被拉伸——要上屏请选 2048×1536 或 2093×1573。';
+          : '当前比例不是 4:3（' + habVidRatioOf(d.W, d.H) + '）。取景框与导出都按这个比例走；要上屏请选 2048×1536 或 2093×1573。';
       }
+      // 比例一变，取景框当场换成新形状；读数一起刷新
+      const Hk = window.__studioHabitat || {};
+      if (Hk.camApplyDims) Hk.camApplyDims();
     }
-    if (vidResSel) vidResSel.addEventListener('change', syncVidResUI);
-    if (vidWInput) vidWInput.addEventListener('input', syncVidResUI);
-    if (vidHInput) vidHInput.addEventListener('input', syncVidResUI);
-    syncVidResUI();
+    if (vidResSel) vidResSel.addEventListener('change', () => syncVidResUI('vid'));
+    if (vidWInput) vidWInput.addEventListener('input', () => syncVidResUI('dims'));
+    if (vidHInput) vidHInput.addEventListener('input', () => syncVidResUI('dims'));
+    if (ledResSel) ledResSel.addEventListener('change', () => syncVidResUI('led'));
+    syncVidResUI('init');
   }
   try { bindCamUI(); syncCamUI(); } catch (e) {}
   try { bindHoleUI(); } catch (e) {}
@@ -16656,6 +16715,8 @@ showSplitPreview();
     camShow: () => !!habitat.camShow,
     camAspect: () => camAspect(),
     camRes: () => { const r = ledResolve(); return { w: r.w, h: r.h }; },
+    camApplyDims: () => applyCamDims(),
+    camSyncUI: () => syncCamUI(),
     camFit: () => camFitToBlocks(),
     camClear: () => { habitat.cam = null; syncCamUI(); },
     rotateUnits: (ids, pivot, deg, noUndo) => {
