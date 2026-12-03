@@ -4848,6 +4848,11 @@ if (window.parent !== window) {
         <span style="font-size:12px;opacity:.7">%</span>
         <button type="button" id="habScaleSelGo" style="white-space:nowrap">等比缩放</button>
       </div>
+      <div style="margin:2px 0 0">
+        <input type="range" id="habScaleSelRange" min="10" max="400" step="5" value="120" aria-label="整组缩放百分比"
+               style="width:100%;accent-color:#7fe0a8;display:block">
+      </div>
+      <p class="hab-note" id="habScaleLive" style="margin:2px 0 0">框选整片后拖滑条或直接填数字：画面<b>边调边缩</b>，松手 0.5 秒按新尺寸重织丝。</p>
       <button type="button" id="habAddRandom">添加随机演示蚕</button>
       <button type="button" id="habHide">隐藏蚕体</button>
       <button type="button" id="habShow">显示蚕体</button>
@@ -9489,6 +9494,26 @@ showSplitPreview();
     return true;
   }
   function weaveDraw(ctx, agent, v) {
+    // r49z-24：整组缩放的实时预览——块的几何已经换成新尺寸（选中框、图层数字都跟着走），
+    // 但丝还是「缩放前那尺寸」的位图：就按基准尺寸取缓存、再以块心为中心放大 k 倍画出来。
+    // 只做视觉，定稿时会把缓存作废、按新尺寸重新织（所以预览放大的丝略糊，定稿是清楚的）。
+    const pv = habitat.scalePreview;
+    const bs = (pv && pv.ids && pv.ids.has(agent.id) && pv.base) ? pv.base.get(agent.id) : null;
+    if (bs && pv.k > 0.01 && !agent.seam) {
+      const bw = agent.w, bh = agent.h;
+      const r0 = weaveRotOf(agent);
+      agent.w = bs.w; agent.h = bs.h;
+      const pcx = v.px(agent.x), pcy = v.py(agent.y);
+      ctx.save();
+      ctx.translate(pcx, pcy); ctx.scale(pv.k, pv.k); ctx.translate(-pcx, -pcy);
+      ctx.save();
+      if (r0) weaveApplyRot(ctx, agent, v);
+      drawWeave(ctx, agent, v);
+      ctx.restore();
+      ctx.restore();
+      agent.w = bw; agent.h = bh;
+      return;
+    }
     const r = weaveRotOf(agent);
     if (!r) { drawWeave(ctx, agent, v); return; }
     ctx.save();
@@ -10438,6 +10463,10 @@ showSplitPreview();
 
   function restoreSnapshot(json) {
     const data = JSON.parse(json);
+    // r49z-24：撤销/重做/导入会把几何整块换掉，缩放预览的基准随即失效——不清掉的话
+    // 画面会继续按旧的 k 和旧基准画，看着像"撤销没生效"。
+    habitat.scalePreview = null;
+    if (window.__scaleReset) { try { window.__scaleReset(); } catch (e) {} }
     habitat.agents = data.agents || [];
     habitat.orphans = data.orphans || [];
     habitat.selected = null;
@@ -19925,29 +19954,121 @@ showSplitPreview();
     };
     Hq.seamRepair = (ids) => repairSeamOverlaps(pick(ids));      // 只把压在一起的推开，返回推开次数
   })();
-  /* ---------- 框选整组等比缩放（r49z-15） ---------- */
-  btn('habScaleSelGo', () => {
-    const ids = [...sel].filter(id => { const a = byId(id); return a && a.kind === 'weave'; });
-    if (!ids.length) { alert('先框选要缩放的织网块（拖框选整片，或点空白后 Ctrl+A）。'); return; }
-    const pct = Math.max(10, Math.min(400, Number(($('habScaleSel') || {}).value) || 100));
-    const k = pct / 100;
-    if (Math.abs(k - 1) < 0.005) { say('比例是 100%，没有变化。', 'warn'); return; }
-    const box = bboxOf(ids);
-    const cx0 = (box.l + box.r) / 2, cy0 = (box.t + box.b) / 2;
-    if (H().pushUndo) H().pushUndo();
+  /* ---------- 框选整组等比缩放（r49z-15；r49z-24 改成一调整就跟着缩） ---------- */
+  // 语义：百分比是「相对本次开始调整前的尺寸」。基准在第一次改数字/拖滑条时取一次，
+  // 之后同一次调整里反复改都从基准算（不会 135→140 变成两次叠加）。
+  let scBase = null, scAt = 0, scTimer = 0, scKey = '', scPct = null, scUndone = false;
+  function scIds() { return [...sel].filter(id => { const a = byId(id); return a && a.kind === 'weave'; }); }
+  function scPctNow() {
+    const v = Number(($('habScaleSel') || {}).value);
+    return Math.max(10, Math.min(400, Number.isFinite(v) && v ? v : 100));
+  }
+  function scCapture(ids) {
+    const base = new Map();
+    let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
     ids.forEach(id => {
-      const a = byId(id);
-      if (!a || a.locked) return;
-      a.x = cx0 + (a.x - cx0) * k;
-      a.y = cy0 + (a.y - cy0) * k;
-      a.w = Math.max(16, a.w * k);
-      a.h = Math.max(16, a.h * k);
+      const a = byId(id); if (!a || a.locked) return;
+      base.set(id, { x: a.x, y: a.y, w: a.w, h: a.h });
+      l = Math.min(l, a.x - a.w / 2); r = Math.max(r, a.x + a.w / 2);
+      t = Math.min(t, a.y - a.h / 2); b = Math.max(b, a.y + a.h / 2);
+    });
+    return { base: base, cx: (l + r) / 2, cy: (t + b) / 2, n: base.size };
+  }
+  function scNote(pct, st, committed) {
+    const el = $('habScaleLive'); if (!el) return;
+    if (!st) { el.innerHTML = '<b style="color:#ffd166">先框选要缩放的织网块</b>（拖框选整片，或点空白后 Ctrl+A）。'; return; }
+    const first = byId([...st.base.keys()][0]);
+    el.innerHTML = (committed
+        ? '<b style="color:#7fe0a8">已按 ' + pct + '% 定稿</b>'
+        : '<b style="color:#7fe0a8">实时预览 ' + pct + '%</b>')
+      + '：' + st.n + ' 块，每块 ' + Math.round(first ? first.w : 0) + ' × ' + Math.round(first ? first.h : 0) + ' px'
+      + (committed ? '，丝已按新尺寸重织。'
+                   : '。松手 0.5 秒按新尺寸重织丝（预览是旧图放大，定稿才清楚）'
+                     + (st.base && [...st.base.keys()].some(id => { const a = byId(id); return a && a.seam; })
+                        ? '；接成一片的组预览时不变形，定稿那次一起重织。' : '。'));
+  }
+  function scApplyGeom(st, k) {
+    st.base.forEach((s, id) => {
+      const a = byId(id); if (!a || a.locked) return;
+      a.x = st.cx + (s.x - st.cx) * k;
+      a.y = st.cy + (s.y - st.cy) * k;
+      a.w = Math.max(16, s.w * k);
+      a.h = Math.max(16, s.h * k);
+    });
+  }
+  function scPreview(pct) {
+    const ids = scIds();
+    const key = ids.slice().sort().join(',');
+    if (!ids.length) { habitat.scalePreview = null; scBase = null; scKey = ''; scNote(pct, null); return false; }
+    const now = performance.now();
+    // 换了框选对象 / 停手 8 秒以上 → 重新取基准
+    if (!scBase || scKey !== key || now - scAt > 8000) {
+      scBase = scCapture(ids);
+      scKey = key;
+      scUndone = false;
+      if (!scBase.n) { scBase = null; scNote(pct, null); return false; }
+      if (H().pushUndo) H().pushUndo();
+    }
+    scAt = now;
+    const k = pct / 100;
+    scApplyGeom(scBase, k);
+    habitat.scalePreview = { ids: new Set(scBase.base.keys()), k: k, base: scBase.base, t: now };
+    scPct = pct;
+    sig = ''; refresh(true);
+    scNote(pct, scBase, false);
+    return true;
+  }
+  function scCommit(pct, quiet) {
+    clearTimeout(scTimer);
+    const ids = scIds();
+    if (!ids.length || !scBase) { habitat.scalePreview = null; scNote(pct, null); return; }
+    const t0 = performance.now();
+    scApplyGeom(scBase, pct / 100);
+    let n = 0;
+    scBase.base.forEach((s, id) => {
+      const a = byId(id); if (!a || a.locked) return;
       a.cache = new Map();
       if (H().buildWeave) H().buildWeave(a);
+      n++;
     });
-    sig = ''; refresh(true);
-    const one = byId(ids[0]);
-    say('选中的 ' + ids.length + ' 块已按 ' + pct + '% 等比缩放：每块约 ' + Math.round(one.w) + 'px，丝按新尺寸重织（不是把图拉大）。', 'ok');
+    habitat.scalePreview = null;
+    save(); sig = ''; refresh(true);
+    scNote(pct, scBase, true);
+    scAt = performance.now();
+    if (!quiet) {
+      const one = byId([...scBase.base.keys()][0]);
+      say('选中的 ' + n + ' 块已按 ' + pct + '% 等比缩放：每块约 ' + Math.round(one ? one.w : 0) + 'px，丝按新尺寸重织（不是把图拉大）。'
+        + ' 用时 ' + Math.round(performance.now() - t0) + ' ms。', 'ok');
+    }
+  }
+  function scLive() {
+    const pct = scPctNow();
+    if (scPreview(pct)) { clearTimeout(scTimer); scTimer = setTimeout(() => scCommit(pct, true), 520); }
+  }
+  function scBindNum() {
+    const nEl = $('habScaleSel'), rEl = $('habScaleSelRange');
+    if (!nEl || !rEl) return;
+    const sync = (from) => {
+      const v = from === 'num' ? nEl.value : rEl.value;
+      if (from === 'num') rEl.value = v; else nEl.value = v;
+    };
+    nEl.addEventListener('input', () => { sync('num'); scLive(); });
+    nEl.addEventListener('change', () => { sync('num'); scCommit(scPctNow(), true); });
+    nEl.addEventListener('focus', () => { scAt = 0; });           // 重新聚焦＝下一次调整重新取基准
+    nEl.addEventListener('blur', () => { if (scBase) scCommit(scPctNow(), true); });
+    rEl.addEventListener('input', () => { sync('rng'); scLive(); });
+    rEl.addEventListener('change', () => { sync('rng'); scCommit(scPctNow(), true); });
+    rEl.addEventListener('pointerdown', () => { scAt = 0; });
+  }
+  window.__scaleReset = () => { scBase = null; scKey = ''; scPct = null; scAt = 0; };
+  scBindNum();
+  btn('habScaleSelGo', () => {
+    const pct = scPctNow();
+    if (!scIds().length) { alert('先框选要缩放的织网块（拖框选整片，或点空白后 Ctrl+A）。'); return; }
+    if (scPct === pct && scBase) { scCommit(pct, false); return; }   // 已经实时到这一档：只定稿
+    if (!scBase) { scBase = scCapture(scIds()); scKey = scIds().slice().sort().join(','); if (H().pushUndo) H().pushUndo(); }
+    if (Math.abs(pct / 100 - 1) < 0.005 && !scPct) { say('比例是 100%，没有变化。', 'warn'); return; }
+    scCommit(pct, false);
   });
 
   /* ---------- 阵列复制 ---------- */
