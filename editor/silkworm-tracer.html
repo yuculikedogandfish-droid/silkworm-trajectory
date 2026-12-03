@@ -4691,7 +4691,7 @@ if (window.parent !== window) {
         <div class=row><button type=button id=habSeamGo>接成一片</button><button type=button id=habSeamEdge>只去缝</button><button type=button id=habSeamOff>取消无缝</button></div>
         <div class=row><label style="flex:1;display:flex;gap:6px;align-items:center;font-size:12px;color:#9aa"><input type=checkbox id=habSeamFlatten> 混角时先摆正（旋转归零）</label></div>
         <div class=row><label>组内间隙</label><input type=number id=habSeamGap min=0 max=3000 step=0.01 value=0 style="width:74px"><select id=habSeamGapUnit style="flex:1"><option value=pt>pt</option><option value=mm>mm</option><option value=px>px</option></select><button type=button id=habSeamGapGo style="white-space:nowrap">应用</button></div>
-        <span class=hab-note style=margin:0 id=habSeamGapNote>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。<br>改数字是<b>实时生效</b>的（停手 0.18 秒就重排一次），不用点应用。</span>
+        <span class=hab-note style=margin:0 id=habSeamGapNote>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。<br>改数字是<b>实时生效</b>的（停手 0.18 秒就重排一次），不用点应用。<br><b>按组各自排</b>：选中里有几个组就分几堆，每堆自己排，组与组之间不动（不会再整片摊开）。组行上的 <b>⋯</b>（或右键组名）可以只排那一组，选中两个组时还能直接<b>互相贴边 / 居中</b>。</span>
       </div>
       <div class=lay-array>
         <span class=hab-note style=margin:0 0 2px>阵列复制（先只选一块）</span>
@@ -18937,7 +18937,8 @@ showSplitPreview();
         '<span class="lay-count">' + members.length + '</span>' +
         '<button type="button" class="lay-mini" data-geye="' + g.id + '">' + (allOff ? '隐' : '显') + '</button>' +
         '<button type="button" class="lay-mini" data-gren="' + g.id + '">改</button>' +
-        '<button type="button" class="lay-mini" data-gdel="' + g.id + '">✕</button>' +
+        '<button type="button" class="lay-mini" data-gmenu="' + g.id + '" style="margin-left:6px" title="这一组的组内间隙 / 和另一组贴边对齐">⋯</button>' +
+        '<button type="button" class="lay-mini" data-gdel="' + g.id + '" style="margin-left:8px" title="解散这一组（层都留着）">✕</button>' +
         '</div>');
       if (g.open) members.forEach(a => out.push(rowHTML(a, g.id)));
     });
@@ -18985,6 +18986,68 @@ showSplitPreview();
     menuEl.style.left = Math.min(window.innerWidth - w - 8, x) + 'px';
     menuEl.style.top = Math.min(window.innerHeight - h - 8, y) + 'px';
   }
+  /* r49z-19：组的「⋯」菜单（右键组行也是它）——只对这一个组排间隙，不碰别的组 */
+  function openGroupMenu(gid, x, y) {
+    closeMenu();
+    const g = store.groups.find(v => v.id === gid);
+    if (!g) return;
+    const mem = agents().filter(a => store.member[a.id] === gid);
+    const ws = mem.filter(a => a.kind === 'weave');
+    const spec = seamGapSpec();
+    menuEl = document.createElement('div');
+    menuEl.className = 'lay-menu';
+    const items = [];
+    items.push(['选中这一组（' + mem.length + ' 层）', () => { sel.clear(); mem.forEach(a => sel.add(a.id)); }]);
+    if (ws.length >= 2) {
+      items.push(['按 ' + spec.val.toFixed(2) + ' ' + spec.unit + ' 只排这一组', () => {
+        if (H().pushUndo) H().pushUndo();
+        const r = seamGapApplyTo(ws, spec.world);
+        const st = seamGapStatsParts(ws);
+        sig = ''; save(); render();
+        say('「' + g.name + '」' + r.n + ' 块按 ' + spec.val.toFixed(2) + ' ' + spec.unit + ' 排好：实测 ' + st.min.toFixed(2)
+          + ' 单位（' + st.same + ' 处一致）· 重叠 ' + st.overlaps + '。', st.overlaps ? 'warn' : 'ok');
+      }]);
+      items.push(['组内间隙…（填数字）', () => {
+        const v = prompt('「' + g.name + '」的组内间隙（单位 ' + spec.unit + '，可填 0）', String(spec.val));
+        if (v == null) return;
+        const num = parseFloat(v);
+        if (!Number.isFinite(num)) return;
+        const el = document.getElementById('habSeamGap');
+        if (el) el.value = String(num);
+        if (H().pushUndo) H().pushUndo();
+        const r = seamGapApplyTo(ws, seamGapSpec().world);
+        const st = seamGapStatsParts(ws);
+        sig = ''; save(); render(); seamGapLiveNote(r);
+        say('「' + g.name + '」' + r.n + ' 块按 ' + num + ' ' + spec.unit + ' 排好：重叠 ' + st.overlaps + ' 处。', st.overlaps ? 'warn' : 'ok');
+      }]);
+    } else {
+      items.push(['这一组只有 1 块，排不了缝', () => { }]);
+    }
+    const two = groupsInSelection();
+    if (two.length === 2) {
+      const other = two.find(t => t.gid !== gid);
+      const label = other ? '→「' + other.name + '」' : '→ 另一组';
+      const keep = spec.world > 0 ? '（留 ' + spec.val.toFixed(2) + ' ' + spec.unit + '）' : '（贴死）';
+      items.push([label + ' 水平贴边' + keep, () => { alignGroupsBetween('h', spec.world); }]);
+      items.push([label + ' 垂直贴边' + keep, () => { alignGroupsBetween('v', spec.world); }]);
+      items.push([label + ' 水平居中对齐', () => { alignGroupsBetween('ch', 0); }]);
+      items.push([label + ' 垂直居中对齐', () => { alignGroupsBetween('cv', 0); }]);
+    }
+    items.forEach(([text, fn]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = text; b.style.whiteSpace = 'nowrap';
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); fn(); closeMenu(); sig = ''; render(); });
+      menuEl.appendChild(b);
+    });
+    (document.getElementById('habitat') || document.body).appendChild(menuEl);
+    const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+    let left = x - w;                                   // 默认往左弹，别压住右侧图层列表
+    if (left < 8) left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+    let top = y;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
+    menuEl.style.left = left + 'px';
+    menuEl.style.top = top + 'px';
+  }
   function shiftOrder(id, dir) {
     const list = agents().map(a => a.id);
     list.forEach(x => { if (store.order.indexOf(x) < 0) store.order.push(x); });
@@ -19027,6 +19090,11 @@ showSplitPreview();
       }
       refresh(true); return;
     }
+    if (at('data-gmenu')) {
+      const r = t.getBoundingClientRect();
+      openGroupMenu(at('data-gmenu'), r.left + 20, r.bottom + 6);
+      return;
+    }
     if (at('data-gsel')) {
       const gid = at('data-gsel');
       sel.clear();
@@ -19065,6 +19133,12 @@ showSplitPreview();
       shiftOrder(id, dir);
       save(); sig = ''; render(); return;
     }
+  });
+  tree.addEventListener('contextmenu', (e) => {
+    const row = e.target && e.target.closest ? e.target.closest('.lay-group[data-group]') : null;
+    if (!row) return;
+    e.preventDefault();
+    openGroupMenu(row.getAttribute('data-group'), e.clientX, e.clientY);
   });
   tree.addEventListener('change', (e) => {
     const p = e.target.getAttribute && e.target.getAttribute('data-pick');
@@ -19413,6 +19487,148 @@ showSplitPreview();
     const pushed = repairSeamOverlaps(units);
     return { ok: true, n: units.length, gap: gap, pushed: pushed, cols: cols.length };
   }
+  /* r49z-19：间隙只在自己所在的那一组里排。
+     以前框选全场再填间隙，会把所有选中块当成一张网重排 —— 一整片“哗”地全部摊开。
+     现在：同组的一堆、未编组的按「挨得上」连成簇；每堆各自排，堆与堆之间的相对位置不动。 */
+  function seamGapPartitions(list) {
+    const units = (list || []).filter(a => a && a.kind === 'weave');
+    const parts = [];
+    const byGroup = new Map();
+    const free = [];
+    units.forEach(a => {
+      const g = groupOf(a.id);
+      if (!g) { free.push(a); return; }
+      if (!byGroup.has(g)) { const arr = []; arr.gid = g; byGroup.set(g, arr); parts.push(arr); }
+      byGroup.get(g).push(a);
+    });
+    const used = new Set();
+    free.forEach(seed => {
+      if (used.has(seed)) return;
+      used.add(seed);
+      const cl = [seed];
+      const stack = [seed];
+      while (stack.length) {
+        const cur = stack.pop();
+        free.forEach(b => {
+          if (used.has(b)) return;
+          const near = Math.abs(b.x - cur.x) <= (cur.w + b.w) / 2 + 28 &&
+                       Math.abs(b.y - cur.y) <= (cur.h + b.h) / 2 + 28;
+          if (near) { used.add(b); cl.push(b); stack.push(b); }
+        });
+      }
+      parts.push(cl);
+    });
+    return parts;
+  }
+  function seamGapApplyTo(list, gapWorld) {
+    const parts = seamGapPartitions(list).filter(p => p.length >= 2);
+    let n = 0, pushed = 0, groups = 0, skipLocked = 0, skipHidden = 0;
+    parts.forEach(p => {
+      if (p.some(a => a.locked)) { skipLocked++; return; }               // 有锁定层：整堆不动
+      if (p.gid && p.every(a => hiddenOf(a))) { skipHidden++; return; }   // 整组隐藏：不动
+      const b0 = groupBox(p);
+      const r = layoutSeamGap(p, gapWorld);
+      const b1 = groupBox(p);
+      const dx = b0.cx - b1.cx, dy = b0.cy - b1.cy;   // 以包围盒中心回正：组在原地膨胀，不往右下漂
+      if (dx || dy) p.forEach(a => { a.x += dx; a.y += dy; });
+      n += p.length; pushed += (r.pushed || 0);
+      if (p.gid) groups++;
+      p.forEach(a => { if (a.seam) a.seamGap = gapWorld; });
+    });
+    const sep = parts.length > 1 ? separateParts(parts) : { moved: 0, dist: 0 };
+    return { n: n, pushed: pushed, groups: groups, parts: parts.length, skipLocked: skipLocked, skipHidden: skipHidden, sep: sep };
+  }
+  /* 每堆各自膨胀后，原本紧挨的两堆可能互相压上十几单位。
+     这里只做「最小避让」：真的叠上了才沿穿透较小的那一轴整体推开，推开量＝穿透量，
+     不重排、不交换、不多推 —— 保持组内形状，组与组只是让开一条缝。 */
+  function separateParts(parts) {
+    let moved = 0, total = 0, pass = 0;
+    while (pass++ < 3) {
+      let any = false;
+      for (let i = 0; i < parts.length; i++) {
+        for (let j = i + 1; j < parts.length; j++) {
+          const A = groupBox(parts[i]), B = groupBox(parts[j]);
+          const ox = Math.min(A.r, B.r) - Math.max(A.l, B.l);
+          const oy = Math.min(A.b, B.b) - Math.max(A.t, B.t);
+          if (ox <= 0.5 || oy <= 0.5) continue;
+          if (ox <= oy) {
+            const d = (ox + 0.5) * (B.cx >= A.cx ? 1 : -1);
+            parts[j].forEach(a => { a.x += d; });
+            total += Math.abs(d);
+          } else {
+            const d = (oy + 0.5) * (B.cy >= A.cy ? 1 : -1);
+            parts[j].forEach(a => { a.y += d; });
+            total += Math.abs(d);
+          }
+          moved++; any = true;
+        }
+      }
+      if (!any) break;
+    }
+    return { moved: moved, dist: total };
+  }
+  function seamGapStatsParts(list) {
+    const parts = seamGapPartitions(list).filter(p => p.length >= 2);
+    let min = Infinity, same = 0, overlaps = 0, pairs = 0;
+    parts.forEach(p => {
+      const st = seamGapStats(p);
+      if (st.pairs) { min = Math.min(min, st.min); same += st.same; pairs += st.pairs; }
+      overlaps += st.overlaps;
+    });
+    return { min: Number.isFinite(min) ? min : 0, same: same, overlaps: overlaps, pairs: pairs, parts: parts.length };
+  }
+  // 选中里涉及哪几「堆」（按组算；未编组的每块自己一堆）
+  function groupsInSelection() {
+    const map = new Map();
+    selAgents().filter(a => a && a.kind === 'weave').forEach(a => {
+      const g = groupOf(a.id);
+      const key = g || ('*' + a.id);
+      if (!map.has(key)) {
+        const gi = g ? store.groups.find(x => x.id === g) : null;
+        map.set(key, { gid: g, name: gi ? gi.name : nameOf(a), members: [] });
+      }
+      map.get(key).members.push(a);
+    });
+    return [...map.values()];
+  }
+  function groupBox(members) {
+    let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
+    members.forEach(a => { const q = unitBox(a); l = Math.min(l, q.l); r = Math.max(r, q.r); t = Math.min(t, q.t); b = Math.max(b, q.b); });
+    return { l: l, r: r, t: t, b: b, cx: (l + r) / 2, cy: (t + b) / 2, w: r - l, h: b - t };
+  }
+  /* 两个组之间贴边 / 居中：整组刚性平移，组内相对关系一点不变。
+     mode: 'h' 水平贴边（右组贴左组右边）｜'v' 垂直贴边（下组贴上组下边）｜'ch' 水平居中｜'cv' 垂直居中 */
+  function alignGroupsBetween(mode, gapWorld) {
+    const gs = groupsInSelection();
+    if (gs.length !== 2) { alignSay('先一次选中两个组（点组名时按住 Ctrl 再点另一个组名），再贴边。', 'warn'); return false; }
+    if (gs.some(g => g.members.some(a => a.locked))) { alignSay('这两组里有锁定的层，先解锁再整组贴边。', 'warn'); return false; }
+    const gap = Math.max(0, Math.min(3000, Number.isFinite(gapWorld) ? gapWorld : 0));
+    const A = gs[0], B = gs[1];
+    const ba = groupBox(A.members), bb = groupBox(B.members);
+    let dx = 0, dy = 0;
+    if (mode === 'h') {
+      const aLeft = ba.cx <= bb.cx;
+      const L = aLeft ? ba : bb, R = aLeft ? bb : ba;
+      const d = (L.r + gap) - R.l;
+      dx = aLeft ? d : -d;
+    } else if (mode === 'v') {
+      const aTop = ba.cy <= bb.cy;
+      const T = aTop ? ba : bb, Bm = aTop ? bb : ba;
+      const d = (T.b + gap) - Bm.t;
+      dy = aTop ? d : -d;
+    } else if (mode === 'ch') {
+      dy = ba.cy - bb.cy;
+    } else if (mode === 'cv') {
+      dx = ba.cx - bb.cx;
+    }
+    if (!dx && !dy) { alignSay('这两组已经在目标位置上了。', 'ok'); return true; }
+    if (H().pushUndo) H().pushUndo();
+    B.members.forEach(a => { a.x += dx; a.y += dy; });
+    save(); sig = ''; refresh(true);
+    alignSay('「' + A.name + '」↔「' + B.name + '」：' + ({ h: '水平贴边', v: '垂直贴边', ch: '水平居中', cv: '垂直居中' }[mode])
+      + '，整组平移 ' + Math.abs(Math.round(dx)) + ',' + Math.abs(Math.round(dy)) + ' 单位。', 'ok');
+    return true;
+  }
   // 量一下实际落地：最小/最大相邻缝（只统计投影相交、边对边的那一对）
   function seamGapStats(list) {
     const units = (list || []).filter(a => a && a.kind === 'weave');
@@ -19439,17 +19655,21 @@ showSplitPreview();
   }
   btn('habSeamGapGo', () => {
     const ws = selAgents().filter(a => a && a.kind === 'weave');
-    if (ws.length < 2) { alert('先框选两块以上要排缝的织网块。'); return; }
+    if (ws.length < 2) { alert('先框选两块以上要排缝的织网块（或者只选一个组）。'); return; }
     const g = seamGapSpec();
-    const before = seamGapStats(ws);
+    const before = seamGapStatsParts(ws);
     if (H().pushUndo) H().pushUndo();
-    const r = layoutSeamGap(ws, g.world);
-    ws.forEach(a => { if (a.seam) a.seamGap = g.world; });
-    const after = seamGapStats(ws);
+    const r = seamGapApplyTo(ws, g.world);
+    const after = seamGapStatsParts(ws);
     save(); sig = ''; refresh(true);
     const mm = g.world / (96 / 25.4), pt = g.world / (96 / 72);
     say('已按 ' + g.val.toFixed(2) + ' ' + g.unit + '（' + g.world.toFixed(2) + ' 单位 ≈ ' + mm.toFixed(2) + ' mm ≈ ' + pt.toFixed(2) + ' pt）重排 '
-      + r.n + ' 块：实测相邻缝 ' + after.min.toFixed(2) + ' 单位（' + after.same + ' 处一致），重叠 ' + after.overlaps + ' 处'
+      + r.n + ' 块'
+      + (r.groups > 1 || (r.groups === 1 && r.parts > 1) ? '，分 ' + r.parts + ' 堆各自排（组与组之间不动）' : '')
+      + (r.skipLocked ? '；' + r.skipLocked + ' 堆因含锁定层没动' : '')
+      + (r.skipHidden ? '；' + r.skipHidden + ' 组整组隐藏没动' : '')
+      + (r.sep && r.sep.moved ? '；' + r.sep.moved + ' 处叠上了，推开 ' + Math.round(r.sep.dist) + ' 单位' : '')
+      + '：实测相邻缝 ' + after.min.toFixed(2) + ' 单位（' + after.same + ' 处一致），重叠 ' + after.overlaps + ' 处'
       + (before.overlaps ? '（原本 ' + before.overlaps + ' 处，已推开）' : '') + '。',
       after.overlaps ? 'warn' : 'ok');
   });
@@ -19457,16 +19677,22 @@ showSplitPreview();
      每串输入只记一次撤销：离上一次改动超过 0.7s 才算新的一串。
      重排是纯几何（不动 content），25 块约 1ms，可以直接跟手。 */
   let seamGapTimer = 0, seamGapBurst = 0;
-  function seamGapLiveNote() {
+  function seamGapLiveNote(applied) {
     const el = document.getElementById('habSeamGapNote');
     if (!el) return;
     const g = seamGapSpec();
     const mm = g.world / (96 / 25.4), pt = g.world / (96 / 72);
-    const st = seamGapStats(selAgents().filter(a => a && a.kind === 'weave'));
+    const ws = selAgents().filter(a => a && a.kind === 'weave');
+    const st = seamGapStatsParts(ws);
+    const parts = seamGapPartitions(ws).filter(p => p.length >= 2);
     el.innerHTML = '当前 <b>' + g.val.toFixed(2) + ' ' + g.unit + '</b> ＝ ' + g.world.toFixed(2) + ' 单位 · '
       + mm.toFixed(2) + ' mm · ' + pt.toFixed(2) + ' pt'
       + (st.pairs ? '　实测相邻缝 ' + st.min.toFixed(2) + '（' + st.same + ' 处一致）· 重叠 ' + st.overlaps : '')
-      + '。<br>改数字<b>实时生效</b>（停手 0.18 秒重排一次）；pt / mm 按 96dpi：1pt＝1.33 单位、1mm＝3.78 单位。';
+      + '。<br><b>按组各自排</b>：'
+      + (parts.length > 1 ? '选中的块会分成 ' + parts.length + ' 堆（每个组一堆），组与组之间不动。'
+                         : (parts.length === 1 ? '这些块在同一堆里，会排成一张网。' : '还没选够两块。'))
+      + (parts.some(p => p.some(a => a.locked)) ? ' 含锁定层的堆不动。' : '')
+      + ' 改数字<b>实时生效</b>（停手 0.18 秒重排一次）；pt / mm 按 96dpi：1pt＝1.33 单位、1mm＝3.78 单位。';
   }
   function seamGapLiveApply() {
     const ws = selAgents().filter(a => a && a.kind === 'weave');
@@ -19475,10 +19701,9 @@ showSplitPreview();
     const now = performance.now();
     if (now - seamGapBurst > 700) { if (H().pushUndo) H().pushUndo(); }
     seamGapBurst = now;
-    layoutSeamGap(ws, g.world);
-    ws.forEach(a => { if (a.seam) a.seamGap = g.world; });
+    const r = seamGapApplyTo(ws, g.world);
     save(); sig = ''; refresh(true);
-    seamGapLiveNote();
+    seamGapLiveNote(r);
   }
   ['habSeamGap', 'habSeamGapUnit'].forEach(id => {
     const el = document.getElementById(id);

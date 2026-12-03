@@ -379,3 +379,14 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - **性能六处**：① weave 分支视口剔除（旋转 AABB，pad 52）；② 生长期 `needClip = edgeMode || wallsVisible || lu >= 0.9999` 才 clip；③ 位图 key 用 `gainH`（调暗在贴图时乘）；④ `weaveRasterStep` 分档；⑤ key 拆 `keyNoW` + 近尺寸旧图顶替 + 每帧 4 张预算（`weaveRasterSchedule` 补帧，链上限 120）；⑥ 三块覆盖层与 `fit()` 的排版读取全部缓存化（`ResizeObserver`/`resize`/`pointerdown` 失效）。
 - **别踩**：`fit()` 依赖 `__wrapBox` 缓存，动了 `#habWorldWrap` 布局要手动失效；`habitat.composing` 下禁止顶替图；改选中装饰要同步调剔除 pad。
 - 实测见主交接文档第 27 节；语法 `blocks 13 / bad 0`。
+
+## 14. r49z-19：按组的组内间隙 + 组上右键 + 两组贴边（Cursor 接手要点）
+
+- **分堆**：`seamGapPartitions(list)` 先把织网块按 `groupOf(id)`（= `store.member[id]`）分堆；未编组的按「相邻连通」连簇（中心距 ≤ 各自半宽之和 + 28）。每堆 ≥2 块才排。
+- **按堆排**：`seamGapApplyTo(list, gapWorld)` 逐堆 `layoutSeamGap(堆, gap)`，排完按该堆包围盒中心回正（原地膨胀，不往右下漂）；`parts.length > 1` 时再 `separateParts(parts)` 做最小避让（真叠上才沿穿透较小轴推开，量＝穿透 + 0.5，最多 3 轮）。
+- **入口统一**：`habSeamGapGo`、`seamGapLiveApply`、`seamGapLiveNote`、组菜单全部走 `seamGapApplyTo` / `seamGapStatsParts`（统计按堆聚合，组与组之间不算重叠）。
+- **跳过规则**：堆里有 `a.locked` → 整堆不动；`p.gid && p.every(hiddenOf)` → 整组隐藏不动；两者都会在读数/toast 里报一句。
+- **组行 UI**：`render()` 的组头新增 `<button data-gmenu="gid">⋯</button>`（在 ✕ 之前，margin-left 6/8 拉开）；`tree` 上新增 `contextmenu` 监听 → `openGroupMenu(gid, x, y)`，菜单复用 `.lay-menu`/`menuEl`/`closeMenu`，按钮 `white-space:nowrap`，位置默认 `left = x - w`（往左弹，别压住右侧图层列表）。
+- **组间贴边**：`alignGroupsBetween(mode, gapWorld)`，mode = `h`（右组贴左组右边）/ `v`（下组贴上组下边）/ `ch`（竖直中心对齐）/ `cv`（水平中心对齐）；`groupsInSelection()` 只认恰好两组，`groupBox()` 用 `unitBox` 的旋转 AABB；整组刚性平移 + `pushUndo` + `save` + `sig=''` + `refresh(true)`。
+- **实测**：25 块不编组 = 1 堆、缝 146.66～146.67（老行为）；编两组（10+15）填 20pt = 2 堆、35 处缝一致、重叠 0，两组原来互压 15 单位变成刚好让开；同值再触发 drift 0；50 块两组连改 5 次每次 15–26 ms。
+- **别踩**：`seamGapStats` 是「一堆之内」的量，跨组要用 `seamGapStatsParts`；位图/排版缓存那套与本节无关，别混着改。
