@@ -594,3 +594,35 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
   `H.handles(id)` 返回全部手柄（含 `islandMove/islandR/notchMove` 等），是这套测试的入口。
   旧版（r49z-25c 及以前）没有 `H.toClient` 时用 `v.px/v.py + rect`。
 - **脚本**：`t130_hole_drag.js`（孔洞拖拽 + 整组回归）、`t131_before_after.js`（新旧版本对照，注意旧版选层用 `__layerSel.set`）、`t132_hole_visual.js`（拖孔洞/拖半径/撤销 + 前后截图）、`t133_other_handles.js`（缺口/中心/角手柄抽查）。
+
+### 20f. r49z-28：界面全记忆 · 退出前提醒 · 自动保存改「有变化才写」
+
+- **需求**：① 每次退出网页时提示编辑者保存工程；② 只要没清浏览器缓存，回来所有设定/版面/操作痕迹都在；③ 检查所有 bug 并优化；④ 全部记住也不能卡。
+- **字段差集**（`cmp_fields.py` + 赋值扫描）：`exportHabitat` 原来只存 32 键，`habitat` 里这些**调过也不存**：
+  `showGrid / dimOthersWhileEdit / hideBodies / hideSilkAll / wormSize / holeShape / holeRatio / densMode / weaveEdit`；
+  `agents` 缺 `hideSilk / hideBody / locked`（图层的眼睛与锁刷新即丢）；`tool` 存了但 `importHabitat` 里被 `habitat.tool = 'worm'` 硬覆盖；
+  视角 `habViewport.zoom/panX/panY`、导出面板（`habLedRes/Frames/Fps`、`habVidRes/Sec/Fps/Bit/Kf/Clip/W/H`）、多选 `__layerSel` 全部没进存档。
+- **改法**：
+  - 新增 `uiSnapshot()`（一处汇总全部界面设定）+ `EXPORT_UI_IDS/exportUIState/applyExportUIState`（面板值原样存、原样回，并派发 change 让「自定义宽高」行联动）；
+    `exportHabitat()` 与手动「保存工程」doc 都用 `...uiSnapshot()` 展开，两处一致。
+  - `exportHabitat` 的 agent 加 `hideSilk/hideBody/locked`，`importHabitat` 读回；`importHabitat` 不再覆盖 `tool`。
+  - 新增 `applyUiMemory(data)`：读档后逐个还原 habitat 与面板控件（只在该字段存在时应用，旧工程不被硬塞默认值）。
+  - 新增 `window.__applyHabView(v)`（视角还原 + `repaintStaticLayers`）、`window.__habEditAt(agentId, ix, iy, tool)`（直接回到上次编辑的那一块那一格，`bindWeaveEditUI` 内暴露）、`window.__syncHoleUI`（孔形/扁度回面板，**顺手修了 `sync()` 不写 `sel.value` 导致下拉显示 circle 的 bug**）。
+  - 存档格式：丝点从 `{x,y,t}` 压成 `[x,y,t]`（两位小数），`packSilk/unpackSilk`，读档兼容旧格式；体积约减半。
+  - 退出提醒：`beforeunload` 先 `autoSaveNow()` 再判断；`prefs.warnLeave`（默认 true）+ `sessionEdited`（打开 2 秒后的 fingerprint 变化才置位）+ 保存失败也拦。文案由浏览器统一显示，不可自定义。
+  - 偏好持久化：`silkworm-habitat-prefs/v1` = `{autoSec, warnLeave, panels:{left,right}}`（跟浏览器走，不跟工程走）；左栏新增「关掉页面前提醒我存一份工程」+「自动保存间隔 1/3/10 秒」。
+  - 恢复：`setTimeout(…, 500)` → **120 ms**；恢复后 320 ms 内两次把 `lastSaveFp` 对齐（`settleFp`），避免刚打开就判成「有未保存改动」。
+  - 去掉「存档超 7 天不恢复」的限制（改为永久恢复，超 30 天在 toast 里点名日期）。
+- **性能改法（关键）**：`autoSaveNow` 从「每 3 秒无条件全量序列化 + 写盘」改成**指纹脏检测**：
+  `autoFingerprint()` = 每个 weave 块的 `id/x/y/w/h/flags/rot/u(10% 粒度)/geomHash(custom+outline)` + 蚕的 `silk.length + 末点` + 全部设定 + 组 + 视角 + 导出档；
+  每 900 ms 算一次，**与 `lastSaveFp` 相同就直接 return（不序列化不写盘）**，不同且距上次写盘 ≥ `prefs.autoSec` 才写。
+  写盘失败不再 `clearInterval`（以前一次 QuotaExceeded 就永久停自动保存），改为 8 秒节流提示、继续重试。
+- **实测**：
+  - 24 块：指纹 0–0.3 ms / 写一次 0.3–0.4 ms / 17 KB；66 块：0–0.3 ms / 0.5–0.7 ms / 44 KB；66 块 + 4000 丝点：写一次 5 ms / 122 KB。
+  - 静置 5.2 s：写盘 **0 次**（改前 3 秒一次 = 2 次）；66 块帧间隔中位 6.1 ms。
+  - 往返实测（2 块 + 全设定）：格线关、压暗开、隐藏蚕体开、蚕大小 1.30、孔椭圆 0.60、密度 bright、导出 2560×1920/60fps/28Mbps/取消剪辑副本、视角 144%+pan(37,−21)、编辑 wv-1 第 (1,0) 格工具 hole、多选 wv-1+wv-2、wv-1 hideSilk、wv-2 locked —— **刷新后逐项一致**（`editingId`、`layerSel`、`groups.member`、块坐标全同）。
+  - `beforeunload` dispatch 实测 `defaultPrevented = true`（编辑过后）；关掉开关后 `prefs.warnLeave=false` 持久化、不再拦。
+  - 60 天前的存档：能恢复，toast 追加「（这是一个月前的存档）」。
+- **脚本**：`t140_memory.js`（全设定往返 + 卸载拦截）、`t141_diag.js`（指纹稳定性）、`t142_perf.js`（24 块写盘次数/耗时）、`t143_quiet.js`（关掉提醒避免自动化卡在原生 dialog）、`t144_old_archive.js`（60 天旧档恢复 + 截图）、`t145_heavy.js`（66 块 + 4000 丝点 + 帧率）。
+- **坑**：① Playwright 的 `page.reload()` 会因 `beforeunload` 弹原生 dialog 卡住自动化——测试前先在页面里把 `#habWarnLeave` 取消勾选；② `page.screenshot({clip})` 的裁切区必须在视口内，面板深处要先 `scrollIntoViewIfNeeded()`；③ 指纹里**不能**放蚕的 x/y（一直在爬）和 `simTime`，否则永远「脏」。
+- 三副本 `994,337 B / SHA256`（见提交记录）；说明书第 28 节；页脚 r49z-28。

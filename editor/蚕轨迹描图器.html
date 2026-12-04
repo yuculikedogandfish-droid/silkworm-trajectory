@@ -4558,7 +4558,17 @@ if (window.parent !== window) {
       <button type="button" id="habSave">保存工程（.json）</button>
       <button type="button" id="habLoad">载入工程（.json）</button>
       <input type="file" id="habSceneFile" accept=".json" hidden>
-      <p class="hab-note" id="habAutoStat">自动保存：每 3 秒存一次到本机浏览器，关掉网页也不会丢；下次打开自动接着上次。</p>
+      <p class="hab-note" id="habAutoStat">自动保存：有改动就存到本机浏览器（3 秒内），关掉网页下次自动接着。</p>
+      <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habWarnLeave" checked style="flex:0 0 auto"> <span>关掉页面前提醒我存一份工程</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5">自动保存间隔
+          <select id="habAutoSec" style="width:auto">
+            <option value="1">1 秒（最保险）</option>
+            <option value="3" selected>3 秒</option>
+            <option value="10">10 秒（最省）</option>
+          </select>
+        </label>
+      </div>
       <button type="button" id="habRef">铺入只读预览轨迹</button>
       <button type="button" id="habClearRef">去掉底图</button>
       <h3>母版导出</h3>
@@ -11325,6 +11335,7 @@ showSplitPreview();
     const ratio = document.getElementById('habHoleRatio');
     const val = document.getElementById('habHoleRatioVal');
     const sync = () => {
+      if (sel) sel.value = habitat.holeShape;
       if (wrap) wrap.style.display = habitat.holeShape === 'ellipse' ? 'inline-flex' : 'none';
       if (ratio) ratio.value = String(habitat.holeRatio);
       if (val) val.textContent = Number(habitat.holeRatio).toFixed(2);
@@ -11338,6 +11349,7 @@ showSplitPreview();
       sync();
     });
     sync();
+    window.__syncHoleUI = sync;   // r49z-28：读档后把孔形/扁度还原到面板
   }
   function bindCamUI() {
     const box = document.getElementById('habCamShow');
@@ -11529,6 +11541,17 @@ showSplitPreview();
     habViewport.panY += sy - (after.cy + wy * after.s);
     updateHabZoomLabel();
   }
+
+  // r49z-28：把存下来的视角（缩放/平移）还原，并让静态层跟上
+  window.__applyHabView = function (v) {
+    if (!v || typeof v !== 'object') return;
+    const z = Number(v.zoom);
+    if (Number.isFinite(z)) habViewport.zoom = Math.max(0.12, Math.min(8, z));
+    if (Number.isFinite(v.panX)) habViewport.panX = v.panX;
+    if (Number.isFinite(v.panY)) habViewport.panY = v.panY;
+    updateHabZoomLabel();
+    try { repaintStaticLayers(); } catch (e) {}
+  };
 
   function resetHabView() {
     habViewport.zoom = 1;
@@ -12645,6 +12668,20 @@ showSplitPreview();
       syncEditNote();
       hint('现在在改「' + a.id + '」：直接拖手柄就能改。点另一块会自动切到那一块，点空白处就退出编辑。');
     }
+    // r49z-28：读档后直接回到上次编辑的那一块那一格
+    window.__habEditAt = function (agentId, ix, iy, tool) {
+      const target = habitat.agents.find(x => x.id === agentId);
+      if (!target || target.kind !== 'weave') return false;
+      enterWeaveEdit(agentId);
+      const e = habitat.weaveEdit;
+      if (!e || e.agentId !== agentId) return false;
+      e.ix = Math.max(0, Math.min(255, ix | 0));
+      e.iy = Math.max(0, Math.min(255, iy | 0));
+      if (tool && tool !== 'shape') setWeaveTool(tool);
+      syncEditNote();
+      return true;
+    };
+
     function exitWeaveEdit() {
       const e = habitat.weaveEdit;
       if (e && e.agentId) finishWeaveEditLine();
@@ -15315,7 +15352,8 @@ showSplitPreview();
       shape: habitat.shape,
       agents: habitat.agents.map(a => ({
         id: a.id, mode: a.mode, bodyVisible: a.bodyVisible,
-        x: a.x, y: a.y, heading: a.heading, silk: a.silk,
+        x: a.x, y: a.y, heading: a.heading, silk: packSilk(a.silk),
+        hideSilk: !!a.hideSilk, hideBody: !!a.hideBody, locked: !!a.locked,
         kind: a.kind, wormId: a.wormId, route: a.route,
         offX: a.offX, offY: a.offY, rot: a.rot, scale: a.scale,
         follow: a.follow, u: a.u, color: a.color,
@@ -15346,6 +15384,8 @@ showSplitPreview();
         speedScale: Number.isFinite(a.speedScale) ? a.speedScale : 1,
       })),
       orphanSilk: habitat.orphans,
+      // r49z-28：手动存的工程与自动存档内容一致（含全部界面设定）
+      ...uiSnapshot(),
       referenceReadOnly: habitat.reference,
     };
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
@@ -15359,20 +15399,104 @@ showSplitPreview();
   });
   // ===== 载入工程（场地场景）/ 自动保存 / 下次打开自动恢复 =====
   const AUTO_KEY = 'silkworm-habitat-autosave/v1';
+  // r49z-28：界面偏好（不跟工程走，跟这台浏览器走）
+  const PREF_KEY = 'silkworm-habitat-prefs/v1';
+  const prefs = { autoSec: 3, warnLeave: true, panels: { left: true, right: true } };
+  try {
+    const rawPref = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
+    if (rawPref && typeof rawPref === 'object') {
+      if (Number.isFinite(rawPref.autoSec)) prefs.autoSec = Math.max(1, Math.min(30, rawPref.autoSec));
+      if (typeof rawPref.warnLeave === 'boolean') prefs.warnLeave = rawPref.warnLeave;
+      if (rawPref.panels && typeof rawPref.panels === 'object') {
+        prefs.panels.left = rawPref.panels.left !== false;
+        prefs.panels.right = rawPref.panels.right !== false;
+      }
+    }
+  } catch (e) { /* 坏数据按默认 */ }
+  function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} }
   let autoSavedAt = 0;
+  let lastSaveAt = 0;
+  let lastSaveBytes = 0;
+  let lastSaveFp = '';     // 上次真正写盘时的场地指纹
+  let sessionEdited = false;   // 本次打开后有没有动过东西（关页面时要不要提醒）
+  let bootedAt = Date.now();   // 刚打开时的初始化抖动不算「编辑」
+  let lastQuotaWarn = 0;
   let autoReady = false;   // 恢复流程跑完之前不写盘，避免空场地盖掉旧存档
   function syncAutoStat(msg) {
     const el = document.getElementById('habAutoStat');
     if (!el) return;
     if (msg) { el.textContent = msg; return; }
-    if (!autoSavedAt) { el.textContent = '自动保存：每 3 秒存一次到本机浏览器，关掉网页也不会丢。'; return; }
+    if (!autoSavedAt) {
+      el.textContent = '自动保存：有改动就存到本机浏览器（' + prefs.autoSec + ' 秒内），关掉网页下次自动接着。';
+      return;
+    }
     const d = new Date(autoSavedAt);
+    const kb = lastSaveBytes ? '（' + Math.round(lastSaveBytes / 1024) + ' KB）' : '';
     el.textContent = '自动保存：' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) +
-      ':' + ('0' + d.getSeconds()).slice(-2) + ' 已存（关掉网页下次自动接着）。';
+      ':' + ('0' + d.getSeconds()).slice(-2) + ' 已存' + kb + '（关掉网页下次自动接着）。';
   }
-  function autoSaveNow() {
+  // 场地指纹：块的位置/尺寸/隐藏/锁定/内部几何 + 所有设定。没变就完全跳过序列化与写盘
+  function autoFingerprint() {
+    const out = [];
+    for (let i = 0; i < habitat.agents.length; i++) {
+      const a = habitat.agents[i];
+      const flags = '' + (a.hideSilk ? 1 : 0) + (a.hideBody ? 1 : 0) + (a.locked ? 1 : 0);
+      if (a.kind === 'weave') {
+        // u 按 10% 粒度入指纹：织到一半关掉，回来还是织到那儿；又不会每帧都触发写盘
+        out.push(a.id, 'w', Math.round(a.x), Math.round(a.y), Math.round(a.w || 0), Math.round(a.h || 0),
+          flags, Math.round((a.rot || 0) * 1000), Math.round((a.u || 0) * 10), geomHash(a));
+      } else {
+        // 蚕一直在爬：位置是运行状态，只把「丝又长了多少」当作值得存盘的变化
+        const sl = Array.isArray(a.silk) ? a.silk : [];
+        const tail = sl.length ? sl[sl.length - 1] : null;
+        out.push(a.id, 'r', flags, sl.length,
+          tail ? (Math.round(tail.x * 10) / 10 + ':' + Math.round(tail.y * 10) / 10) : '');
+      }
+    }
+    out.push(habitat.tempC, habitat.humidity, habitat.seed,
+      habitat.showGrid ? 1 : 0, habitat.dimOthersWhileEdit ? 1 : 0, habitat.hideBodies ? 1 : 0,
+      habitat.hideSilkAll ? 1 : 0, habitat.wormSize, habitat.holeShape, habitat.holeRatio, habitat.densMode,
+      habitat.silkSoft, habitat.silkCross, habitat.silkBalance, silkBezierOn() ? 1 : 0,
+      habitat.cornerMode, habitat.cornerRim, habitat.cornerFill, habitat.seamRotAll ? 1 : 0, habitat.showHeadDot ? 1 : 0,
+      habitat.cam ? (Math.round(habitat.cam.x) + ':' + Math.round(habitat.cam.y) + ':' + Math.round(habitat.cam.w)) : 'auto',
+      habitat.camShow ? 1 : 0, habitat.camGrab ? 1 : 0, habitat.camFollow ? 1 : 0,
+      habitat.timeline ? (habitat.timeline.mode + ':' + habitat.timeline.speed + ':' + habitat.timeline.interval +
+        ':' + habitat.timeline.rangeStart + ':' + habitat.timeline.rangeEnd) : '',
+      habitat.weaveEdit ? (habitat.weaveEdit.agentId + ':' + habitat.weaveEdit.ix + ':' + habitat.weaveEdit.iy) : '',
+      Math.round(habViewport.zoom * 100), Math.round(habViewport.panX), Math.round(habViewport.panY),
+      habitat.selected || '',
+      (window.__layerStore && window.__layerStore.dump) ? JSON.stringify(window.__layerStore.dump()) : '',
+      (window.__layerSel && window.__layerSel.ids) ? window.__layerSel.ids().join(',') : '',
+      (document.getElementById('habLedRes') || {}).value || '',
+      (document.getElementById('habLedFps') || {}).value || '',
+      (document.getElementById('habVidBit') || {}).value || '');
+    return out.join('|');
+  }
+  function geomHash(a) {
+    let sum = 0, n = 0;
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o === 'number') { if (Number.isFinite(o)) { sum += o; n++; } return; }
+      if (Array.isArray(o)) { for (let i = 0; i < o.length; i++) walk(o[i]); return; }
+      if (typeof o === 'object') { for (const k in o) walk(o[k]); }
+    };
+    walk(a.custom);
+    walk(a.outline);
+    return n + ':' + Math.round(sum * 10) / 10;
+  }
+  // QA：观察自动保存是不是真的「只在有变化时写盘」，以及写一次的耗时/体积
+  window.__habDebug = {
+    fp: () => { try { return autoFingerprint(); } catch (e) { return 'ERR:' + e.message; } },
+    lastFp: () => lastSaveFp,
+    bytes: () => lastSaveBytes,
+    saveMs: () => { const t0 = performance.now(); autoSaveNow(true); return Math.round((performance.now() - t0) * 10) / 10; },
+    fpMs: () => { const t0 = performance.now(); autoFingerprint(); return Math.round((performance.now() - t0) * 100) / 100; },
+  };
+  function autoSaveNow(force) {
     try {
       if (!autoReady) return;
+      const fp = autoFingerprint();
+      if (!force && fp === lastSaveFp) return;   // 没变：不序列化、不写盘
       const doc = exportHabitat();
       if (!doc) return;
       // 空场地（一个单元都没有）不许覆盖已有的非空存档
@@ -15385,18 +15509,61 @@ showSplitPreview();
           } catch (err) { /* 旧存档坏了才允许写 */ }
         }
       }
-      localStorage.setItem(AUTO_KEY, JSON.stringify({ t: Date.now(), doc }));
+      const payload = JSON.stringify({ t: Date.now(), doc });
+      localStorage.setItem(AUTO_KEY, payload);
+      lastSaveFp = fp;
+      lastSaveBytes = payload.length;
       autoSavedAt = Date.now();
+      lastSaveAt = Date.now();
       syncAutoStat();
     } catch (err) {
       const el = document.getElementById('habAutoStat');
-      if (el) el.textContent = '自动保存失败（本机浏览器存储满了）：请用「保存工程（.json）」手动存一份。';
-      try { clearInterval(autoTimer); } catch (_) {}
+      if (el) el.textContent = '自动保存失败（本机浏览器存储满了）：请点「保存工程（.json）」存一份到硬盘。';
+      // 以前这里会 clearInterval，一次写失败就再也不自动保存；现在只提示、继续尝试
+      if (Date.now() - lastQuotaWarn > 8000) {
+        lastQuotaWarn = Date.now();
+        try { toast('自动保存失败：本机浏览器存储已满。请先「保存工程（.json）」存一份，再清掉浏览器的旧数据。', 'err'); } catch (e) {}
+      }
     }
   }
-  const autoTimer = setInterval(() => { if (!document.hidden) autoSaveNow(); }, 3000);
-  window.addEventListener('beforeunload', autoSaveNow);
+  // 有变化 + 过了间隔才写；空闲时零开销（不再每 3 秒无条件全量序列化）
+  const autoTimer = setInterval(() => {
+    if (!autoReady || document.hidden) return;
+    try {
+      if (autoFingerprint() === lastSaveFp) return;
+      if (Date.now() - bootedAt > 2000) sessionEdited = true;
+      if (lastSaveAt && Date.now() - lastSaveAt < prefs.autoSec * 1000) return;
+      autoSaveNow();
+    } catch (e) {}
+  }, 900);
+  window.addEventListener('beforeunload', (ev) => {
+    // 先落盘，再判断「有没有真的没存下来」
+    autoSaveNow();
+    const stillDirty = (() => { try { return autoReady && autoFingerprint() !== lastSaveFp; } catch (e) { return true; } })();
+    if (!prefs.warnLeave) return;
+    if (!sessionEdited && !stillDirty) return;
+    // r49z-28：动过东西就提醒一次；文案由浏览器统一显示（网页不能自定义）
+    ev.preventDefault();
+    ev.returnValue = '工程已自动存到本机浏览器；想留一份到硬盘，请先点「保存工程（.json）」。';
+    return ev.returnValue;
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) autoSaveNow(); });
+  {
+    const wl = document.getElementById('habWarnLeave');
+    if (wl) {
+      wl.checked = !!prefs.warnLeave;
+      wl.addEventListener('change', () => { prefs.warnLeave = !!wl.checked; savePrefs(); });
+    }
+    const asEl = document.getElementById('habAutoSec');
+    if (asEl) {
+      asEl.value = String(prefs.autoSec);
+      asEl.addEventListener('change', () => {
+        prefs.autoSec = Math.max(1, Math.min(30, parseInt(asEl.value, 10) || 3));
+        savePrefs();
+        syncAutoStat();
+      });
+    }
+  }
   document.getElementById('habLoad').addEventListener('click', () => {
     const inp = document.getElementById('habSceneFile');
     if (inp) { inp.value = ''; inp.click(); }
@@ -15437,22 +15604,32 @@ showSplitPreview();
       if (raw) {
         const pack = JSON.parse(raw);
         const ageH = (Date.now() - ((pack && pack.t) || 0)) / 3600000;
-        if (pack && pack.doc && ageH <= 24 * 7) {
+        // r49z-28：以前超过 7 天就不恢复，等于「只要一个月没来就白做了」。
+        // 现在只要本机浏览器还有这份存档就恢复（跟用户说的「没清缓存就一直记得」对齐），
+        // 超过 30 天在提示里点明存档日期，免得看错。
+        if (pack && pack.doc) {
           importHabitat(pack.doc);
           habitat.agents.forEach(a => { if (a.kind === 'weave') { a.cache = new Map(); buildWeave(a); } });
           renderList();
           autoSavedAt = pack.t;
           const d = new Date(pack.t);
-          toast('已恢复上次编辑的场地（' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
-            ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）。', 'ok');
+          const wvN = habitat.agents.filter(a => a.kind === 'weave').length;
+          toast('已恢复上次编辑的场地与全部设定（' + wvN + ' 块 · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+            ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）。' +
+            (ageH > 24 * 30 ? '（这是一个月前的存档）' : ''), 'ok');
           syncAutoStat();
-        } else if (pack && pack.doc) {
-          syncAutoStat('上次存档超过 7 天，没自动恢复；自动保存已开启，这次编辑会重新存。');
         }
       }
     } catch (err) { /* 损坏就当作没有 */ }
     autoReady = true;
-  }, 500);
+    // 恢复完的这一刻＝「与存档一致」：别把刚打开时的初始化抖动/恢复编辑态当成未保存改动
+    sessionEdited = false;
+    bootedAt = Date.now();
+    const settleFp = () => { try { lastSaveFp = autoFingerprint(); } catch (e) {} };
+    settleFp();
+    setTimeout(settleFp, 320);
+    // r49z-28：500ms 太久，开页面先看到一片空场地；缩到 120ms，恢复体感接近「一打开就在那儿」
+  }, 120);
   document.getElementById('habImportTraj').addEventListener('click', importMeasuredTrajectories);
   document.getElementById('habRef').addEventListener('click', () => {
     const srcs = measuredSource();
@@ -15473,7 +15650,7 @@ showSplitPreview();
   document.getElementById('habClearRef').addEventListener('click', () => { habitat.reference = null; toast('已去掉底图。', 'ok'); });
   const stage = document.querySelector('.hab-stage');
   const narrow = () => window.matchMedia('(max-width: 860px)').matches;
-  const panelOpen = { left: true, right: true };
+  const panelOpen = { left: prefs.panels.left !== false, right: prefs.panels.right !== false };
 
   function applyPanelState() {
     const left = document.getElementById('habLeft');
@@ -15502,6 +15679,8 @@ showSplitPreview();
 
   function togglePanel(which) {
     panelOpen[which] = !panelOpen[which];
+    prefs.panels[which] = panelOpen[which];
+    savePrefs();
     applyPanelState();
     const name = which === 'left' ? '环境' : '个体';
     hint(name + '面板已' + (panelOpen[which] ? '展开' : '收起') + '。');
@@ -15648,6 +15827,89 @@ showSplitPreview();
   const habSection = document.getElementById('habitat');
   if (habSection && window.IntersectionObserver) enterObs.observe(habSection);
 
+  /* ===== r49z-28：界面记忆 — 把「设定、版面、操作痕迹」一起存进工程 ===== */
+  // 丝点存紧凑三元组（[x,y,t]，两位小数）：同一份场地存档体积大约减半，写盘也更快
+  function packSilk(silk) {
+    if (!Array.isArray(silk) || !silk.length) return [];
+    const out = new Array(silk.length);
+    for (let i = 0; i < silk.length; i++) {
+      const p = silk[i];
+      if (!p) { out[i] = null; continue; }
+      out[i] = [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round((p.t || 0) * 100) / 100];
+    }
+    return out;
+  }
+  // 兼容旧格式（{x,y,t} 对象数组）与新格式（[x,y,t]）
+  function unpackSilk(silk) {
+    if (!Array.isArray(silk)) return [];
+    const out = new Array(silk.length);
+    for (let i = 0; i < silk.length; i++) {
+      const p = silk[i];
+      if (!p) { out[i] = null; continue; }
+      out[i] = Array.isArray(p) ? { x: p[0], y: p[1], t: p[2] || 0 } : { x: p.x, y: p.y, t: p.t || 0 };
+    }
+    return out;
+  }
+  // 导出面板：分辨率档、帧数、帧率、编码档位、关键帧、剪辑副本、自定义宽高
+  const EXPORT_UI_IDS = ['habLedRes', 'habLedFrames', 'habLedFps', 'habVidRes', 'habVidSec', 'habVidFps',
+    'habVidBit', 'habVidKf', 'habVidClip', 'habVidW', 'habVidH'];
+  function exportUIState() {
+    const out = {};
+    EXPORT_UI_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      out[id] = el.type === 'checkbox' ? !!el.checked : el.value;
+    });
+    return out;
+  }
+  function applyExportUIState(st) {
+    if (!st || typeof st !== 'object') return;
+    EXPORT_UI_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || !(id in st)) return;
+      if (el.type === 'checkbox') el.checked = !!st[id];
+      else el.value = String(st[id]);
+      // 走一次事件：让「自定义宽高」行、比例说明这些联动跟上
+      try {
+        const ev = new Event(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', { bubbles: true });
+        el.dispatchEvent(ev);
+      } catch (e) {}
+    });
+  }
+  // 一处汇总：所有「不是块的几何、但用户调过」的设定
+  function uiSnapshot() {
+    return {
+      uiVersion: 28,
+      densMode: habitat.densMode || 'swarm',
+      showGrid: habitat.showGrid !== false,
+      dimOthers: !!habitat.dimOthersWhileEdit,
+      hideBodiesAll: !!habitat.hideBodies,
+      hideSilkAll: !!habitat.hideSilkAll,
+      wormSize: Number.isFinite(habitat.wormSize) ? habitat.wormSize : 1,
+      holeShape: habitat.holeShape === 'ellipse' ? 'ellipse' : 'circle',
+      holeRatio: Math.max(0.15, Math.min(1, Number(habitat.holeRatio) || 0.45)),
+      tool: habitat.tool || 'worm',
+      // 视角：缩放 + 平移，回来还是刚才那一屏
+      view: {
+        zoom: Math.max(0.12, Math.min(8, Number(habViewport.zoom) || 1)),
+        panX: Number.isFinite(habViewport.panX) ? habViewport.panX : 0,
+        panY: Number.isFinite(habViewport.panY) ? habViewport.panY : 0,
+      },
+      // 正在编辑哪一块的哪一格（回来直接接着改）
+      editing: (habitat.weaveEdit && habitat.weaveEdit.agentId)
+        ? {
+            agentId: habitat.weaveEdit.agentId,
+            ix: habitat.weaveEdit.ix | 0,
+            iy: habitat.weaveEdit.iy | 0,
+            tool: habitat.weaveEdit.tool || 'shape',
+          }
+        : null,
+      // 图层多选（框选 / 按编号选中的那一批）
+      sel: (window.__layerSel && window.__layerSel.ids) ? window.__layerSel.ids() : [],
+      exportUI: exportUIState(),
+    };
+  }
+
   function exportHabitat() {
     return {
       modelVersion: MODEL,
@@ -15684,6 +15946,8 @@ showSplitPreview();
       snapDrag: window.__habSnapDrag !== false,
       snapCoincide: window.__habSnapCoincide !== false,
       snapPx: Math.max(3, Math.min(24, Number(habitat.snapPx) || Number(window.__habSnapPx) || 9)),
+      // r49z-28：界面上的设定（格线/压暗/孔形/密度/视角/编辑到哪一格/导出档/多选）也一起存
+      ...uiSnapshot(),
       layerGroups: (window.__layerStore && window.__layerStore.dump) ? window.__layerStore.dump() : null,
       orphanSilk: habitat.orphans,
       reference: habitat.reference,
@@ -15696,7 +15960,11 @@ showSplitPreview();
         heading: a.heading,
         phase: a.phase,
         turnSign: a.turnSign,
-        silk: a.silk,
+        silk: packSilk(a.silk),
+        // r49z-28：图层的眼睛与锁以前没进存档，刷新后隐藏的块又冒出来、锁定的块又能拖
+        hideSilk: !!a.hideSilk,
+        hideBody: !!a.hideBody,
+        locked: !!a.locked,
         kind: a.kind,
         wormId: a.wormId,
         route: a.route,
@@ -16944,7 +17212,8 @@ showSplitPreview();
       habitat.shape = data.shape;
       document.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('active', b.dataset.shape === data.shape));
     }
-    habitat.tool = 'worm';
+    // r49z-28：tool 以前是「存了但读档时被硬写成 worm」，改成存什么读什么
+    habitat.tool = (typeof data.tool === 'string' && data.tool) ? data.tool : 'worm';
     habitat.orphans = Array.isArray(data.orphanSilk) ? data.orphanSilk : [];
     habitat.reference = data.reference || null;
     // r49：恢复全局丝线默认值（旧工程没有这个字段 → 保持当前默认，行为与 r48 一致）
@@ -17061,7 +17330,10 @@ showSplitPreview();
           heading: a.heading || 0,
           phase: a.phase || 0,
           turnSign: a.turnSign || 1,
-          silk: Array.isArray(a.silk) ? a.silk : [],
+          silk: unpackSilk(a.silk),
+          hideSilk: !!a.hideSilk,
+          hideBody: !!a.hideBody,
+          locked: !!a.locked,
           route: Array.isArray(a.route) ? a.route : [],
           offX: Number.isFinite(a.offX) ? a.offX : 0,
           offY: Number.isFinite(a.offY) ? a.offY : 0,
@@ -17143,6 +17415,55 @@ showSplitPreview();
     timelineDirty();
     renderList();
     renderDrive();
+    applyUiMemory(data);
+  }
+
+  // r49z-28：把存档里的界面设定还原到 habitat 与面板控件上
+  function applyUiMemory(data) {
+    if (!data || typeof data !== 'object') return;
+    if (typeof data.densMode === 'string') habitat.densMode = data.densMode;
+    { const el = document.getElementById('habDensMode'); if (el) el.value = habitat.densMode; }
+    // 旧工程没有这些字段 → 保持当前状态，不硬塞默认值
+    if (typeof data.showGrid === 'boolean') {
+      habitat.showGrid = data.showGrid;
+      const el = document.getElementById('habGridToggle'); if (el) el.checked = habitat.showGrid;
+    }
+    if (typeof data.dimOthers === 'boolean') {
+      habitat.dimOthersWhileEdit = data.dimOthers;
+      const el = document.getElementById('habDimOthers'); if (el) el.checked = habitat.dimOthersWhileEdit;
+    }
+    if (typeof data.hideBodiesAll === 'boolean') {
+      habitat.hideBodies = data.hideBodiesAll;
+      const el = document.getElementById('habHideAllBody'); if (el) el.checked = habitat.hideBodies;
+    }
+    if (typeof data.hideSilkAll === 'boolean') {
+      habitat.hideSilkAll = data.hideSilkAll;
+      const el = document.getElementById('habHideAllSilk'); if (el) el.checked = habitat.hideSilkAll;
+    }
+    if (Number.isFinite(data.wormSize)) {
+      habitat.wormSize = Math.max(0.5, Math.min(2, data.wormSize));
+      const el = document.getElementById('habWormSize'); if (el) el.value = String(habitat.wormSize);
+      const lab = document.getElementById('habWormSizeVal'); if (lab) lab.textContent = habitat.wormSize.toFixed(2) + '×';
+    }
+    if (data.holeShape === 'ellipse' || data.holeShape === 'circle') habitat.holeShape = data.holeShape;
+    if (Number.isFinite(data.holeRatio)) habitat.holeRatio = Math.max(0.15, Math.min(1, data.holeRatio));
+    try { if (window.__syncHoleUI) window.__syncHoleUI(); } catch (e) {}
+    try { if (window.__applyHabView && data.view) window.__applyHabView(data.view); } catch (e) {}
+    applyExportUIState(data.exportUI);
+    renderList();
+    // 多选与「编辑到哪一格」要等块与图层模块都就位
+    setTimeout(() => {
+      try {
+        if (Array.isArray(data.sel) && data.sel.length && window.__layerSel && window.__layerSel.set) {
+          window.__layerSel.set(data.sel.filter(id => habitat.agents.some(a => a.id === id)));
+        }
+      } catch (e) {}
+      try {
+        if (data.editing && data.editing.agentId && window.__habEditAt) {
+          window.__habEditAt(data.editing.agentId, data.editing.ix, data.editing.iy, data.editing.tool);
+        }
+      } catch (e) {}
+    }, 50);
   }
 
   window.__weaveGeom = {
