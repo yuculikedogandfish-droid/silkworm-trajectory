@@ -570,3 +570,27 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
   - 世界坐标里 `a.x/a.y` 是**块中心**；`cam.cam` 也是中心。
   - `window.__studioHabitat` 不暴露 `drag/selected`，只能从 `agents()/view()/camRect()/repaint()` 侧证。
 - **脚本**：`t115_roundtrip.js`（批量+编组+存档+重载）、`t116_snap_salvage.js`（找回编组）、`t118/t119_snap_scan*.js`（阈值扫描）、`t120_sweep.js`（面板截图）、`t121_final.js`（17px 阈值 + 刷新往返）。
+
+### 20e. r49z-27：编辑一格时拖孔洞不再带着整组跑
+
+- **真 bug**：图层模块 `worldEl` 的 **capture** `pointerdown` 负责「整组一起拖」。它的排除条件只有
+  `if (inEditMode() && nearHandle(hit, p))` 和我们后来看到的
+  `if (inEditMode() && sel.size < 2 && !groupOf(hit.id))` —— 而 `nearHandle()` 只认**块的 9 个矩形手柄**
+  （中心 + 4 角 + 4 边中点）。孔洞青点（`islandMove`）、孔洞圆圈（`islandR/islandRy`）、缺口锚点
+  （`notchMove/notchR/notchV/notchMid`）、壁顶点（`wallV`）、丝路顶点（`pathV`）、外框顶点（`outlineV`）
+  **全在块内部、离矩形手柄几十像素**，于是被判成「拖这一块」→ `moveSet()` 把同组全带上 → 拖孔洞整组挪。
+- **改法**（一行）：`marquee = null;` 之后直接
+  `if (inEditMode()) { pending = null; own = null; return; }`，编辑态一律交回主程序
+  （主程序 `weaveEdit` 分支认得所有内部手柄，点到别的块会 `beginAgentDrag` 单块拖）。
+  `nearHandle()` 因此变成未被调用的死代码（保留，无害）。
+- **取舍**：编辑态不再支持「拖整组」。要整组移动：点场地空白退出编辑，再拖任一成员（非编辑态照旧整组 + 吸附按组外框）。
+- **实测**（两块 260、同组、进第一块编辑，拖孔洞 60 px）：
+  - 修前（`docs/index.r49z25c.bak.html`）：wv-1 −135 → −101.06、wv-2 135 → 168.94（整组各挪 33.94），孔洞 −143.4 → −75.5（等于没跟手）。
+  - 修后：wv-1/wv-2 **完全不动**，孔洞 −105.2 → −74.1（+31.1，跟手）；拖孔洞圆圈半径 −14.8 → 2.2、块仍不动；`Ctrl+Z` 半径回 −14.8。
+  - 内部手柄抽查：`notchMove` 拖动 −179.1 → −156.5、块不动；`unitMove` 拖动只动 wv-1（−135 → −118.03）；`unitCorner` 只改 wv-1 尺寸（260×260 → 276.9×271.3）。
+  - 回归：退出编辑后拖成员，−135 → −157.63 / 135 → 112.37（整组 −22.63）。
+  - 截图：拖孔洞前后孔与孔里丝当场重排，块边缘黄框位置不变。
+- **坑**：`H.toClient(x,y)` 给的是 viewport 坐标（已含 `rect.left/top`），能直接喂 `page.mouse`；
+  `H.handles(id)` 返回全部手柄（含 `islandMove/islandR/notchMove` 等），是这套测试的入口。
+  旧版（r49z-25c 及以前）没有 `H.toClient` 时用 `v.px/v.py + rect`。
+- **脚本**：`t130_hole_drag.js`（孔洞拖拽 + 整组回归）、`t131_before_after.js`（新旧版本对照，注意旧版选层用 `__layerSel.set`）、`t132_hole_visual.js`（拖孔洞/拖半径/撤销 + 前后截图）、`t133_other_handles.js`（缺口/中心/角手柄抽查）。

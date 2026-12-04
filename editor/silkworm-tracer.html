@@ -19357,8 +19357,12 @@ showSplitPreview();
         return;
       }
       marquee = null;
-      if (inEditMode() && nearHandle(hit, p)) { pending = null; return; }   // 压在手柄上：交给原生拖拽
-      if (inEditMode() && sel.size < 2 && !groupOf(hit.id)) { pending = null; return; } // 编辑单块：交给原生
+      // r49z-27（真 bug）：编辑这一格时，孔洞的青色实点/圆圈（islandMove/islandR）、缺口锚点、
+      // 壁与丝路的顶点都落在块内部，而这里原来只认块的 9 个矩形手柄（中心+4角+4边中点），
+      // 于是「拖一个圆形孔洞」被判成「拖这块」，moveSet 又把同组的块全带上 → 整组一起走。
+      // 现在编辑态一律交回主程序：它认得所有内部手柄；点到别的块会切过去并单块拖。
+      // 想在编辑态移动整组：点场地空白退出编辑，再拖任一成员（非编辑态仍然整组走）。
+      if (inEditMode()) { pending = null; own = null; return; }
       const ids = moveSet(hit.id);
       own = { ids, base: baseOf(ids), start: p, anchor: hit.id };
       if (window.__coincideLock) window.__coincideLock(hit);
