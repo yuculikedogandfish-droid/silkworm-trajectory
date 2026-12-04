@@ -4494,6 +4494,9 @@ if (window.parent !== window) {
       <label class="row"><input type="checkbox" id="habHideAllSilk"> 隐藏所有丝迹（只留蚕）</label>
       <label class="row"><input type="checkbox" id="habDimOthers"> 编辑时压暗其余块（默认关＝编辑时也看到导出亮度）</label>
       <label class="row"><input type="checkbox" id="habSnapDrag" checked> 拖动吸附（贴近别人的边/中线自动对齐；按住 Ctrl 临时关）</label>
+      <div class="row"><label>吸附强度</label><input type="range" id="habSnapPx" min="3" max="24" step="1" value="9"><span class="hab-note" id="habSnapPxVal" style="margin:0">9 px</span></div>
+      <p class="hab-note">吸附强度＝离别人的边/中线多少屏幕像素以内就吸过去。放大做细节调小（3–6），铺大场调大（12–24）。</p>
+      <p class="hab-note" id="habSnapState" style="margin:0 0 4px">吸附：开 · 9 px（拖动时出现粉色虚线＝已经吸住）</p>
       <label class="row"><input type="checkbox" id="habSnapCoincide" checked> 同尺寸块叠到一半就吸成完全重合</label>
       <h3>丝线与蚕的观感</h3>
       <div class="row"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
@@ -4687,6 +4690,17 @@ if (window.parent !== window) {
       <h3>个体与图层</h3>
       <p class="hab-note">每块织网单元、每只蚕就是一层（像 PS）。点层名＝在场地里选中并画高亮框；勾多层可编组，组内拖动会一起走。</p>
       <div class="row"><button type="button" id="habLayerGroup">编组所选</button><button type="button" id="habLayerUngroup">解散组</button><button type="button" id="habLayerMerge">并入同组</button><button type="button" id="habLayerClear">全展开</button></div>
+      <div class="row">
+        <span class="hab-note" style="margin:0">按编号</span>
+        <input type="text" id="habPickNums" placeholder="1-6, 9, 12-15" style="flex:1;min-width:92px" spellcheck="false">
+        <button type="button" id="habPickNumsSel" title="按填的编号选中这些层">选中</button>
+      </div>
+      <div class="row">
+        <select id="habGrpTarget" title="选一个已有的组；第一项＝新建组" style="flex:1"></select>
+        <button type="button" id="habGrpAddNums" title="把上面填的编号一次并进这个组">编号加入</button>
+      </div>
+      <p class="hab-note" id="habGrpHint" style="margin:0 0 4px">按块号批量：填 <b>1-6, 9, 12-15</b> 一次选一层批；「选中」只选不编组，选好组再「编号加入」直接并进去。</p>
+      <div class="row"><button type="button" id="habGrpSalvage" title="从上次自动保存 / 上一次的分组记录里把组找回来">找回编组</button><span class="hab-note" id="habGrpSalvageNote" style="margin:0"></span></div>
       <div id="habLayerTree"></div>
       <div class="lay-align">
         <span class="hab-note" style="margin:0 0 2px">对齐所选</span>
@@ -7743,6 +7757,7 @@ showSplitPreview();
     camFollow: true,          // r49z-13：取景框跟着块群自动适配（手动拖框会关掉它）
     densMode: 'swarm',
     snapDrag: true,
+    snapPx: 9,               // r49z-26：吸附阈值（屏幕像素），两处吸附都用它
     // r49：成品预览。为真时只画会出现在导出里的东西
     finalPreview: false,
   };
@@ -12737,12 +12752,43 @@ showSplitPreview();
         habitat.snapDrag = !!snapBox.checked;
         window.__habSnapDrag = habitat.snapDrag;
         if (!habitat.snapDrag) window.__habSnapGuides = [];
+        try { if (window.__syncSnapState) window.__syncSnapState(); } catch (e) {}
       });
     }
     const coinBox = document.getElementById('habSnapCoincide');
     if (coinBox) {
       coinBox.checked = window.__habSnapCoincide !== false;
       coinBox.addEventListener('change', () => { window.__habSnapCoincide = !!coinBox.checked; });
+    }
+    // r49z-26：吸附强度（3–24 屏幕像素）
+    const snapPxEl = document.getElementById('habSnapPx');
+    if (snapPxEl) {
+      const syncPx = () => {
+        const v = Math.max(3, Math.min(24, Number(habitat.snapPx) || 9));
+        snapPxEl.value = String(v);
+        window.__habSnapPx = v;
+        const lab = document.getElementById('habSnapPxVal');
+        if (lab) lab.textContent = v + ' px';
+        try { if (window.__syncSnapState) window.__syncSnapState(); } catch (e) {}
+      };
+      syncPx();
+      snapPxEl.addEventListener('input', () => {
+        habitat.snapPx = Math.max(3, Math.min(24, parseFloat(snapPxEl.value) || 9));
+        syncPx();
+      });
+      window.__syncSnapPx = syncPx;
+      // r49z-26：吸附状态一眼可见（以前只有一个小复选框，关了也看不出来）
+      window.__syncSnapState = () => {
+        const el = document.getElementById('habSnapState');
+        if (!el) return;
+        const on = window.__habSnapDrag !== false;
+        const px = Math.max(3, Math.min(24, Number(habitat.snapPx) || Number(window.__habSnapPx) || 9));
+        el.textContent = on
+          ? ('吸附：开 · ' + px + ' px（拖动时出现粉色虚线＝已经吸住）')
+          : '吸附：关（勾上「拖动吸附」才会贴别人的边/中线）';
+        el.style.color = on ? '' : '#e2b23c';
+      };
+      window.__syncSnapState();
     }
     const densModeEl = document.getElementById('habDensMode');
     if (densModeEl) densModeEl.addEventListener('change', () => {
@@ -13266,7 +13312,7 @@ showSplitPreview();
   function snapWeaveDrag(agent, nx, ny) {
     if (window.__habSnapDrag === false) return { dx: 0, dy: 0, guides: [] };
     const v = view();
-    const thr = 9 / (v.s || 1);
+    const thr = (Number(window.__habSnapPx) || 9) / (v.s || 1);
     window.__habSnapLabel = null;
     const r = Number(agent.rot) || 0;
     const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
@@ -13322,6 +13368,7 @@ showSplitPreview();
   window.__snapWeaveDrag = (a, x, y) => snapWeaveDrag(a, x, y);
   window.__habSnapDrag = true;
   window.__habSnapCoincide = true;
+  window.__habSnapPx = 9;          // r49z-26：吸附阈值（屏幕像素）
   function beginAgentDrag(a, ev) {
     if (!a || a.locked) return false;
     const p0 = screenToHab(ev);
@@ -15061,7 +15108,8 @@ showSplitPreview();
     const used = {};
     habitat.agents.forEach(a => { used[a.id] = 1; });
     let n = habitat.agents.filter(a => a.kind === 'weave').length + 1;
-    while (used['wv-' + n]) n++;
+    // r49z-26：被现存编组占着的编号也不复用，否则新块会「插进别人的组」
+    while (used['wv-' + n] || (typeof window.__habIdReserved === 'function' && window.__habIdReserved('wv-' + n))) n++;
     return 'wv-' + n;
   }
   // 新块追加到出场顺序的最后（用户可见顺序 = 数组顺序 = 叠放顺序，后放在上）
@@ -15260,6 +15308,7 @@ showSplitPreview();
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
       snapCoincide: window.__habSnapCoincide !== false,
+      snapPx: Math.max(3, Math.min(24, Number(habitat.snapPx) || Number(window.__habSnapPx) || 9)),
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
       simTime: habitat.simTime,
@@ -15380,21 +15429,27 @@ showSplitPreview();
     rd.readAsText(f, 'utf-8');
   });
   setTimeout(() => {
+    // r49z-26：以前「没有旧存档」或「旧存档超 7 天」时这里直接 return，
+    // autoReady 永远不置位 → 整个会话一次都不自动保存（关掉网页全丢）。
+    // 现在不管恢复成功与否，最后一定打开自动保存。
     try {
       const raw = localStorage.getItem(AUTO_KEY);
-      if (!raw) return;
-      const pack = JSON.parse(raw);
-      if (!pack || !pack.doc) return;
-      const ageH = (Date.now() - (pack.t || 0)) / 3600000;
-      if (ageH > 24 * 7) return;
-      importHabitat(pack.doc);
-      habitat.agents.forEach(a => { if (a.kind === 'weave') { a.cache = new Map(); buildWeave(a); } });
-      renderList();
-      autoSavedAt = pack.t;
-      const d = new Date(pack.t);
-      toast('已恢复上次编辑的场地（' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
-        ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）。', 'ok');
-      syncAutoStat();
+      if (raw) {
+        const pack = JSON.parse(raw);
+        const ageH = (Date.now() - ((pack && pack.t) || 0)) / 3600000;
+        if (pack && pack.doc && ageH <= 24 * 7) {
+          importHabitat(pack.doc);
+          habitat.agents.forEach(a => { if (a.kind === 'weave') { a.cache = new Map(); buildWeave(a); } });
+          renderList();
+          autoSavedAt = pack.t;
+          const d = new Date(pack.t);
+          toast('已恢复上次编辑的场地（' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+            ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）。', 'ok');
+          syncAutoStat();
+        } else if (pack && pack.doc) {
+          syncAutoStat('上次存档超过 7 天，没自动恢复；自动保存已开启，这次编辑会重新存。');
+        }
+      }
     } catch (err) { /* 损坏就当作没有 */ }
     autoReady = true;
   }, 500);
@@ -15617,6 +15672,7 @@ showSplitPreview();
       // 存盘再打开取景框会跳回「自动适配块群」。
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
+      camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
@@ -15624,6 +15680,10 @@ showSplitPreview();
       shape: habitat.shape,
       tool: habitat.tool,
       selected: habitat.selected,
+      // r49z-26：自动保存也要记住吸附开关与强度（以前只有手动存档带，自动恢复后吸附状态会跳回默认）
+      snapDrag: window.__habSnapDrag !== false,
+      snapCoincide: window.__habSnapCoincide !== false,
+      snapPx: Math.max(3, Math.min(24, Number(habitat.snapPx) || Number(window.__habSnapPx) || 9)),
       layerGroups: (window.__layerStore && window.__layerStore.dump) ? window.__layerStore.dump() : null,
       orphanSilk: habitat.orphans,
       reference: habitat.reference,
@@ -16944,6 +17004,9 @@ showSplitPreview();
     { const sb = document.getElementById('habSnapDrag'); if (sb) sb.checked = window.__habSnapDrag; }
     window.__habSnapCoincide = data.snapCoincide !== false;
     { const cb = document.getElementById('habSnapCoincide'); if (cb) cb.checked = window.__habSnapCoincide; }
+    if (Number.isFinite(data.snapPx)) habitat.snapPx = Math.max(3, Math.min(24, data.snapPx));
+    { try { if (window.__syncSnapPx) window.__syncSnapPx(); } catch (e) {} }
+    { try { if (window.__syncSnapState) window.__syncSnapState(); } catch (e) {} }
     { const dm = document.getElementById('habDensMode'); if (dm) dm.value = habitat.densMode; }
     try { syncCamUI(); } catch (e) {}
     const sraEl = document.getElementById('habSeamRotAll');
@@ -18941,7 +19004,22 @@ showSplitPreview();
     };
   }
   try { const raw = localStorage.getItem(KEY); if (raw) store = norm(JSON.parse(raw)); } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} };
+  const save = () => {
+    try {
+      const now = Object.keys(store.member || {}).length;
+      const oldRaw = localStorage.getItem(KEY);
+      if (oldRaw) {
+        // r49z-26：新的一份如果比旧的少了组员，先把旧的留作备份（<KEY>-prev），
+        // 「找回编组」按钮会先找它——这样一次误清不会把编组永久写死。
+        try {
+          const old = JSON.parse(oldRaw);
+          const oldN = old && old.member ? Object.keys(old.member).length : 0;
+          if (oldN > now) localStorage.setItem(KEY + '-prev', oldRaw);
+        } catch (e2) {}
+      }
+      localStorage.setItem(KEY, JSON.stringify(store));
+    } catch (e) {}
+  };
 
   // 工程文件带组：exportHabitat / importHabitat 各挂一个钩子（由主程序调用）
   window.__layerStore = {
@@ -19133,7 +19211,7 @@ showSplitPreview();
   function snapDelta(box, skipIds) {
     if (window.__habSnapDrag === false) return { dx: 0, dy: 0, gx: null, gy: null };
     const v = H().view();
-    const thr = 9 / (v.s || 1);
+    const thr = (Number(window.__habSnapPx) || 9) / (v.s || 1);
     // 同尺寸的两块叠到一半以上：直接吸成完全重合
     window.__habSnapLabel = null;
     if (window.__habSnapCoincide !== false && window.__habCoincideOff !== true) {
@@ -19414,9 +19492,15 @@ showSplitPreview();
   }
 
   function render() {
+    syncGroupSelect();
     const list = agents();
-    Object.keys(store.member).forEach(id => { if (!list.some(a => a.id === id)) delete store.member[id]; });
+    // r49z-26：场地为空（还没恢复 / 新建场）时绝不清组员——以前每次开页面，
+    // 恢复流程还没跑到的这一瞬间就把 member 清空了，编组就这么“消失”的。
+    if (list.length) {
+      Object.keys(store.member).forEach(id => { if (!list.some(a => a.id === id)) delete store.member[id]; });
+    }
     if (!list.length) { tree.innerHTML = '<div class="hab-note">场地里还没有任何层：放一块织网单元，或拖一只蚕进来。</div>'; return; }
+
     const groupedIds = new Set();
     const out = [];
     store.groups.forEach(g => {
@@ -20501,6 +20585,116 @@ showSplitPreview();
   if (box0 && window.MutationObserver) new MutationObserver(() => refresh(false)).observe(box0, { childList: true, subtree: true });
   setInterval(() => { const hab = $('habitat'); if (!document.hidden && hab && hab.offsetParent) refresh(false); }, 500);
   refresh(true);
+  /* ---------- r49z-26：按编号批量（选层 / 加入组）+ 找回编组 ---------- */
+  function syncGroupSelect() {
+    const selEl = $('habGrpTarget');
+    if (!selEl) return;
+    const cur = selEl.value;
+    selEl.innerHTML = '<option value="">＋ 新建组…</option>' +
+      store.groups.map(g => '<option value="' + g.id + '">' + g.name + '</option>').join('');
+    if (cur && store.groups.some(g => g.id === cur)) selEl.value = cur;
+  }
+  function parseNums(txt) {
+    const out = [];
+    String(txt || '').replace(/[，,、;；\n\r\t]+/g, ' ').trim().split(' ').forEach(t => {
+      if (!t) return;
+      const m = t.match(/^(\d+)\s*[-~—－]\s*(\d+)$/);
+      if (m) {
+        let a = +m[1], b = +m[2];
+        if (a > b) { const t2 = a; a = b; b = t2; }
+        for (let i = a; i <= b && out.length < 4000; i++) out.push('wv-' + i);
+      } else if (/^\d+$/.test(t)) out.push('wv-' + (+t));
+      else if (/^wv-\d+$/i.test(t)) out.push('wv-' + (+t.replace(/^wv-/i, '')));
+    });
+    return [...new Set(out)];
+  }
+  function numsPicked() {
+    const txt = ($('habPickNums') || {}).value || '';
+    const want = parseNums(txt);
+    const list = agents();
+    const ok = want.filter(id => list.some(a => a.id === id));
+    const miss = want.filter(id => !list.some(a => a.id === id));
+    return { want, ok, miss };
+  }
+  function groupNew(name) {
+    const id = 'g' + Date.now().toString(36) + Math.floor(Math.random() * 999).toString(36);
+    store.groups.push({ id, name: name || ('组 ' + (store.groups.length + 1)), open: true });
+    return id;
+  }
+  function batchHint(msg) { const el = $('habGrpHint'); if (el) el.innerHTML = msg; }
+
+  btn('habPickNumsSel', () => {
+    const { want, ok, miss } = numsPicked();
+    if (!want.length) { batchHint('先在上面的框里填编号，例如 <b>1-6, 9, 12-15</b>。'); return; }
+    sel.clear(); ok.forEach(id => sel.add(id)); sig = ''; refresh(true);
+    batchHint('已选中 <b>' + ok.length + '</b> 层' + (miss.length ? '；场上没有的编号：' + miss.map(x => x.replace('wv-', '')).join(', ') : '') + '。');
+  });
+  btn('habGrpAddNums', () => {
+    const { want, ok, miss } = numsPicked();
+    if (!want.length) { batchHint('先在上面的框里填编号，例如 <b>1-6, 9, 12-15</b>。'); return; }
+    if (!ok.length) { batchHint('这些编号在场上都不存在。'); return; }
+    let gid = ($('habGrpTarget') || {}).value || '';
+    let g = store.groups.find(v => v.id === gid);
+    if (!g) {
+      const nm = prompt('新组叫什么？（这些块会一起进去）', '组 ' + (store.groups.length + 1));
+      if (nm == null) return;
+      gid = groupNew(String(nm || '').trim() || ('组 ' + (store.groups.length + 1)));
+      g = store.groups.find(v => v.id === gid);
+    }
+    ok.forEach(id => { store.member[id] = gid; });
+    if (!g.open) g.open = true;
+    save(); sig = ''; syncGroupSelect(); refresh(true);
+    batchHint('已把 <b>' + ok.length + '</b> 层并进「' + g.name + '」' +
+      (miss.length ? '；场上没有的编号：' + miss.map(x => x.replace('wv-', '')).join(', ') : '') + '。');
+    try { say('「' + g.name + '」现在有 ' + agents().filter(a => store.member[a.id] === gid).length + ' 层。', 'ok'); } catch (e) {}
+  });
+
+  // 找回编组：从 自动保存 / 分组备份 / 上一次的本地记录 里挑「能对上现有块最多」的那份
+  function salvageGroups() {
+    const cands = [];
+    const push = (o, from) => {
+      if (!o || !Array.isArray(o.groups) || !o.groups.length) return;
+      const member = (o.member && typeof o.member === 'object') ? o.member : {};
+      const hit = Object.keys(member).filter(id => agents().some(a => a.id === id)).length;
+      cands.push({ groups: o.groups, member, order: o.order || [], hit, from, total: Object.keys(member).length });
+    };
+    try {
+      const raw = localStorage.getItem('silkworm-habitat-autosave/v1');
+      if (raw) { const p = JSON.parse(raw); if (p && p.doc) push(p.doc.layerGroups, '上次自动保存'); }
+    } catch (e) {}
+    try { push(JSON.parse(localStorage.getItem(KEY + '-prev') || 'null'), '分组备份'); } catch (e) {}
+    try { push(JSON.parse(localStorage.getItem(KEY) || 'null'), '本机分组记录'); } catch (e) {}
+    cands.sort((a, b) => b.hit - a.hit);
+    return cands[0] || null;
+  }
+  btn('habGrpSalvage', () => {
+    const best = salvageGroups();
+    const note = $('habGrpSalvageNote');
+    if (!best || !best.hit) {
+      if (note) note.textContent = '没找到能对上的旧编组';
+      try { toast('没找到能对上的旧编组：可能是那份存档里本来就没有编组，或者块的编号已经变了。', 'err'); } catch (e) {}
+      return;
+    }
+    // 合并：同 id 的组保留现在的名字，缺的组加进来；组员只补「能对上现有块」的
+    const byId = {};
+    store.groups.forEach(g => { byId[g.id] = g; });
+    best.groups.forEach(g => { if (!byId[g.id]) { store.groups.push({ id: g.id, name: g.name, open: g.open !== false }); byId[g.id] = g; } });
+    let added = 0;
+    Object.keys(best.member).forEach(id => {
+      if (!agents().some(a => a.id === id)) return;
+      if (store.member[id] === best.member[id]) return;
+      store.member[id] = best.member[id];
+      added++;
+    });
+    save(); sig = ''; syncGroupSelect(); refresh(true);
+    if (note) note.textContent = '从「' + best.from + '」找回 ' + added + ' 块';
+    try { toast('已从「' + best.from + '」找回编组：' + best.groups.length + ' 个组、' + added + ' 块归位。', 'ok'); } catch (e) {}
+  });
+
+  // 主程序新建单元时用来避开「被编组占着的编号」
+  window.__habIdReserved = (id) => !!(store.member[id] && store.groups.some(g => g.id === store.member[id]));
+  syncGroupSelect();
+
   window.__layerSel = {
     ids: () => [...sel],
     size: () => sel.size,

@@ -530,3 +530,43 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
   - 存档别再写生效值（见上），否则 natural 档一存就归零。
   - 补角强度是**逐点乘 alpha + 改线宽**，不改几何、不改笔数；想“角更硬”还有两条路：块角档（几何）、边口强化（屏幕带）。
 - **脚本**：`t102_fill_slider.js`（137px 三档）、`t103_fill_cell.js`（单格 + 帧时）、`t104_fill_measure.js`（单格 521px 三档出图）、`t105/t106_regress*.js`（默认 100% 与上一版逐像素回归）、`t107_fill300.js`（0/100/200/300 + 200 格帧时 + export）、`t108_fill_field.js`（197px 全场三档）、`t109_fill_func.js`（存读/切档/读数）。
+
+### 20d. r49z-26：编组不再被清空 · 按块号批量 · 吸附阈值可调 · 取景框记忆
+
+- **真 bug 1（编组消失）**：图层模块 `render()` 开头无条件
+  `Object.keys(store.member).forEach(id => { if (!list.some(...)) delete store.member[id]; })`，
+  而模块初始化末尾就 `refresh(true)`，此时 `habitat.agents` 还是空的（自动恢复要等 500 ms 后的 `importHabitat`）
+  → **每次开页面都把 member 清空**。现改为 `if (list.length) { …清理… }`，空场地绝不清理。
+- **真 bug 2（自动保存根本没跑）**：恢复用的 `setTimeout(…, 500)` 回调里 `if (!raw) return;` / `if (ageH > 24*7) return;`
+  提前 return 会跳过末尾的 `autoReady = true`，于是**没有旧存档 / 旧档超 7 天的会话一次都不自动保存**（关网页全丢）。
+  已改成 try 里只做恢复分支，`autoReady = true` 放在 try 之后无条件执行；超 7 天会提示一句。
+- **真 bug 3（编号复用）**：`nextWeaveId()` 取最小空闲 `wv-N`，删块再建会复用被编组占着的号 → 新块插进老组。
+  现 `while (used['wv-'+n] || (window.__habIdReserved && window.__habIdReserved('wv-'+n))) n++`，
+  `__habIdReserved` 由图层模块提供（`store.member[id] && 该组存在`）。
+- **新 UI（右栏图层列表上方）**：`#habPickNums`（文本框，`placeholder="1-6, 9, 12-15"`）+ `#habPickNumsSel`「选中」；
+  第二行 `#habGrpTarget`（组下拉，首项「＋ 新建组…」）+ `#habGrpAddNums`「编号加入」；
+  `#habGrpHint`（回报行）；`#habGrpSalvage`「找回编组」+ `#habGrpSalvageNote`。
+  `parseNums()` 认 `, ， 、 ; ； 空格 换行`、`a-b/a~b`、裸数字、`wv-N`，去重后 ≤4000。
+- **找回编组**：`salvageGroups()` 依次读 ① `silkworm-habitat-autosave/v1` 的 `doc.layerGroups`
+  ② `silkworm-habitat-layer-groups/v2-prev` ③ 当前 `…/v2`，按「member 里能对上现有块的数量」排序取最好的一份，
+  只补能对上的块、同 id 的组保留现名。分组 `save()` 覆盖前若新组员比旧的少，先写 `-prev`。
+- **吸附**：`window.__habSnapPx`（3–24，默认 9），主程序 `snapWeaveDrag` 与模块 `snapDelta` 的 `thr = 9/(v.s||1)`
+  都改成 `(Number(window.__habSnapPx)||9)/(v.s||1)`；`habitat.snapPx` 默认 9，`exportHabitat` 与手动存档都写，
+  `importHabitat` 读并 `window.__syncSnapPx()`。左栏 `#habSnapPx` + `#habSnapPxVal` + 状态行 `#habSnapState`
+  （开：绿字「吸附：开 · N px（拖动时出现粉色虚线＝已经吸住）」；关：琥珀色「吸附：关」）。
+  **`exportHabitat` 以前没有 `snapDrag/snapCoincide`**，这轮补上（否则自动恢复后吸附开关跳回默认）。
+- **取景框**：`exportHabitat` 补 `camGrab`（`cam/camShow/camFollow` 本来就有）。取景框跳回去的真因就是 bug 2（自动保存没写盘）。
+  注意 `habitat.cam` 存的是**中心点**（`camRect()` 返回 `x - w/2`），别按左上角理解。
+- **实测**（Playwright，`t110`~`t121`）：
+  - 修复前：建 6 块编组后 3.6 s，`localStorage['silkworm-habitat-autosave/v1']` 仍为 null；重载后 agents=0、member={}。
+  - 修复后：3 s 内写盘（13 agents / 组 / cam / snapDrag / snapPx）；重载后块 14 全回、组 2、组员 5、cam x −489.36 y −367.02 w 978.72 h 734.04 逐位一致、吸附 开·17 px。
+  - 吸附阈值扫描（120 单位块，1.767 px/单位）：阈值 9 → gap 1/5/8 px 全吸到 err 0.00，gap 12 不吸；阈值 24 → gap 1~20 全吸、26 不吸；阈值 17 → 8/15/16 吸、20 不吸。拖动过程中 `__habSnapGuides` 2 条。
+  - 编号批量：填 `1-4` → 「选中」4 行亮；「编号加入」新建「C组」4 块归位，下拉出现 C组。
+  - 找回编组：把 `…/v2` 的 member 清成 `{}` 后点按钮 → 「从『上次自动保存』找回 4 块」，树里 C组 恢复 4 行。
+  - 全程 console 0 error；`python tools/check-js.py` → `blocks 13 / bad 0`。
+- **坑**：
+  - Playwright 里点「编号加入」会弹 `prompt()`，MCP 会卡在 modal 且 `browser_handle_dialog` 有时报「无 modal」；正确做法是在页面里先 `window.prompt = () => 'C组'`。
+  - `#habWorld` 的 `v.px()/v.py()` 返回**画布内局部坐标**，合成鼠标事件要加 `rect.left/top`，否则点到左面板（左边界 250 px）。
+  - 世界坐标里 `a.x/a.y` 是**块中心**；`cam.cam` 也是中心。
+  - `window.__studioHabitat` 不暴露 `drag/selected`，只能从 `agents()/view()/camRect()/repaint()` 侧证。
+- **脚本**：`t115_roundtrip.js`（批量+编组+存档+重载）、`t116_snap_salvage.js`（找回编组）、`t118/t119_snap_scan*.js`（阈值扫描）、`t120_sweep.js`（面板截图）、`t121_final.js`（17px 阈值 + 刷新往返）。
