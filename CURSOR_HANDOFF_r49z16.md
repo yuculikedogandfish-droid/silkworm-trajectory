@@ -626,3 +626,28 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - **脚本**：`t140_memory.js`（全设定往返 + 卸载拦截）、`t141_diag.js`（指纹稳定性）、`t142_perf.js`（24 块写盘次数/耗时）、`t143_quiet.js`（关掉提醒避免自动化卡在原生 dialog）、`t144_old_archive.js`（60 天旧档恢复 + 截图）、`t145_heavy.js`（66 块 + 4000 丝点 + 帧率）。
 - **坑**：① Playwright 的 `page.reload()` 会因 `beforeunload` 弹原生 dialog 卡住自动化——测试前先在页面里把 `#habWarnLeave` 取消勾选；② `page.screenshot({clip})` 的裁切区必须在视口内，面板深处要先 `scrollIntoViewIfNeeded()`；③ 指纹里**不能**放蚕的 x/y（一直在爬）和 `simTime`，否则永远「脏」。
 - 三副本 `994,337 B / SHA256`（见提交记录）；说明书第 28 节；页脚 r49z-28。
+
+### 20g. r49z-28b：恢复大场地不再白屏/卡顿 · 重开回到上次那一片
+
+- **真因（两条，都在恢复路径上）**：
+  1. `importHabitat` 内对每个 weave 已 `buildWeave`，恢复回调里又 `habitat.agents.forEach(... cache=new Map(); buildWeave(a))` 整场重建一次 —— 64 块白花 ~3 秒。
+  2. `paintWorld` 对「还没 build 的块」会顺手懒建：分批恢复时每 paint 一次就把画面里没建好的块一起建掉，某帧实测 **1530 ms**（这就是“鼠标都不动了”的来源）。
+- **改法**：
+  - `importHabitat(data, opt)` 增加 `opt.deferBuild`；defer 时给块打 `_pendingBuild = true` 并推进 `opt.queue`。
+  - `buildWeave()` 首行 `agent._pendingBuild = false`（抛错也已清，不会永远不画）。
+  - `paintWorld` 的 weave 分支开头 `if (agent._pendingBuild) return;`。
+  - 恢复流程改为 `const buildQ=[]; importHabitat(pack.doc,{deferBuild:true,queue:buildQ})`，随后 `stepBuild`：每帧 ≤24 ms 干活、`setTimeout(…,0)` 让路，每批后 `paintWorld()`；全部建完再 `renderList()` + `lastSaveFp = autoFingerprint()`（避免刚打开就判成“有未保存改动”）。
+  - 手动「载入工程」路径同样去掉重复 rebuild。
+  - 新增 `atHabitatArea()`，`uiSnapshot()` 记录 `at: 'habitat'|'tracer'`；恢复时若 `at==='habitat'` 且块数 >0，`#habitat.scrollIntoView({block:'start'})`（40 ms 后，瞬时、不调 `syncMeasured`）。
+  - 恢复后 260 / 900 ms 各补一次 `paintWorld()`（兜底：画布可能还停在内联 300×150）。
+- **诊断口**：`window.__restoreLog` = `[['import',ms],['renderList',ms],['slowPaint',ms,'bi=n'],['buildTotal',ms,'worstBuild=..','worstPaint=..']]`；`window.__habDebug` 仍是 `{fp,lastFp,bytes,saveMs,fpMs}`。
+- **实测（8×8=64 块 · 90px · 满丝 · 新 context 关页再开）**：
+  - 打开到画面全出：**7.9 s → 3.9 s**；`buildTotal` 6.7 s → **2.7–3.1 s**。
+  - 单帧最长绘制：**1530 ms → 2 ms**；全页最长停顿 1666 ms → **339 ms**。
+  - 单块建织路 63–101 ms（成本没变，只是不再重复）。
+  - 4 块（2×1·260px·满丝·编辑第 1 格孔洞）：重开后 2.6 s 内画面 + 编辑态 + 压暗 + 组 + 144% 视角全就位（`z331-after-reload.png`）。
+  - 存档 `at:"habitat"`、64 块 42.8 KB；重开 `scrollY 1039`、`habTop 0`（自动滚回蚕室）。
+- **回归**：`t140_memory.js` 全设定逐项一致（含 view/editing/sel/layerSel/groups/hideSilk/locked/导出档）；`t130_hole_drag.js` 孔洞拖拽块位移 0、整组 −135→−150.71 正常；`t146_shots.js` 4 块编辑态往返一致。
+- **脚本**：`t149_restore_speed.js`（新旧版对照）、`t150_batch_restore.js`、`t151_reopen_speed.js`、`t152_clean_reopen.js`、`t153_restore_breakdown.js`（阶段打点）、`t154_scroll_memory.js`（位置记忆 + 1.5 s/3.7 s 截图）。
+- **坑**：① `page.reload()` 遇 `beforeunload` 会卡死自动化（结果丢失）；测「关掉再打开」要用 `browser.newContext()` + `page.close({runBeforeUnload:false})` + 同 context 新开页面；② 同一 context 里 `localStorage.clear()` 太晚（恢复在 120 ms 就跑完），块会一轮轮累积（64→128→192），必须开新 context；③ `window.__habDebug` 是对象不是函数，`Object.assign({}, …)` 取快照。
+- 三副本 `997,946 B / SHA256 84209E74…`；说明书第 29 节；页脚 r49z-28b。

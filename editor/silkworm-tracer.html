@@ -9471,6 +9471,8 @@ showSplitPreview();
   }
 
   function buildWeave(agent) {
+    // r49z-28：恢复大工程时先占位、后台逐块建；建完这块才允许绘制（否则绘制会顺手把 60 多块一起懒建，冻 1.5 秒）
+    agent._pendingBuild = false;
     agent.cache = new Map();
     agent.paths = [];
     agent.walls = [];
@@ -11971,6 +11973,7 @@ showSplitPreview();
     habitat.agents.forEach(agent => {
       if (agent.mode === 'bench') return;
       if (agent.kind === 'weave') {
+        if (agent._pendingBuild) return;   // 恢复期还没建好的块先不画，免得绘制时被连带懒建（一帧冻住）
         // r49z-18：视口剔除。块多起来（几十上百）之后，绝大多数块在画布外，
         // 但每块仍要 save/clip/drawImage 一遍——124 块实测 32ms/帧，大半花在半张画布都碰不到的块上。
         // 先按「旋转后的外框」判一次屏幕相交，画不到就整块跳过（手柄/闪框也一并不画）。
@@ -15584,7 +15587,7 @@ showSplitPreview();
       }
       try {
         importHabitat(doc);
-        habitat.agents.forEach(a => { if (a.kind === 'weave') { a.cache = new Map(); buildWeave(a); } });
+        // r49z-28：importHabitat 内已 buildWeave，这里不再重复重建（大工程省一半载入时间）
         renderList();
         syncEditNote();
         toast('工程已载入：' + habitat.agents.filter(a => a.kind === 'weave').length + ' 个织网单元、' +
@@ -15608,9 +15611,17 @@ showSplitPreview();
         // 现在只要本机浏览器还有这份存档就恢复（跟用户说的「没清缓存就一直记得」对齐），
         // 超过 30 天在提示里点明存档日期，免得看错。
         if (pack && pack.doc) {
-          importHabitat(pack.doc);
-          habitat.agents.forEach(a => { if (a.kind === 'weave') { a.cache = new Map(); buildWeave(a); } });
+          // r49z-28：以前这里 import 完还整场 rebuild 一遍（重复劳动），60+ 块时打开要白屏 5–8 秒。
+          // 现在把每块的建图放进队列，按每帧 ≤24ms 分批做：页面立刻可点可拖，块一块块浮现。
+          const buildQ = [];
+          const __rt = (window.__restoreLog = window.__restoreLog || []);
+          const __rmark = (k, t0) => { __rt.push([k, Math.round(performance.now() - t0)]); };
+          let __t = performance.now();
+          importHabitat(pack.doc, { deferBuild: true, queue: buildQ });
+          __rmark('import', __t);
+          __t = performance.now();
           renderList();
+          __rmark('renderList', __t);
           autoSavedAt = pack.t;
           const d = new Date(pack.t);
           const wvN = habitat.agents.filter(a => a.kind === 'weave').length;
@@ -15618,6 +15629,41 @@ showSplitPreview();
             ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）。' +
             (ageH > 24 * 30 ? '（这是一个月前的存档）' : ''), 'ok');
           syncAutoStat();
+          // r49z-28：上次人在蚕室里，回来就停在同一片（浏览器重开默认停在描图器，会让人以为块丢了）
+          const uiPrev = (pack.doc.ui && typeof pack.doc.ui === 'object') ? pack.doc.ui : pack.doc;
+          if (uiPrev.at === 'habitat' && wvN > 0) {
+            setTimeout(() => {
+              try {
+                const h = document.getElementById('habitat');
+                if (h) h.scrollIntoView({ block: 'start' });
+              } catch (e) {}
+            }, 40);
+          }
+          if (buildQ.length) {
+            let bi = 0;
+            let worstBuild = 0, worstPaint = 0;
+            const stepBuild = () => {
+              const t0 = performance.now();
+              do {
+                try { buildWeave(buildQ[bi++]); } catch (e) { /* 单块坏掉不拖累整场 */ }
+              } while (bi < buildQ.length && performance.now() - t0 < 24);
+              const bt = performance.now() - t0;
+              if (bt > worstBuild) worstBuild = bt;
+              const p0 = performance.now();
+              try { paintWorld(); } catch (e) {}
+              const pt = performance.now() - p0;
+              if (pt > worstPaint) worstPaint = pt;
+              if (pt > 200) __rt.push(['slowPaint', Math.round(pt), 'bi=' + bi]);
+              if (bi < buildQ.length) setTimeout(stepBuild, 0);
+              else {
+                __rt.push(['buildTotal', Math.round(performance.now() - __t), 'worstBuild=' + Math.round(worstBuild), 'worstPaint=' + Math.round(worstPaint)]);
+                try { renderList(); } catch (e) {}
+                // 建完这刻的画面＝存档里的样子，别被自动保存误判成「用户改了东西」
+                try { lastSaveFp = autoFingerprint(); } catch (e) {}
+              }
+            };
+            stepBuild();
+          }
         }
       }
     } catch (err) { /* 损坏就当作没有 */ }
@@ -15628,6 +15674,8 @@ showSplitPreview();
     const settleFp = () => { try { lastSaveFp = autoFingerprint(); } catch (e) {} };
     settleFp();
     setTimeout(settleFp, 320);
+    // r49z-28：恢复时画布可能还没按真实尺寸铺开（停在内联的 300×150），补两次重绘兜底
+    [260, 900].forEach(ms => setTimeout(() => { try { paintWorld(); } catch (e) {} }, ms));
     // r49z-28：500ms 太久，开页面先看到一片空场地；缩到 120ms，恢复体感接近「一打开就在那儿」
   }, 120);
   document.getElementById('habImportTraj').addEventListener('click', importMeasuredTrajectories);
@@ -15877,6 +15925,14 @@ showSplitPreview();
     });
   }
   // 一处汇总：所有「不是块的几何、但用户调过」的设定
+  function atHabitatArea() {
+    try {
+      const h = document.getElementById('habitat');
+      if (!h) return false;
+      const r = h.getBoundingClientRect();
+      return r.top < window.innerHeight * 0.6 && r.bottom > 80;
+    } catch (e) { return false; }
+  }
   function uiSnapshot() {
     return {
       uiVersion: 28,
@@ -15906,6 +15962,8 @@ showSplitPreview();
         : null,
       // 图层多选（框选 / 按编号选中的那一批）
       sel: (window.__layerSel && window.__layerSel.ids) ? window.__layerSel.ids() : [],
+      // r49z-28：上次人在哪一片（描图器 / 蚕室）。回来直接停在同一片，省得以为「块没了」
+      at: atHabitatArea() ? 'habitat' : 'tracer',
       exportUI: exportUIState(),
     };
   }
@@ -17193,7 +17251,7 @@ showSplitPreview();
     }
   }
 
-  function importHabitat(data) {
+  function importHabitat(data, opt) {
     if (!data) return;
     if (data.layerGroups && window.__layerStore && window.__layerStore.load) {
       setTimeout(() => window.__layerStore.load(data.layerGroups), 0);
@@ -17393,7 +17451,9 @@ showSplitPreview();
           if (!agent.shape) agent.shape = 'island';
           if (!agent.seed) agent.seed = 1;
           if (!agent.custom) agent.custom = { walls: {}, paths: {} };
-          buildWeave(agent);
+          // r49z-28：恢复大工程时把建图推迟（见下方分批重建），一次同步建 60+ 块会冻结页面好几秒
+          if (opt && opt.deferBuild) { agent._pendingBuild = true; (opt.queue || (opt.queue = [])).push(agent); }
+          else buildWeave(agent);
         }
         return agent;
       });
