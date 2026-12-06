@@ -806,3 +806,27 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - 文件：`1,042,916 B / 6F45F6A970C951040129F930F143680A624DA1D0B689F0B26D26B31B743D36B6`（三副本一致）；说明书第 38 节，页脚 r49z-37。
 - 注意：`custom.shapes[...].holes` 只在「接成一片」的并集 master 上临时合成，不是用户手写字段，**不要**跟着缩放（缩了会双倍）。
 
+
+### 20q. r49z-38 —— 取景框按「导出像素」填 + 全场文案瘦身
+
+**用户诉求**：① 不想用世界单位，取景框的宽高想按导出像素填（或至少要标注换算）；② 整场文字注释太多、版面冗余，只留必要提示；③ 每轮改完自己排查 bug，别反复返工。
+
+**取景框语义（关键，别再改回去）**：取景框＝成片整幅（`ledComposeFrame(g, scene, T, false, W, H, [])` 把 `camPreviewRect()` 映射到 `exportW×exportH`），所以「框宽×高」填的数字天然就是导出像素。填 3360 只是出图更高分辨率，构图不变；填小数没用。
+
+- `#habCamW/#habCamH` 现在显示/提交的都是导出像素：
+  - `applyExportPx(W,H)`：写 `#habVidW/#habVidH`，**跟随开**时才把 `#habLedRes` 切 `custom`（否则会偷偷改屏体，这是本轮自引入的 bug）；不跟随只切 `#habVidRes=custom`；最后 `dispatchEvent(new Event('input'))` 让 `syncVidResUI('dims')` 走原有链路。
+  - 上下限：宽 320–3840、高 240–2880，**两边一起夹并按比例缩回**（`k = min(1, 3840/W, 2880/H)`），否则 3000×3000 会被压成 3000×2880 把取景框拉扁。
+  - `#habCamX/#habCamY` 仍是世界单位（位置没有像素意义）。
+  - `#habCamPx`（精度 1 单位＝N px）保留，作用反过来：改它＝反推 `cam.w = expW / N`；注意 `habVidDims()` 返回 `{W,H}`（大写），第一版按 `r.w` 取值拿到 undefined → 改了没反应。
+- `refreshCamNumbers()`（syncCamUI 顶部调用；`paintWorld()` 里的 `camReadoutsTick()` 每 300ms 也调）负责回填：中心世界单位、宽高导出 px、精度、以及 `#habCamConv` 那行换算「框 319.1×319.1 世界单位 · 1 单位 7.02 px · 输出 2240×2240 px」。值不变不写 DOM。
+- 删掉 `#habCamPxNote`（原「成片 X px 宽＝框宽 Y 单位」那行被换算行取代）。
+
+**文案瘦身**：
+- 新增 `#habFoldNotes`（左栏顶部「收起长说明」，默认勾上，`localStorage['silkworm-habitat-foldnotes/v1']`）：`applyFoldNotes(on)` 把 `#habitat .hab-note` 里**没有 id**且纯文本 >46 字的段落 `display:none`，原文写进 `title`；动态读数都带 id 所以不受影响。实测 78 条里收起 16 条。
+- 改短的 fixed 文案：导出跟随标签、框内拖动、框跟着块群走、剪辑副本、habVidStatus、导出当前帧、比例提示（`syncVidResUI` 里的 note）、`WT_HINT` 六条、编辑 HUD 去掉常驻「虚线框只是辅助」那句、识别卡片 `.hab-rec-sum`、`habDensTip`、`habWeaveScaleKNote`、`habRotStat`、`habDrive`、铺块后的 `hint()`、`habCamInfo`。
+
+**自验**：默认 2240×2240 / 1 单位 7.02 px；填 3000 → 2880×2880（比例保持）；填高 1500 → 1500×1500 且 PNG 实测 1500×1500；换 2048×1536 → 框宽高跟着变、1 单位 4.81 px；精度填 4 → 框 375×375、输出仍 1500；取消跟随填 1280 → 导出 1280、屏体保持 2240、框不动；关页重开 1200×1200＋场地高度 600＋折叠开关全还原；孔洞缩放（宽 400 → rx80/ry40）、藏丝琥珀自查、无 pageerror。
+
+**文件**：`1,044,179 B / 13E66A6B08302CE074DEECE0AA101DD2DCA1528E287F61C337AD2CF69E586C77`（三副本一致）；`使用说明.html` `2,197,219 B / B321965C9257E0F03A3EEC0FA339521AA807FA1CF4C379585866B98781025ABC`（第 39 节，页脚 r49z-38）。
+**线上核验坑**：`使用说明.html` 直连多次 `WinError 10054 / 读超时`，走 `tools/gh-tunnel.py` 的 CONNECT 代理（`HTTPS_PROXY=http://127.0.0.1:8899`）一次拿全、哈希一致。
+

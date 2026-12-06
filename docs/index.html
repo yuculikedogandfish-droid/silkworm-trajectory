@@ -4493,7 +4493,7 @@ if (window.parent !== window) {
   </div>
   <div class="hab-rec-bar">
     <details id="habRecBox" class="hab-rec">
-      <summary><b>从图片识别版式</b><span class="hab-rec-sum">高可信识别光滑直边／圆弧与叠层；可框选补块、点选调层（先预览校对，再生成）</span></summary>
+      <summary><b>从图片识别版式</b><span class="hab-rec-sum">识别直边与圆弧；可补块、调层</span></summary>
       <div class="hab-rec-body">
         <label class="hab-rec-drop" id="habRecDrop">
           <input type="file" id="habRecFile" accept="image/*" hidden>
@@ -4516,6 +4516,7 @@ if (window.parent !== window) {
   </div>
   <div class="hab-stage">
     <aside class="hab-side left" id="habLeft">
+      <label class="row" style="margin:0 0 6px;font-size:11.5px" title="勾上＝长的原理说明全部收起（鼠标停在原处能看 title），版面只留操作提示"><input type="checkbox" id="habFoldNotes" checked> 收起长说明</label>
       <h3>路线织造（已并入运动预览）</h3>
       <p class="hab-note">不想再用方格？到右上「蚕吐丝运动预览」的右栏「路线织造（沿线爬）」里加一条线：正圆（圆周那条线）/ 直线 / 封闭曲线 / 开放曲线，蚕沿着这条线把你描的那一笔真实丝路一笔一笔铺过去，可导出透明底。</p>
       <p class="hab-note">原来的独立页「路线织造.html」保留着，但新用法都在预览面板里。</p>
@@ -4547,7 +4548,7 @@ if (window.parent !== window) {
         <option value="thin">越密越细（不会糊成一片）</option>
         <option value="bright">越密越亮（丝宽不变 · 高密度接近纯白）</option>
       </select></div>
-      <p class="hab-note" id="habDensTip" style="margin:2px 0 0">重复密度＝这一格里的丝总根数（一只蚕来回织几遍），不是蚕的数量。1.0 约 70 根，12.0 约 720 根。</p>
+      <p class="hab-note" id="habDensTip" style="margin:2px 0 0">丝总根数（不是蚕数）：1.0 约 70 根</p>
       <div class="row"><label>丝线粗细</label><input type="range" id="habSilkWidth" min="0.3" max="2.2" step="0.1" value="1"><span class="hab-note" id="habSilkWidthVal" style="margin:0">1.0</span></div>
       <div class="row"><label>丝线亮度</label><input type="range" id="habSilkGain" min="0.05" max="2.5" step="0.05" value="1"><span class="hab-note" id="habSilkGainVal" style="margin:0">1.00×</span></div>
       <div class="row"><label>丝线观感</label><select id="habSilkMode">
@@ -4639,7 +4640,7 @@ if (window.parent !== window) {
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
       <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）：</p>
-      <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出分辨率＝取景框（当前 <b id="habExportFollowDims">2240×2240</b>）· 取消勾选可以单独选小尺寸试片</span></label>
+      <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出＝取景框（<b id="habExportFollowDims">2240×2240</b>）<span style="opacity:.55"> · 不勾＝单独选试片</span></span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
           <option value="854x480">854×480（16:9 快）</option>
@@ -4686,8 +4687,8 @@ if (window.parent !== window) {
       </div>
       <div class="row" style="margin:8px 0 0;align-items:center;gap:8px;flex-wrap:wrap">
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamShow" checked style="flex:0 0 auto"> <span>显示取景框（导出就按这个框）</span></label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span>框内拖动＝平移取景（默认关，框内直接点选块）</span></label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span>取景框跟着块群走（块一改框就跟着变；拖动框＝改手动）</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span title="默认关：框内直接点选块；勾上＝框内拖动平移取景（或按住 Alt 拖）">框内拖动＝平移（默认关）</span></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span title="块一改、铺一群、接成一片，框都跟着变；拖动框或填数字＝改成手动锁定">框跟着块群走</span></label>
       </div>
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <button type="button" id="habCamFit">把块群装进框</button>
@@ -4700,20 +4701,20 @@ if (window.parent !== window) {
       </div>
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
         <label style="flex:0 0 auto">框宽×高</label>
-        <input type="text" id="habCamW" inputmode="decimal" title="取景框宽（世界单位）。填宽，高按导出比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
+        <input type="text" id="habCamW" inputmode="decimal" title="按导出像素填宽（填 2240＝出 2240 px 宽）。填了宽，高按比例自动算；取景框和导出一起动" style="width:66px;font-variant-numeric:tabular-nums">
         <span style="opacity:.6;flex:0 0 auto">×</span>
-        <input type="text" id="habCamH" inputmode="decimal" title="取景框高（世界单位）。填高，宽按导出比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-        <label style="flex:0 0 auto">画面精度</label>
-        <span style="font-size:11px;opacity:.6;flex:0 0 auto">1 单位＝</span>
-        <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素。填大＝框往内收、画面更清楚；填小＝框拉远、能看到更多" style="width:66px;font-variant-numeric:tabular-nums">
+        <input type="text" id="habCamH" inputmode="decimal" title="按导出像素填高。填了高，宽按比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
         <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
       </div>
-      <p class="hab-note" id="habCamPxNote" style="margin:2px 0 0">成片 2240 px 宽 ＝ 框宽 319 世界单位</p>
-      <p class="hab-note" style="margin:2px 0 0">可以直接写数字定框（世界单位，和「取景框：… 世界单位」同一套单位）。框的比例＝导出比例：填宽自动算高、填高自动算宽，都不会变形。改数字＝锁成手动取景；想回到跟着块群走，勾上面的框。</p>
-      <p class="hab-note" id="habCamInfo">取景框的比例＝上面选的导出分辨率。拖四个角＝缩放取景（比例锁定）；框内默认<b>点选块</b>，要平移取景就勾上「框内拖动＝平移取景」或按住 Alt 拖。框外变暗。成品预览、导出视频、导出帧序列都严格按这个框出图。</p>
-      <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span>同时出剪辑副本（半分辨率 · 关键帧 3 秒）</span></label>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <label style="flex:0 0 auto">精度</label>
+        <span style="font-size:11px;opacity:.6;flex:0 0 auto">1 单位＝</span>
+        <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素：填大＝框往内收、更清楚；填小＝框拉远、看到更多" style="width:66px;font-variant-numeric:tabular-nums">
+        <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
+      </div>
+      <p class="hab-note" id="habCamConv" style="margin:2px 0 0">—</p>
+      <p class="hab-note" id="habCamInfo" style="margin:2px 0 0">—</p>
+      <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span title="剪辑副本：半分辨率、关键帧 3 秒，专门拖时间线挑帧；和成片共用一次渲染">同出剪辑副本（半分辨率）</span></label>
       <p class="hab-note" style="margin:2px 0 0">成片按上面的关键帧档位出（平顺、没有亮度起伏）；剪辑副本单独一份、关键帧密，专门拖时间线挑帧。两份共用一次渲染。</p>
       <div id="habVidCustomRow" style="display:none">
         <div style="margin:2px 0 0">
@@ -4729,9 +4730,9 @@ if (window.parent !== window) {
       <p class="hab-note" id="habVidRatioNote">屏体是 4:3（约 3.14 m × 2.36 m）。按 4:3 录，上屏才不会左右加黑边。</p>
       <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
-      <p class="hab-note" id="habVidStatus">还没录制。导出走逐帧编码，不实时录制，机器忙也不会丢帧。</p>
+      <p class="hab-note" id="habVidStatus">还没录制（逐帧编码，机器忙也不丢帧）。</p>
       <h3>网页端导出图片</h3>
-      <p class="hab-note">用上面同一个分辨率，导出当前这一帧（成品块群，不含蚕体和编辑手柄）。</p>
+      <p class="hab-note">导出当前帧（不含蚕体与手柄）。</p>
       <button type="button" id="habImgExport">导出当前画面 PNG</button>
       <p class="hab-note" id="habImgStatus">还没导出。</p>
       <h3>导出无损帧序列（本地 ffmpeg 用）</h3>
@@ -4832,7 +4833,7 @@ if (window.parent !== window) {
       <div class="row"><button type="button" id="habRotPick">在画布上点旋转中心</button><button type="button" id="habRotZero">朝向归零</button></div>
       <div class="row"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="habSeamRotAll"> 成片一起转（无缝组）</label></div>
       <p class="hab-note">默认<b>只转选中的块</b>：哪怕它属于一片无缝组，也只动它自己——这时那片会自动取消无缝（提示一次），因为一片丝不能有两种朝向。要做「整片一起转」就勾上左边这个开关。
-      <p class="hab-note" id="habRotStat">选中一块或多块：Delete 删除；旋转按「旋转中心」整体转，转完还能继续拖。位置 X/Y 始终是场地坐标（块心），不跟着块内轴走；块转过角度后，编辑时画布上会多出一条「块内横轴/竖轴」的淡淡参照线，告诉你这一块自己的横竖在哪。</p>
+      <p class="hab-note" id="habRotStat">Delete 删除 · X/Y 是块心场地坐标 · 转角后编辑时显示块内横竖轴</p>
       <div id="habWeavePanel" hidden>
         <h3>出场与时长</h3>
         <div class="row"><label>出场顺序</label><input type="number" id="habUnitOrder" min="0" max="999" step="1" style="width:64px"><span class="hab-note" id="habUnitStart" style="margin:0"></span></div>
@@ -4846,7 +4847,7 @@ if (window.parent !== window) {
         <div class="row"><label>格子高</label><input type="range" id="habWeaveH" min="80" max="1200" step="10" value="200"><span class="hab-adj-val" id="habWeaveHVal">200px</span></div>
         <div class="row"><label>覆盖率</label><input type="range" id="habWeaveCov" min="0.15" max="0.85" step="0.05" value="0.55"><span class="hab-adj-val" id="habWeaveCovVal">0.55</span></div>
         <div class="row"><label>丝路尺度</label><input type="range" id="habWeaveScaleK" min="0.20" max="1.20" step="0.05" value="0.90"><span class="hab-adj-val" id="habWeaveScaleKVal">0.90×</span></div>
-        <p class="hab-note" id="habWeaveScaleKNote">1.00× = 一次吐丝≈一格（实测 bbox 9.5×11.59 mm，样本 cell_mm=10）。</p>
+        <p class="hab-note" id="habWeaveScaleKNote">1.00× ≈ 一格（实测 9.5×11.59 mm）</p>
         <div class="row"><label>每格蚕数</label><input type="range" id="habWeaveWorms" min="1" max="12" step="1" value="8"><span class="hab-adj-val" id="habWeaveWormsVal">8</span></div>
         <div class="row"><label>分层</label><input type="range" id="habWeaveStrata" min="1" max="3" step="1" value="2"><span class="hab-adj-val" id="habWeaveStrataVal">2</span></div>
         <div class="row"><label>块亮度</label><input type="range" id="habWeaveTone" min="0.15" max="1.2" step="0.01" value="0.85"><span class="hab-adj-val" id="habWeaveToneVal">0.85</span></div>
@@ -9744,9 +9745,8 @@ showSplitPreview();
     toast('已铺 ' + cols + '×' + rows + '＝' + n + ' 块：每块 ' + tile + 'px 一样大、' + gap + 'px 等距对齐；花纹每块都不同'
       + (capped ? '（按你填的会铺 ' + capped + ' 块，单批上限 120，排数已收到 ' + rows + '）' : '')
       + (replaced ? '（上一批 ' + replaced + ' 块已被替换）' : '') + '。', 'ok');
-    hint('这 ' + totalNow0 + ' 块尺寸一致、行列等距，孔洞与丝路各不相同。要整片接成没有缝的一张：先框选全部再点「接成一片」——它会先把 '
-      + gap + 'px 的缝捏到 0，再让丝整片穿过。'
-      + (totalNow > 60 ? ' 现在一共 ' + totalNow + ' 块：块越多越吃性能，动画会明显变慢。' : ''));
+    hint('已铺 ' + n + ' 块（每块花纹不同）。要接成一张：框选全部 → 「接成一片」'
+      + (totalNow > 60 ? ' · 共 ' + totalNow + ' 块，块多会变慢。' : ''));
   }
 
   /* ===== r49u 织网单元旋转：绕自身中心转，角度存在 agent.rot 上（0 = 不转）===== */
@@ -11463,17 +11463,50 @@ showSplitPreview();
     /* r49z-35：取景框可以直接写数字定（世界单位）。
        比例永远是导出比例：填宽推高、填高推宽，所以不会出现「填了 2000×2000 结果被拉扁」。 */
     let __camTimer = 0;
+    // r49z-38：框宽×高按「导出像素」填——框＝成片整幅，所以填的数字就是出图的像素，
+    // 填 2240 出 2240、填 3360 出 3360（取景范围不变，只是分辨率变高），比例永远锁死。
+    function applyExportPx(W, H) {
+      const wi = document.getElementById('habVidW'), hi = document.getElementById('habVidH');
+      const ledSel = document.getElementById('habLedRes'), vidSel = document.getElementById('habVidRes');
+      const followEl = document.getElementById('habExportFollow');
+      // 宽 320–3840、高 240–2880：两边一起夹，并按比例缩回去，
+      // 不能一边顶到上限另一边不动（否则 3000×3000 会变成 3000×2880、取景框跟着变形）
+      let Wc = Math.max(1, Math.round(W)), Hc = Math.max(1, Math.round(H));
+      const k = Math.min(1, 3840 / Wc, 2880 / Hc);
+      Wc = Math.max(320, Math.min(3840, Math.round(Wc * k)));
+      Hc = Math.max(240, Math.min(2880, Math.round(Hc * k)));
+      if (wi) wi.value = String(Wc);
+      if (hi) hi.value = String(Hc);
+      const follow = !followEl || followEl.checked;
+      // 跟随：改的是「屏体分辨率」（取景框与导出同一个数）；不跟随：只改导出档，屏体一动不动
+      if (follow && ledSel && ledSel.value !== 'custom') ledSel.value = 'custom';
+      if (!follow && vidSel && vidSel.value !== 'custom') vidSel.value = 'custom';
+      if (wi) wi.dispatchEvent(new Event('input', { bubbles: true }));
+      else syncCamUI();
+    }
     function camCommitNumeric(el) {
-      const base = camPreviewRect();
-      const asp = camAspect();
       const gv = (id) => parseFloat((document.getElementById(id) || {}).value);
-      let cx = gv('habCamX'), cy = gv('habCamY'), W = gv('habCamW'), H = gv('habCamH');
-      if (!Number.isFinite(cx)) cx = base ? base.x + base.w / 2 : 0;
-      if (!Number.isFinite(cy)) cy = base ? base.y + base.h / 2 : 0;
-      if (el && el.id === 'habCamH' && Number.isFinite(H) && H > 0) W = H * asp;
-      else if (!(Number.isFinite(W) && W > 0)) W = (Number.isFinite(H) && H > 0) ? H * asp : (base ? base.w : 320);
-      W = Math.max(8, Math.min(200000, W));
-      habitat.cam = { x: cx, y: cy, w: W, h: W / asp };
+      if (el && (el.id === 'habCamW' || el.id === 'habCamH')) {
+        let d = null;
+        try { d = habVidDims(); } catch (e) { d = ledResolve(); }
+        const asp = Math.max(0.05, d.W / Math.max(1, d.H));
+        let W = gv('habCamW'), H = gv('habCamH');
+        if (el.id === 'habCamH') {
+          if (!(H > 0)) { syncCamUI(); return; }
+          W = H * asp;
+        } else if (!(W > 0)) {
+          if (!(H > 0)) { syncCamUI(); return; }
+          W = H * asp;
+        }
+        applyExportPx(W, W / asp);
+        return;
+      }
+      const base = camPreviewRect();
+      const cxv = gv('habCamX'), cyv = gv('habCamY');
+      const cx = Number.isFinite(cxv) ? cxv : (base ? base.x + base.w / 2 : 0);
+      const cy = Number.isFinite(cyv) ? cyv : (base ? base.y + base.h / 2 : 0);
+      const W0 = base ? base.w : 320, H0 = base ? base.h : 320;
+      habitat.cam = { x: cx, y: cy, w: W0, h: H0 };
       habitat.camFollow = false;
       syncCamUI();
     }
@@ -11482,11 +11515,13 @@ showSplitPreview();
     let __camPxTimer = 0;
     function camCommitPx(el) {
       const v = parseFloat((el || {}).value);
-      const r = ledResolve();
+      let r = null;
+      try { r = habVidDims(); } catch (e) { r = ledResolve(); }
       if (!(Number.isFinite(v) && v > 0)) { syncCamUI(); return; }
       const base = camPreviewRect();
       const asp = camAspect();
-      const W = Math.max(8, Math.min(200000, Math.max(1, r.w) / Math.max(0.01, Math.min(500, v))));
+      const expW = Math.max(1, (r && r.W) || (r && r.w) || 2240);
+      const W = Math.max(8, Math.min(200000, expW / Math.max(0.01, Math.min(500, v))));
       habitat.cam = {
         x: base ? base.x + base.w / 2 : 0,
         y: base ? base.y + base.h / 2 : 0,
@@ -11524,6 +11559,32 @@ showSplitPreview();
       });
     });
   }
+  // r49z-38：取景框读数——中心给世界单位；宽×高直接给「导出像素」（框＝成片整幅）；
+  // 下面一行同时给出世界单位与每单位多少 px，操作者不用自己换算。
+  function refreshCamNumbers() {
+    const c0 = camPreviewRect();
+    const setN = (id, v, dp) => {
+      const el = document.getElementById(id);
+      if (!el || document.activeElement === el) return;
+      const k = dp ? 100 : 1;
+      const t = String(Math.round(v * k) / k);
+      if (el.value !== t) el.value = t;
+    };
+    let d = null;
+    try { d = habVidDims(); } catch (e) { try { d = ledResolve(); } catch (e2) { return; } }
+    if (!c0) return;
+    setN('habCamX', c0.x + c0.w / 2);
+    setN('habCamY', c0.y + c0.h / 2);
+    setN('habCamW', d.W);
+    setN('habCamH', d.H);
+    const per = Math.max(1, d.W) / Math.max(1e-6, c0.w);
+    setN('habCamPx', per, true);
+    const conv = document.getElementById('habCamConv');
+    if (conv) {
+      conv.textContent = '框 ' + (Math.round(c0.w * 10) / 10) + '×' + (Math.round(c0.h * 10) / 10)
+        + ' 世界单位 · 1 单位 ' + (Math.round(per * 100) / 100) + ' px · 输出 ' + d.W + '×' + d.H + ' px';
+    }
+  }
   function syncCamUI() {
     const box = document.getElementById('habCamShow');
     if (box) box.checked = !!habitat.camShow;
@@ -11531,24 +11592,7 @@ showSplitPreview();
     if (grabBox) grabBox.checked = !!habitat.camGrab;
     const followBox = document.getElementById('habCamFollow');
     if (followBox) followBox.checked = habitat.camFollow !== false;
-    // r49z-35：把当前取景框（锁定的用锁定的，没锁用自动构图）同步到四个数字框
-    (function () {
-      const c0 = camPreviewRect();
-      if (!c0) return;
-      const setNum = (id, v) => {
-        const el = document.getElementById(id);
-        if (el && document.activeElement !== el) el.value = String(Math.round(v * 10) / 10);
-      };
-      setNum('habCamX', c0.x + c0.w / 2);
-      setNum('habCamY', c0.y + c0.h / 2);
-      setNum('habCamW', c0.w);
-      setNum('habCamH', c0.h);
-      const rr0 = ledResolve();
-      setNum('habCamPx', Math.max(1, rr0.w) / Math.max(1e-6, c0.w));
-      const note0 = document.getElementById('habCamPxNote');
-      if (note0) note0.textContent = '成片 ' + rr0.w + ' px 宽 ＝ 框宽 ' + (Math.round(c0.w * 10) / 10) + ' 世界单位'
-        + '（每单位 ' + (Math.round((Math.max(1, rr0.w) / Math.max(1e-6, c0.w)) * 100) / 100) + ' px）';
-    })();
+    refreshCamNumbers();
     const info = document.getElementById('habCamInfo');
     if (info) {
       const r = ledResolve();
@@ -11574,29 +11618,16 @@ showSplitPreview();
         }
       }
       const follow = habitat.camFollow !== false;
-      info.textContent = '取景框比例＝' + r.w + '×' + r.h + '。拖四个角＝缩放取景（比例锁定）；框内默认点选块（勾「框内拖动」或按 Alt 才平移取景）；框外变暗。' +
+      info.textContent = '拖角＝缩放取景（比例锁定）；框内点选块，Alt 拖＝平移；框外变暗。' +
         (follow
-          ? '当前＝跟着块群自动适配：块一改、铺一群、接成一片，框都跟着变。拖动框或点「把块群装进框」＝改成手动锁定。'
-          : (c ? '当前取景：' + Math.round(c.w) + ' × ' + Math.round(c.h) + '（世界单位），手动锁定，导出就按这个框出图。' + dpi
-               : '当前＝手动锁定（还没有框数据）。'));
+          ? '当前跟着块群走。'
+          : (c ? '手动锁定 ' + Math.round(c.w) + '×' + Math.round(c.h) + ' 单位。' + dpi
+               : '手动锁定（还没有框数据）。'));
     }
     // r49z-23：自定义宽高下面的那一行：取景框真实世界尺寸 × 比例 × 输出像素，跟着拖框实时变
     const live = document.getElementById('habCamLive');
     if (live) {
       const c2 = camPreviewRect();
-      // r49z-35：四个数字框跟着画面实时回填（只在值变了才写，避免每帧搅 DOM）
-      if (c2) {
-        const setN = (id, v) => {
-          const el = document.getElementById(id);
-          if (!el || document.activeElement === el) return;
-          const t = String(Math.round(v * 10) / 10);
-          if (el.value !== t) el.value = t;
-        };
-        setN('habCamX', c2.x + c2.w / 2);
-        setN('habCamY', c2.y + c2.h / 2);
-        setN('habCamW', c2.w);
-        setN('habCamH', c2.h);
-      }
       const rr = ledResolve();
       const follow2 = habitat.camFollow !== false;
       live.textContent = c2
@@ -12698,7 +12729,7 @@ showSplitPreview();
     document.getElementById('habTempVal').textContent = habitat.tempC.toFixed(1);
     document.getElementById('habHumVal').textContent = String(habitat.humidity);
     document.getElementById('habDrive').textContent =
-      '演示：速度 ' + d.speed.toFixed(1) + '，摆动 ' + d.sway.toFixed(2) + '，停顿倾向 ' + d.pauseChance.toFixed(2) + '。模型 ' + MODEL + '。';
+      '速度 ' + d.speed.toFixed(1) + ' · 摆动 ' + d.sway.toFixed(2) + ' · 停顿 ' + d.pauseChance.toFixed(2) + '（演示模型）';
     const range = timelineRange();
     document.getElementById('habClock').textContent =
       '模拟 ' + habitat.simTime.toFixed(1) + ' / ' + range.end.toFixed(1) + ' s';
@@ -14865,12 +14896,12 @@ showSplitPreview();
   function syncEditNote() { syncEditNoteText(); syncEditHud(); }
 
   const WT_HINT = {
-    shape: '拖四角＝改整块大小 · 拖四条边中点＝只改宽或只改高 · 拖中间十字＝整块挪位 · 拖青点/青圈＝挪孔/改孔径',
-    hole: '拖青点＝挪孔 · 拖青圈＝改孔径 · 点格内空白＝把孔挪到那里 · 没有孔时点一下会新建一个孔',
-    notch: '拖白点改缺口形状 · 点在线上＝就地加锚点 · 右键＝删点/删整个缺口 · 想重新围一圈：右键菜单「重画缺口」',
-    wall: '在格内连点几下画一条壁，双击收尾 · 白点可拖 · Alt+点删顶点',
-    path: '在格内连点几下画一条丝路（蚕会沿它走），双击收尾 · 白点可拖 · Alt+点删顶点',
-    outline: '连点画出单元外框，双击封闭 · 白点可拖 · Alt+点删顶点',
+    shape: '拖角＝大小 · 拖边中点＝单边 · 拖十字＝挪块 · 青点/青圈＝挪孔/改孔径',
+    hole: '拖青点＝挪孔 · 拖青圈＝改孔径 · 点空白＝把孔挪过去',
+    notch: '拖白点改形 · 线上点＝加锚点 · 右键＝删点',
+    wall: '连点画壁，双击收尾 · Alt+点删点',
+    path: '连点画丝路（蚕沿它走），双击收尾 · Alt+点删点',
+    outline: '连点画外框，双击封闭 · Alt+点删点',
   };
   const WT_NAME = { shape: '整体形状', hole: '孔洞', notch: '缺口', wall: '壁', path: '丝路', outline: '外框' };
 
@@ -14917,8 +14948,7 @@ showSplitPreview();
       '<span class="hud-tag">编辑中 · 第 ' + idx + ' 块</span>' +
       '<span>工具：' + (WT_NAME[tool] || tool) + '</span>' +
       (live ? '<span class="hud-mono">' + live + '</span>' : '') +
-      '<span>' + (WT_HINT[tool] || '') + '</span>' +
-      '<span class="hud-note">虚线框和手柄只是编辑辅助，不会出现在成品图或导出的视频里</span>';
+      '<span>' + (WT_HINT[tool] || '') + '</span>';
   }
 
   function finishWeaveEditLine() {
@@ -17118,8 +17148,8 @@ showSplitPreview();
       if (note) {
         const r = d.W / d.H;
         note.textContent = Math.abs(r - 4 / 3) < 0.02
-          ? '屏体是 4:3（约 3.14 m × 2.36 m），当前比例正好，上屏不会加黑边。'
-          : '当前比例不是 4:3（' + habVidRatioOf(d.W, d.H) + '）。取景框与导出都按这个比例走；要上屏请选 2048×1536 或 2093×1573。';
+          ? '4:3，上屏不加黑边。'
+          : '当前 ' + habVidRatioOf(d.W, d.H) + '，取景与导出同比例。';
       }
       // 比例一变，取景框当场换成新形状；读数一起刷新
       const Hk = window.__studioHabitat || {};
@@ -17135,6 +17165,40 @@ showSplitPreview();
   }
   try { bindCamUI(); syncCamUI(); } catch (e) {}
   try { bindHoleUI(); } catch (e) {}
+
+  /* r49z-38：版面文案瘦身——没有 id 的动态读数不动，只收「纯解释」的长句（>46 字）。
+     默认收起，勾左上「收起长说明」可全展开；收起时原文挂在 title 上，鼠标停着还能看。 */
+  function applyFoldNotes(on) {
+    let n = 0;
+    document.querySelectorAll('#habitat .hab-note').forEach((el) => {
+      if (el.id) return;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t.length < 46) return;
+      if (on) {
+        el.style.display = 'none';
+        if (!el.title) el.title = t;
+        n++;
+      } else {
+        el.style.display = '';
+      }
+    });
+    window.__foldedNotes = n;
+    return n;
+  }
+  window.__applyFoldNotes = applyFoldNotes;
+  try {
+    const fb = document.getElementById('habFoldNotes');
+    let on = true;
+    try { on = localStorage.getItem('silkworm-habitat-foldnotes/v1') !== '0'; } catch (e) {}
+    if (fb) {
+      fb.checked = on;
+      fb.addEventListener('change', () => {
+        applyFoldNotes(fb.checked);
+        try { localStorage.setItem('silkworm-habitat-foldnotes/v1', fb.checked ? '1' : '0'); } catch (e) {}
+      });
+    }
+    applyFoldNotes(on);
+  } catch (e) {}
 
   /* ============ 母版 native 渲染模式（?native=1） ============ */
 
