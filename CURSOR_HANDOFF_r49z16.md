@@ -675,3 +675,24 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - **脚本**：`t160_mini_preview.js`、`t161_mini_live_perf.js`、`t162_mini_vs_preview.js`、`t163_mini_preview_mode.js`。截图 `z370…z376`。
 - **坑**：`.hab-world canvas` 的通配定位会污染新 canvas；`page.click` 会被覆盖层拦截（正是这个 bug 的表现）。测试「关页再开」仍要用新 context，否则 `localStorage.clear()` 太晚、块会累积。
 - 三副本一致（见提交）；说明书第 30 节；页脚 r49z-29。
+
+### 20i. r49z-30：把效果预览再查一遍（五个真 bug + 一处缓存隔离）
+
+**怎么查的**：不靠读代码猜，直接构造场景跑 Playwright 抓像素（`t170/t171` 找问题，`t172/t174` 验收）。
+
+| 问题 | 现象（实测） | 根因 | 修法 |
+|---|---|---|---|
+| 转过的块被裁角 | 转 30° 后亮像素顶到画布四边，余量 19px → 0 | `habMiniBounds` 只按正放矩形算外接框 | 按 `weaveRotOf` 算旋转外接框；同一场景修后余量 24px（四边一致） |
+| 接成一片时缩略停在半织 | 组内 u=0.35 的缩略与 u=1 的缩略不是一张图 | 缩略只把当前块 `u=1`，但 `seamGroupFor` 的 `u` 取全组最小 | 把同 `seam` 的所有块一起顶到 1（`try/finally` 还原）；修后两图**哈希完全一致** |
+| 单元样式改了缩略不动 | 改一块 `style{silkGain,silkWidth,mode}`，缩略亮像素 42322 不变 | 签名只带 `silkDefaults` 全局，没带 `a.style` 等 | 签名补 `a.style/tone/coverage/strata/worms/scaleK/seam/seamMode/gap/hideSilk/bodyVisible` 与 `silkBalance/soft/cross/bezier/cornerFill`；修后 42322 → 43493 |
+| 编辑态的壁/顶点跑进缩略 | 有壁的块进编辑，缩略和主画布一样出现壁线 + 顶点 | `wallsVisible`/`eShow` 只看 `habitat.weaveEdit` | 新增 `habitat.__miniPass`，缩略期间两者都不画；实测进出编辑缩略只差 1 个亮像素（噪声级） |
+| 缩略抢主画布的位图缓存 | 块多 + 接片时主画布偶发重烤 | 缩略小图塞进同一个 `content.__rmap`（每格上限 18 张） | 缩略单独 `content.__mrmap` + 键前缀 `M|`；配额用完先顶旧图、`__miniStarved` 标记，下一帧 `habMiniSchedule(80,true)` 补一张尺寸对的（最多 8 次） |
+| 连点档位/收起丢一次重画 | 40ms 内切三次，最后一张可能不是当前档 | `habMiniSchedule` 有定时器就直接 return | 后到但更早的请求顶掉更晚的；`force` 透传 |
+
+**性能/回归（同一台机器）**：64 块，缩略收起 8.0ms 中位 / p95 28；展开整场 8.5 / 26.9（上一轮 6.0/6.1，差异来自机器负载，差 0.5ms 级）；孔洞拖拽缩略 72426 → 55736 跟手；64 块恢复 `buildTotal 4407ms / worstBuild 105ms / worstPaint 4ms / maxGap 361ms`；`t130` 孔洞拖拽块位移 0、整组拖动 −135→−157.63 / 135→112.37 与旧版一致；`t173` 关页重开档位/展开/孔形/编辑态全部还原。
+
+**脚本**：`t170_bughunt.js`、`t171_bughunt2.js`、`t172_verify.js`、`t173_memory_safe.js`、`t174_rot_all_toggle.js`。截图 `z380-rot-fixed.png`、`z381-seam-cell-fixed.png`、`z382-style-fixed.png`、`z383-wall-edit.png`、`z384-restore30.png`、`z385-rot-all.png`。
+
+**坑（新的）**：
+- `t140_memory.js` 里那句合成 `beforeunload` 派发会真的弹出原生对话框，`page.reload()` 随即卡死并把结果一起吞掉——测「关页再开」一律用 `newContext` + `close({runBeforeUnload:false})` + 同 context 新开页面。
+- 改 `a.style` / `a.custom` 之后必须自己 `H.repaint()`；测试里别指望 UI 事件。

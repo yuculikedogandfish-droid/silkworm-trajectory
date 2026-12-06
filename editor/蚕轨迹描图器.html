@@ -8455,7 +8455,11 @@ showSplitPreview();
     if (!habitat || !habitat.agents) return;
     habitat.agents.forEach(a => {
       if (!a || a.kind !== 'weave' || !a.cache || typeof a.cache.forEach !== 'function') return;
-      a.cache.forEach(c => { if (c && c.__rmap) c.__rmap.clear(); });
+      a.cache.forEach(c => {
+        if (!c) return;
+        if (c.__rmap) c.__rmap.clear();
+        if (c.__mrmap) c.__mrmap.clear();
+      });
     });
   }
   // r49z-25b：边口带强度倍数（0–2）。0 = 不画那条带；1 = 默认；2 = 最硬
@@ -10005,7 +10009,7 @@ showSplitPreview();
       const delay = weaveHash01(i, j, seed) * 0.06;
       const lu = Math.max(0, Math.min(1, (u - delay) / (1 - delay || 1)));
       const eShow = habitat.weaveEdit;
-      const wallsVisible = !habitat.composing && eShow && eShow.agentId === agent.id;
+      const wallsVisible = !habitat.composing && !habitat.__miniPass && eShow && eShow.agentId === agent.id;
       ctx.save();
       // r49z-18：ctx.clip() 在块多时很贵（124 块实测一帧十几毫秒）。生长阶段的离屏缓冲
       // 本身只覆盖可见区（visW/visH 已扣掉 gap），贴回去不可能越界，可以不裁；
@@ -10082,7 +10086,7 @@ showSplitPreview();
           if (line.closed) ctx.closePath();
           ctx.stroke();
           // 顶点提示（编辑态才有的小点，告诉你右键可以删）
-          if (eShow) {
+          if (eShow && !habitat.__miniPass) {
             ctx.fillStyle = 'rgba(236,242,238,0.5)';
             src.forEach(q => {
               ctx.fillRect(v.px(ox + q.x) - 1.5, v.py(oy + q.y) - 1.5, 3, 3);
@@ -10595,7 +10599,7 @@ showSplitPreview();
     const W0 = Math.max(128, Math.min(4096, Math.round(pxW || 512)));
     // tone 按 0.05 归档：接成一片时每块 tone 都是随机小数，一位一位都比就是 25 张互不相同的整张并集位图
     // r49z-18：key 拆成「不含宽度」的一半 + 宽度。不含宽度那半用来找「尺寸相近的旧图」直接顶。
-    const keyNoW = (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + (Math.round(tone * 20) / 20).toFixed(2) + '|' + layers
+    const keyNoW = (habitat.__miniPass ? 'M|' : '') + (agent.seed >>> 0) + '|' + Math.round(cw) + 'x' + Math.round(ch) + '|o' + eo + '|' + (Math.round(tone * 20) / 20).toFixed(2) + '|' + layers
       // r49z-18：以前这里写的是 look.gain —— 但 <=1 的“调暗”是在贴图时按 gainL 乘的，
       // 位图内容跟它无关。滑条一动，25/124 张位图全作废 → 每个滑动步都重烤全场（实测 ~490ms/步）。
       // 改成烤进去的那个值 gainH（>=1），调暗只改贴图透明度：滑条现在是真·实时的，一帧都不用重烤。
@@ -10610,11 +10614,14 @@ showSplitPreview();
     // 改成一张表按 key 存，最近用到的排前面，上限 18 张。
     const ckv = 'raster_' + pt;
     if (!content.__rmap) content.__rmap = new Map();
+    // r49z-30：缩略窗用自己的一张位图表（键也带 M| 前缀）。以前直接塞进 content.__rmap，
+    // 小尺寸图会把主画布的大图从「一格最多存 18 张」的表里挤出去，主画布随即重烤。
+    const rmap = habitat.__miniPass ? (content.__mrmap || (content.__mrmap = new Map())) : content.__rmap;
     const rk = ckv + '|' + key;
-    const hitRaster = content.__rmap.get(rk);
+    const hitRaster = rmap.get(rk);
     if (hitRaster) {
       hitRaster.__usedAt = __rasNow();
-      content.__rmap.delete(rk); content.__rmap.set(rk, hitRaster);
+      rmap.delete(rk); rmap.set(rk, hitRaster);
       return hitRaster;
     }
     // r49z-18：手感优先——滚轮缩一点就换一档、整场重烤（124 块实测一步 80ms+）。
@@ -10623,7 +10630,7 @@ showSplitPreview();
     if (!habitat.composing) {
       const pre = ckv + '|' + keyNoW + '|w';
       let best = null, bestD = Infinity;
-      content.__rmap.forEach((img2, k2) => {
+      rmap.forEach((img2, k2) => {
         if (k2.slice(0, pre.length) !== pre) return;
         const w2 = img2.width;
         if (w2 < W0 * 0.78 || w2 > W0 * 3) return;
@@ -10633,9 +10640,10 @@ showSplitPreview();
       if (best) return best;
       // 预算用完了：宁可拿一张「同参数但尺寸差得远」的旧图顶一帧（只是暂时糊一下），也不卡住这一帧
       if (__rasBuilds >= 4) {
+        if (habitat.__miniPass) habitat.__miniStarved = true;
         let loose = null, looseD = Infinity;
         const pre2 = ckv + '|' + keyNoW + '|w';
-        content.__rmap.forEach((img2, k2) => {
+        rmap.forEach((img2, k2) => {
           if (k2.slice(0, pre2.length) !== pre2) return;
           const d = Math.abs(img2.width - W0);
           if (d < looseD) { looseD = d; loose = img2; }
@@ -10722,11 +10730,11 @@ showSplitPreview();
       g.fillRect(0, 0, W, H);
       g.restore();
     }
-    content.__rmap.set(rk, cv);
+    rmap.set(rk, cv);
     weaveRasterTrack(content, rk, cv);
     // 格子特别多的时候每格少留几张（全局那张总账才是主保险）
     const capPer = habitat.agents.length > 100 ? 8 : 18;
-    while (content.__rmap.size > capPer) content.__rmap.delete(content.__rmap.keys().next().value);
+    while (rmap.size > capPer) rmap.delete(rmap.keys().next().value);
     if (pt === 'all') { content.raster = cv; content.rasterKey = key; }
     return cv;
   }
@@ -12125,7 +12133,7 @@ showSplitPreview();
   }
 
   /* ===== r49z-29：效果预览（缩略）——用同一套 drawWeave 画真实织法，不另写近似画法 ===== */
-  let habMiniSig = '', habMiniTimer = 0;
+  let habMiniSig = '', habMiniTimer = 0, habMiniPend = 0, habMiniForce = false, miniRetry = 0;
   function habMiniPick() {
     const e = habitat.weaveEdit;
     if (e && e.agentId) {
@@ -12140,8 +12148,13 @@ showSplitPreview();
   function habMiniBounds(list) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     (list || []).forEach(a => {
-      x0 = Math.min(x0, a.x - a.w / 2); y0 = Math.min(y0, a.y - a.h / 2);
-      x1 = Math.max(x1, a.x + a.w / 2); y1 = Math.max(y1, a.y + a.h / 2);
+      // r49z-30：转过角度的块，外接框也要跟着转。只按正放矩形算，缩略会把四个角裁掉
+      // （实测转 30° 后亮像素直接顶到画布四边，余量从 19px 掉到 0）。
+      const r = weaveRotOf(a);
+      const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
+      const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
+      x0 = Math.min(x0, a.x - hw); y0 = Math.min(y0, a.y - hh);
+      x1 = Math.max(x1, a.x + hw); y1 = Math.max(y1, a.y + hh);
     });
     if (!isFinite(x0) || !(x1 > x0) || !(y1 > y0)) return null;
     return { x0, y0, x1, y1 };
@@ -12161,9 +12174,15 @@ showSplitPreview();
     const parts = [mode, list.length,
       habitat.holeShape, habitat.holeRatio, habitat.densMode, habitat.wormSize,
       habitat.showHeadDot ? 1 : 0, habitat.cornerMode || '', habitat.edgeMul, habitat.cornerMul,
-      habitat.silkDefaults ? JSON.stringify(habitat.silkDefaults) : ''];
+      habitat.silkDefaults ? JSON.stringify(habitat.silkDefaults) : '',
+      // r49z-30：以前只比全局默认，单元自己的样式 / 色调 / 覆盖 / 分层改了，缩略不重画
+      silkBalanceLevel(), silkSoftLevel(), silkCrossLevel(), silkBezierOn() ? 1 : 0, weaveCornerFillMul()];
     list.forEach(a => {
-      parts.push(a.id, Math.round(a.x * 10), Math.round(a.y * 10), a.w, a.h, a.seed, weaveRotOf(a));
+      parts.push(a.id, Math.round(a.x * 10), Math.round(a.y * 10), a.w, a.h, a.seed, weaveRotOf(a),
+        a.seam || '', a.seamMode || '', Number.isFinite(a.gap) ? a.gap : '',
+        a.tone, a.coverage, a.strata, a.worms, a.scaleK,
+        a.hideSilk ? 1 : 0, a.bodyVisible === false ? 1 : 0,
+        a.style ? JSON.stringify(a.style) : '');
       if (a.custom) parts.push(JSON.stringify(a.custom));
     });
     return parts.join('|');
@@ -12203,6 +12222,14 @@ showSplitPreview();
       a.u = 1;
     };
     list.forEach(a => { bump(a); try { const sm = seamGroupFor(a); if (sm && sm.master) bump(sm.master); } catch (e) {} });
+    // r49z-30：接成一片的进度是「全组最小」。只把自己这一块顶到 1，缩略就停在半织，
+    // 和「当前块」该看到的样子不符——组内每一块都要顶。
+    list.forEach(a => {
+      if (!a.seam) return;
+      habitat.agents.forEach(m => { if (m && m.kind === 'weave' && m.seam === a.seam) bump(m); });
+    });
+    habitat.__miniPass = true;
+    habitat.__miniStarved = false;
     try {
       list.forEach(a => {
         const rot = weaveRotOf(a);
@@ -12211,8 +12238,13 @@ showSplitPreview();
         if (rot) ctx.restore();
       });
     } finally {
+      habitat.__miniPass = false;
       saved.forEach(r => { r.a.u = r.u; });
     }
+    const starved = !!habitat.__miniStarved;
+    habitat.__miniStarved = false;
+    if (starved && miniRetry < 8) { miniRetry++; habMiniSchedule(80, true); }
+    else if (!starved) miniRetry = 0;
     setNote(mode === 'all'
       ? ('整场 ' + list.length + ' 块 · 和导出用的是同一套织法')
       : '当前块 · 孔洞/缺口/轮廓按织满显示');
@@ -12229,9 +12261,20 @@ showSplitPreview();
     habMiniSig = sig;
     habMiniDraw();
   }
-  function habMiniSchedule(ms) {
-    if (habMiniTimer) return;
-    habMiniTimer = setTimeout(() => { habMiniTimer = 0; habMiniTick(); }, ms == null ? 120 : ms);
+  function habMiniSchedule(ms, force) {
+    const want = ms == null ? 120 : ms;
+    if (force) habMiniForce = true;
+    // r49z-30：原来已经排着一次就直接丢掉后来的请求——切档紧接收起/展开时会少画一次
+    if (habMiniTimer) {
+      if (want >= habMiniPend) return;
+      clearTimeout(habMiniTimer); habMiniTimer = 0;
+    }
+    habMiniPend = want;
+    habMiniTimer = setTimeout(() => {
+      habMiniTimer = 0;
+      const f = habMiniForce; habMiniForce = false;
+      habMiniTick(f);
+    }, want);
   }
   (function bindHabMini() {
     const sel = document.getElementById('habMiniMode');
