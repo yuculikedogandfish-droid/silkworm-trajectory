@@ -4744,6 +4744,8 @@ if (window.parent !== window) {
       </select>
       <button type="button" id="habFramesZip">导出 PNG 序列（ZIP）</button>
       <p class="hab-note" id="habFramesStatus">还没导出。按上面的分辨率 / 帧率 / 时长出图，文件名 f_00000.png 起。113 秒 2K 约 2700 张。</p>
+      <div class="row" style="margin-top:6px"><button type="button" id="habAlphaVidWebm" title="把勾了「透明底」的 PNG 序列合成为带 alpha 的 VP9 WebM（Chrome / Edge / Firefox 可直接叠在网页上）">复制透明视频命令（WebM）</button><button type="button" id="habAlphaVidMov" title="QuickTime Animation（qtrle）无损 MOV，alpha 逐像素不丢，剪辑软件直接吃">复制透明视频命令（MOV）</button></div>
+      <p class="hab-note" id="habAlphaVidNote">浏览器编码器写不出 alpha（实测：MediaRecorder 出 yuv420p，WebCodecs 配 alpha 直接报 NotSupportedError），所以透明视频走「透明 PNG 序列 + 本地 ffmpeg 一行命令」。导出序列前记得勾「透明底」、帧格式选 PNG。</p>
     </aside>
     <div class="hab-world" id="habWorldWrap">
       <canvas id="habBg"></canvas>
@@ -17136,6 +17138,8 @@ showSplitPreview();
     on('habVidRecord', () => { ledRecordWebVideo(); });
     on('habImgExport', () => { ledExportImage(); });
     on('habFramesZip', () => { ledExportFrameZip(); });
+  on('habAlphaVidWebm', () => habAlphaCmdGo('webm'));
+  on('habAlphaVidMov', () => habAlphaCmdGo('mov'));
     const vidResSel = document.getElementById('habVidRes');
     const vidCustomRow = document.getElementById('habVidCustomRow');
     const vidWInput = document.getElementById('habVidW');
@@ -17899,6 +17903,10 @@ showSplitPreview();
     // r49z-41：帧序列只在 PNG 档支持透明底（JPEG 没有 alpha 通道）
     const alphaEl = document.getElementById('habExpAlpha');
     const transparent = fmt === 'png' && !!(alphaEl && alphaEl.checked);
+    // r49z-42：透明底时不再给 H.264（不写 alpha），直接给带 alpha 的合并命令
+    const localCmd = transparent
+      ? habAlphaVideoCmd('webm') + '　（透明底：合出来只有丝，底是空的）'
+      : 'ffmpeg -framerate ' + fps + ' -start_number 0 -i f_%05d.' + ext + ' -c:v libx264 -crf ' + (fmt === 'jpg' ? '18' : '16') + ' -preset slow -pix_fmt yuv420p -g ' + Math.round(fps * 3) + ' -movflags +faststart out.mp4';
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d', { alpha: transparent });
@@ -17938,7 +17946,7 @@ showSplitPreview();
       if (writer) {
         await writer.close();
         setSt('已导出 ' + zipName + '（' + total + ' 张 ' + ext.toUpperCase() + ' / ' + W + '×' + H + ' / ' + fps + ' fps）。' +
-          '本地编码：ffmpeg -framerate ' + fps + ' -start_number 0 -i f_%05d.' + ext + ' -c:v libx264 -crf ' + (fmt === 'jpg' ? '18' : '16') + ' -preset slow -pix_fmt yuv420p -g ' + Math.round(fps * 3) + ' -movflags +faststart out.mp4');
+          localCmd);
         toast('帧序列已导出：' + zipName + '（解压后用 ffmpeg 编，零亮度台阶）', 'ok');
       } else {
         const blob = new Blob(memParts, { type: 'application/zip' });
@@ -17948,7 +17956,7 @@ showSplitPreview();
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 6000);
         setSt('已导出 ' + zipName + '（' + total + ' 张 ' + ext.toUpperCase() + ' / ' + Math.round(memBytes / 1048576) + ' MB）。' +
-          '本地编码：ffmpeg -framerate ' + fps + ' -start_number 0 -i f_%05d.' + ext + ' -c:v libx264 -crf ' + (fmt === 'jpg' ? '18' : '16') + ' -preset slow -pix_fmt yuv420p -g ' + Math.round(fps * 3) + ' -movflags +faststart out.mp4');
+          localCmd);
         toast('帧序列已导出：' + zipName + '（解压后用 ffmpeg 编，零亮度台阶）', 'ok');
       }
     } catch (err) {
@@ -17958,6 +17966,67 @@ showSplitPreview();
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '导出 PNG 序列（ZIP）'; }
     }
+  }
+
+  /* ===== r49z-42：透明视频 =====
+     浏览器这条路写不出 alpha：MediaRecorder 录出来是 yuv420p（ffprobe 实测），
+     VideoEncoder 配置 alpha:'keep' 直接抛 NotSupportedError（"Alpha encoding is not currently supported."）。
+     所以透明视频交给本地 ffmpeg：用「透明底 PNG 序列」合，一条命令，alpha 逐像素保留。 */
+  function habAlphaVideoCmd(kind) {
+    const dims = habVidDims();
+    const fpsSel = document.getElementById('habVidFps');
+    const fps = Math.max(12, parseInt(fpsSel ? fpsSel.value : '30', 10) || 30);
+    const base = 'ffmpeg -framerate ' + fps + ' -i f_%05d.png ';
+    if (kind === 'mov') {
+      // QuickTime Animation：无损，alpha 一像素不差（实测与原图直方图完全一致）
+      return base + '-c:v qtrle -pix_fmt argb out_alpha_' + dims.W + 'x' + dims.H + '.mov';
+    }
+    // VP9 alpha：auto-alt-ref 关掉（开时 alpha 平面会串），CRF 恒定质量
+    return base + '-c:v libvpx-vp9 -pix_fmt yuva420p -auto-alt-ref 0 -crf 28 -b:v 0 -row-mt 1 out_alpha_' +
+      dims.W + 'x' + dims.H + '.webm';
+  }
+
+  function habCopyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(() => true).catch(() => habCopyTextFallback(text));
+      }
+    } catch (e) { /* 落到兜底 */ }
+    return Promise.resolve(habCopyTextFallback(text));
+  }
+  function habCopyTextFallback(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function habAlphaCmdGo(kind) {
+    const cmd = habAlphaVideoCmd(kind);
+    const fmtSel = document.getElementById('habFramesFmt');
+    const alphaEl = document.getElementById('habExpAlpha');
+    const isJpg = !!(fmtSel && fmtSel.value === 'jpg');
+    const noAlpha = !(alphaEl && alphaEl.checked);
+    const warn = isJpg ? '现在帧格式是 JPEG——没有 alpha，先把帧格式切回 PNG。'
+      : (noAlpha ? '现在没勾「透明底」——导出的序列是不透明的，合出来还是黑底。' : '');
+    habCopyText(cmd).then((ok) => {
+      const note = document.getElementById('habAlphaVidNote');
+      if (note) {
+        note.innerHTML = '<b style="color:#9fd8b4">' + (kind === 'mov' ? 'MOV（qtrle，无损）' : 'WebM（VP9 alpha）') +
+          '</b>：<span style="font-family:ui-monospace,Consolas,monospace;color:#d8e8dd">' +
+          cmd.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</span>　' +
+          (ok ? '已复制到剪贴板。' : '复制被浏览器拦了，手动选中这一行。') +
+          (warn ? ' <span style="color:#ffd27a">' + warn + '</span>' : '');
+      }
+      toast(ok ? '透明视频命令已复制：把帧序列解压到同一目录，粘进终端执行' : '复制被拦了，命令已显示在下面，手动选中复制', ok ? 'ok' : 'err');
+    });
   }
 
   async function ledRecordWebVideo() {

@@ -906,3 +906,34 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **文件**：`1,052,541 B / 0620DCCCC3F08922BD2C1A9EE36A8B60463273F6831D9BB6159CBFBF6217CDA1`（三副本一致）。
 **说明书**：第 42 节，页脚 r49z-41，`2,206,432 B / 9AEAA59EBDA1190C144D7839CEEB083C477A54D255FE1B2CA11D62AF4B8655D1`。
 
+### 20u. r49z-42 · 透明视频（浏览器做不到，改为 PNG 序列 + ffmpeg 一行命令）
+
+**用户要求**：r49z-41 里只做了透明 PNG，视频仍黑底；用户回「要」，即要透明视频。
+
+**先做可行性实测（结论：浏览器编码器写不出 alpha）**
+- `MediaRecorder` 录 VP9 透明画布 → ffprobe `pix_fmt=yuv420p`，无 alpha 平面（画的透明区域全变黑）。
+- `VideoEncoder.configure({ alpha: 'keep' })` → `NotSupportedError: Alpha encoding is not currently supported.`（VP9 与 VP8 均如此；`isConfigSupported` 返回 supported:false）
+- `MediaRecorder.isTypeSupported('video/webm;codecs=vp9,alpha')` → false。
+
+**做法（不改编码链路，只加导出桥）**
+- UI：`#habFramesStatus` 下方加一行两个按钮 `#habAlphaVidWebm` / `#habAlphaVidMov`，提示段落 `#habAlphaVidNote`。
+- `habAlphaVideoCmd(kind)`：按当前 `habVidDims()` 与 `#habVidFps` 拼命令——
+  - WebM：`ffmpeg -framerate <fps> -i f_%05d.png -c:v libvpx-vp9 -pix_fmt yuva420p -auto-alt-ref 0 -crf 28 -b:v 0 -row-mt 1 out_alpha_<W>x<H>.webm`
+  - MOV：`ffmpeg -framerate <fps> -i f_%05d.png -c:v qtrle -pix_fmt argb out_alpha_<W>x<H>.mov`
+- `habCopyText()`：`navigator.clipboard.writeText` → 失败退回 textarea + `execCommand('copy')`（file:// 下也可能被拦，所以有兜底并提示）。
+- `habAlphaCmdGo(kind)`：复制后把命令整行显示在 `#habAlphaVidNote`；若帧格式是 JPEG 或没勾「透明底」，追加黄字提醒（不阻断复制，尊重用户当下选择）。
+- `ledExportFrameZip`：新增 `localCmd`，透明底时状态栏改为给 WebM 命令（不再给 libx264，H.264 不写 alpha）。
+
+**实测**
+- 命令逐字复现跑真帧：WebM 流标签 `alpha_mode=1`；`-c:v libvpx-vp9` 解码首帧 → 四角 alpha=0、alpha>8 像素 7431（原图 7317）、最大 36→40。
+- MOV：qtrle 解出的 alpha 直方图与原图完全一致（max 36 / 7317 / mean 10.3）。
+- 对照坑：`prores_ks 4444` 的 alpha 会被拉满（max 255、54044 个像素），所以不用 ProRes。
+- 解码 WebM 必须指定 `-c:v libvpx-vp9`，否则默认 vp9 解码器忽略 alpha 平面，误判「没有透明」。
+- 序列出帧路径（alpha canvas + `toDataURL('image/png')`）实测 PNG 颜色类型 6。
+- `check-js` blocks 13 / bad 0；无 pageerror。
+
+**文件**：`1,056,649 B / 8B35CE0A1B2A300CC5097C8A9302E3B8D63EB3ED05411D68F7C1DBD898E42202`（三副本一致）。
+**说明书**：第 43 节，页脚 r49z-42，`2,209,528 B / FD06BFD30B68332D70E5D870244C9D114F68B527780EBCEC584246DECE3B0043`。
+
+**遗留**：没做「浏览器内直接出透明 WebM」——技术上不可能（见上）；短视频若真要网页内透明，只能出 APNG（体积大、剪映不吃），目前不做。
+
