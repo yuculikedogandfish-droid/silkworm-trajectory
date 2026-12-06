@@ -954,3 +954,26 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 
 **踩坑**：`使用说明.html` 的 s43 段是压在一行里的（`</div></section>` 之间没有换行），按「带换行」的锚点替换会断言失败；改锚点后再写。
 
+
+### 20w. r49z-44 · 说明书瘦身：内联图改外链（2.11 MB → 194 KB）
+
+**用户报障**：「为什么说明书这么卡加载不出来」。
+
+**诊断（实测）**
+- 原文件 `docs/使用说明.html` 2,209,806 B，其中 **1,961 KB（89%）是 4 张内联 base64 截图**；gzip 后仍 1,597,570 B（base64 几乎压不动）。
+- **更要命的是 3 张图本身是坏的**：2160×1350 那三张 IDAT 的 zlib adler 校验失败（`Error -3 ... incorrect data check`），Chrome 报 `naturalWidth 2160×1350 / complete:true`，但把像素画到 canvas 只有顶部约 50 px 有内容、其余全白。也就是白背着 1.9 MB 换一堆空白。
+- 只有第 4 张（图层面板 500×340，51 KB，`data URI`）是完好的。
+- 本地 file:// 打开本来只要 826–1171 ms（不算卡），线上 `Pages` 走公网 gzip 仍 1.6 MB，慢网下就是「一直转圈」。
+
+**做法**
+1. 3 张坏图重新截：Playwright 起 1440×1000 无头页 → 铺 4×3 共 12 块（`#habMosaicCols/Rows/Tile` + `#habAddMosaic`）→ `#habStart` 跑 9 s 让丝长出来 → `#habPause` → 用 `__studioHabitat.toClient(x,y)`（**返回 `{clientX, clientY}`，不是 x/y**）算块中心 → 点一下进编辑态（`#habEditHud` 显示）→ 右键出菜单。
+2. 4 张图全部落到 `docs/figs/`：三张界面图缩到 1120 宽存 **WebP q90**（85/117/116 KB），图层面板保持 **PNG**（51 KB，文字清晰）。
+3. HTML 里 `src="data:image/png;base64,…"` → `src="figs/…"`，`<img>` 补 `width/height/loading="lazy"/decoding="async"`（有宽高就不跳版）。
+4. 图注 3 改成与实际界面一致：**四角琥珀色方点是锚点，边上的小白方点是边中点**（原来写「白色方点是锚点」）。
+5. 加 `tools/pack-doc.py`：需要发给别人「只有一个文件」时跑一次，把 figs 重新内联成 `docs/使用说明-单文件版.html`（194 KB → 687 KB，四张图都验证可解码）。**源文件始终是外链版**，不要两份同时手改。
+
+**实测（file:// 1440×1000 无头）**：`wall 54 ms`（原 826–1171 ms）、`DCL 25 ms`、`load 40 ms`；`data:image` 计数 0；四张图全部 `complete && naturalWidth>0`（1120/1120/1120/500）；无 pageerror。滚到底再回顶，滚动顺畅。
+
+**线上核验**：`Range 0-29999` 与本地逐字节相等（`198,820 B`，`16b4473`）；四张图 HTTP 200 且字节数精确 87,472 / 120,026 / 119,228 / 51,835，Content-Type 为 `image/webp` × 3 + `image/png`；公网 gzip 后 **78,423 B**（原 1,597,570 B，约 1/20）。
+
+**踩坑**：Python `open(..., 'w')` 在 Windows 把 `\n` 写成 `\r\n`，工作区于是 199,191 B、和线上 blob（LF）比对会「假 DIFF」；用二进制读写 + `replace(b'\r\n', b'\n')` 归一，再 `git hash-object` 对齐 blob sha 才算过。
