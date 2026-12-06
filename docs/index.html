@@ -4734,6 +4734,7 @@ if (window.parent !== window) {
         <span id="habZoomLabel">100%</span>
         <button type="button" id="habZoomIn" title="放大">＋</button>
         <button type="button" id="habFitView">适应场地</button>
+        <button type="button" id="habFitBlocks" title="把视野挪到所有织网单元的外接框上，一块都不落（块被拖到远处时用这个找回来）">框住全部块</button>
         <button type="button" id="habPanToggle">平移画布</button>
       </div>
       <div class="hab-mini" id="habMini">
@@ -12130,8 +12131,174 @@ showSplitPreview();
       }
     });
     ctx.restore();
+    drawBlankNotice(ctx, v);   // r49z-32：一块都没画出来时，把原因写在画布上
     if (habitat.finalPreview) paintPreviewFrame(ctx, v);
   }
+
+  /* ===== r49z-32：一块都没画出来时，把原因写在画布上 =====
+     事故：隐藏开关、逐块眼睛、视野位置、时间轴进度——这四件事里任意一条都能让场地变成
+     「只剩格线 + 取景框」，但界面上一个字都不说，用户只能猜「我的东西去哪了」，
+     而且这些都是显示/时间状态，不进撤销栈，Ctrl+Z 也回不来。
+     现在的口径：只要场上有块/蚕却一个像素都没画出来，就在画布顶部逐条写清是哪几条，
+     并点名「点哪个按钮」。不猜、不弹窗、不动用户数据。 */
+  function weaveBoundsAll(list) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, bad = 0, ok = 0;
+    (list || []).forEach(a => {
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y) ||
+          !Number.isFinite(a.w) || !Number.isFinite(a.h) ||
+          !(a.w > 0) || !(a.h > 0)) { bad++; return; }
+      const r = weaveRotOf(a);
+      const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
+      const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
+      x0 = Math.min(x0, a.x - hw); y0 = Math.min(y0, a.y - hh);
+      x1 = Math.max(x1, a.x + hw); y1 = Math.max(y1, a.y + hh);
+      ok++;
+    });
+    if (!ok || !isFinite(x0)) return { ok: false, bad, n: ok };
+    return { ok: x1 > x0 && y1 > y0, bad, n: ok, x0, y0, x1, y1,
+      cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // 把视野挪到所有织网单元的外接框上（留 22% 余量），块被拖到几万像素外也一把抓回来
+  function habFitToBlocks() {
+    const list = habitat.agents.filter(a => a.kind === 'weave' && !a._pendingBuild);
+    if (!list.length) { toast('场地里还没有织网单元——先加一块或载入工程。', 'warn'); return false; }
+    const b = weaveBoundsAll(list);
+    if (!b.ok) {
+      toast('这 ' + list.length + ' 块里有 ' + (b.bad || list.length) + ' 块坐标不是数字，框不住——用「保存工程（.json）」的副本恢复最稳。', 'warn');
+      return false;
+    }
+    const v = view();
+    const pad = 1.22;
+    const want = Math.min(v.w / Math.max(1, b.w * pad), v.h / Math.max(1, b.h * pad));
+    const a = arenaSpec();
+    const span = a.kind === 'circle' ? a.r * 2 : Math.max(a.hw, a.hh) * 2;
+    const baseScale = Math.min(v.w, v.h) / (span * 1.35);
+    habViewport.zoom = Math.max(0.12, Math.min(8, want / baseScale));
+    const scl = baseScale * habViewport.zoom;
+    habViewport.panX = -b.cx * scl;
+    habViewport.panY = -b.cy * scl;
+    updateHabZoomLabel();
+    try { repaintStaticLayers(); } catch (e) {}
+    try { paintWorld(); } catch (e) {}
+    const z = Math.round(habViewport.zoom * 100);
+    toast('已框住 ' + b.n + ' 块（外接框 ' + Math.round(b.w) + '×' + Math.round(b.h) + '，中心 ' +
+      Math.round(b.cx) + ', ' + Math.round(b.cy) + '），缩放 ' + z + '%。', 'ok');
+    hint('视野已按这 ' + b.n + ' 块的外接框居中并缩放。要看整片场地：点「适应场地」。');
+    return true;
+  }
+
+  // 逐块体检：在不在视野里、丝/蚕体有没有被藏、织到几成、位置数据对不对
+  function habAudit() {
+    const v = view();
+    const ws = habitat.agents.filter(a => a.kind === 'weave' && !a._pendingBuild);
+    const rs = habitat.agents.filter(a => a.kind === 'route');
+    const aud = {
+      n: ws.length, nR: rs.length, onScreen: 0, off: 0, bad: 0, uZero: 0, uSum: 0,
+      silkHidden: 0, bodyHidden: 0, drawn: 0, drawnR: 0,
+      t: Number.isFinite(habitat.simTime) ? habitat.simTime : 0,
+      startMin: Infinity, endMax: -Infinity,
+    };
+    ws.forEach(a => {
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y) ||
+          !Number.isFinite(a.w) || !Number.isFinite(a.h)) { aud.bad++; return; }
+      const r = weaveRotOf(a);
+      const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
+      const bh = (a.w * cs + a.h * sn) / 2 + 3, bv = (a.w * sn + a.h * cs) / 2 + 3;
+      const on = !(v.px(a.x + bh) < -52 || v.px(a.x - bh) > v.w + 52 ||
+                   v.py(a.y + bv) < -52 || v.py(a.y - bv) > v.h + 52);
+      if (on) aud.onScreen++; else aud.off++;
+      const u = Number.isFinite(a.u) ? a.u : 0;
+      aud.uSum += u;
+      if (u <= 0.004) aud.uZero++;
+      const sh = habitat.hideSilkAll || a.hideSilk;
+      if (sh) aud.silkHidden++;
+      if (a.bodyVisible === false) aud.bodyHidden++;
+      const st = unitStartTime(a), du = unitEffectiveDuration(a);
+      if (Number.isFinite(st)) aud.startMin = Math.min(aud.startMin, st);
+      if (Number.isFinite(st) && Number.isFinite(du)) aud.endMax = Math.max(aud.endMax, st + du);
+      // 与 paintWorld 同一口径：视野内 + 丝没藏 + 有进度 + 蚕体没关 → 这一块真的画得出来
+      if (on && !sh && u > 0.004 && a.bodyVisible !== false) aud.drawn++;
+    });
+    rs.forEach(a => {
+      const hs = habitat.hideSilkAll || a.hideSilk;
+      const hb = habitat.hideBodies || a.hideBody;
+      if (!hs || !hb) aud.drawnR++;
+    });
+    aud.blank = aud.drawn === 0 && aud.drawnR === 0 && (aud.n + aud.nR) > 0;
+    return aud;
+  }
+
+  function habBlankLines(aud) {
+    const r1 = x => Math.round(x * 10) / 10;
+    const out = [];
+    if (aud.bad) out.push('· ' + aud.bad + ' 块的位置不是数字（坐标坏了），画不出来 → 用「保存工程」的副本恢复');
+    if (aud.n && aud.off === aud.n && aud.n > 0) out.push('· ' + aud.n + ' 块全在视野外 → 点上方「框住全部块」');
+    else if (aud.off) out.push('· 有 ' + aud.off + ' 块在视野外 → 点上方「框住全部块」');
+    if (aud.silkHidden) out.push('· ' + aud.silkHidden + ' 块的丝被藏了（左栏「隐藏所有丝迹」或图层眼睛「已隐藏」）→ 点「全部显示」');
+    if (aud.bodyHidden) out.push('· ' + aud.bodyHidden + ' 块被「隐藏蚕体」整块关掉了（连丝一起不画）→ 点「全部显示」或再点「显示蚕体」');
+    if (aud.uZero && aud.onScreen) {
+      const t = r1(aud.t);
+      if (isFinite(aud.startMin) && aud.startMin > aud.t + 0.05) {
+        out.push('· 时间轴停在 ' + t + ' s，这 ' + aud.uZero + ' 块要到 ' + r1(aud.startMin) + ' s 才出场' +
+          (isFinite(aud.endMax) ? '（' + r1(aud.endMax) + ' s 织满）' : '') + ' → 点「开始」/「继续」，或把时间轴往右拖');
+      } else {
+        out.push('· ' + aud.uZero + ' 块进度 0%（时间轴在第 ' + t + ' s）→ 点「开始」/「继续」，或把时间轴往右拖');
+      }
+    }
+    if (!out.length) out.push('· 块都在视野内、没被藏、也有进度，这一帧却没画出来 → 先点「适应场地」，还不行就刷新页面（工程自动存档）');
+    return out;
+  }
+
+  let __blankAt = 0, __blankAud = null;
+  function drawBlankNotice(ctx, v) {
+    if (habitat.finalPreview || habitat.composing) return;   // 成品预览与导出合成里都不打扰
+    const now = performance.now();
+    if (!__blankAud || now - __blankAt > 150) {
+      __blankAt = now;
+      __blankAud = habAudit();
+      window.__habBlankAudit = __blankAud;
+    }
+    const aud = __blankAud;
+    if (!aud.blank) return;
+    // 刚铺完块、时间轴还停在起点、也没点开始——这是正常的第一帧（还没织），不算"东西没了"，不打扰
+    const rng = timelineRange();
+    if (aud.n > 0 && !aud.bad && !aud.off && !aud.silkHidden && !aud.bodyHidden &&
+        aud.uZero >= aud.n && !habitat.runningClock && aud.t <= rng.start + 0.05) return;
+    const lines = habBlankLines(aud);
+    const head = (aud.n || aud.nR)
+      ? ('场上有 ' + (aud.n ? aud.n + ' 个织网单元' : '') + (aud.n && aud.nR ? '、' : '') +
+         (aud.nR ? aud.nR + ' 只蚕' : '') + '，但一个像素都没画出来')
+      : '场上还没有块和蚕';
+    ctx.save();
+    ctx.font = '600 13px "Microsoft YaHei", system-ui, sans-serif';
+    let wMax = ctx.measureText(head).width;
+    ctx.font = '13px "Microsoft YaHei", system-ui, sans-serif';
+    lines.forEach(t => { wMax = Math.max(wMax, ctx.measureText(t).width); });
+    const padX = 16, padY = 12, lh = 20;
+    const bw = Math.min(v.w - 24, wMax + padX * 2);
+    const bh = padY * 2 + lh * (lines.length + 0.6) + 4;
+    const bx = Math.max(12, (v.w - bw) / 2);
+    const by = Math.max(14, Math.round((v.h - bh) * 0.30));
+    ctx.fillStyle = 'rgba(6,7,7,0.97)';
+    ctx.strokeStyle = 'rgba(240,184,96,0.92)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 10); else ctx.rect(bx, by, bw, bh);
+    ctx.fill();
+    ctx.stroke();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,206,128,1)';
+    ctx.font = '600 13px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.fillText(head, bx + padX, by + padY + lh * 0.4, bw - padX * 2);
+    ctx.fillStyle = 'rgba(255,255,255,1)';
+    ctx.font = '13px "Microsoft YaHei", system-ui, sans-serif';
+    lines.forEach((t, i) => ctx.fillText(t, bx + padX, by + padY + lh * (i + 1.45), bw - padX * 2));
+    ctx.restore();
+  }
+  window.__habAudit = habAudit;
+  window.__habFitBlocks = habFitToBlocks;
 
   /* ===== r49z-29：效果预览（缩略）——用同一套 drawWeave 画真实织法，不另写近似画法 ===== */
   let habMiniSig = '', habMiniTimer = 0, habMiniPend = 0, habMiniForce = false, miniRetry = 0;
@@ -12366,16 +12533,17 @@ showSplitPreview();
           ? '<span class="drag-tip">可拖动改位置</span>'
           : (a.mode === 'bench' ? '<span class="drag-tip">按住拖到场地放入</span>' : '<span class="drag-tip">可拖动改位置</span>'));
       const bodyOff = habitat.hideBodies || a.hideBody;
-      const silkOff = habitat.hideSilkAll || a.hideSilk;
+      const wholeOff = a.bodyVisible === false;            // r49z-32：整块被「隐藏蚕体」关掉时，丝也不画
+      const silkOff = habitat.hideSilkAll || a.hideSilk || wholeOff;
       const minis = a.kind === 'weave'
-        ? '<div class="mini-row"><button type="button" class="mini' + (silkOff ? ' off' : '') + '" data-act="silk">丝' + (silkOff ? '：已隐藏' : '：显示中') + '</button></div>'
+        ? '<div class="mini-row"><button type="button" class="mini' + (silkOff ? ' off' : '') + '" data-act="silk" title="' + (wholeOff ? '这一块被「隐藏蚕体」整块关掉了，点这里连丝一起恢复' : '只藏/显示这一块的丝') + '">丝' + (wholeOff ? '：整块关' : (silkOff ? '：已隐藏' : '：显示中')) + '</button></div>'
         : '<div class="mini-row">' +
           '<button type="button" class="mini' + (bodyOff ? ' off' : '') + '" data-act="body">蚕' + (bodyOff ? '：已隐藏' : '：显示中') + '</button>' +
           '<button type="button" class="mini' + (silkOff ? ' off' : '') + '" data-act="silk">丝' + (silkOff ? '：已隐藏' : '：显示中') + '</button>' +
           '</div>';
       const spBadge = (a.kind === 'weave' && Number.isFinite(a.speedScale) && Math.abs(a.speedScale - 1) > 1e-6)
         ? ' · <b style="color:#f0b45a">单块 ' + a.speedScale.toFixed(2) + '×</b>' : '';
-      return '<div class="agent-card' + (a.id === habitat.selected ? ' on' : '') + '" data-id="' + a.id + '"><b>' + disp + '</b>' + tag + '<br><span class="hab-note">' + label + (a.bodyVisible ? '' : ' · 身体已隐藏') + spBadge + '</span>' + tip + minis + '</div>';
+      return '<div class="agent-card' + (a.id === habitat.selected ? ' on' : '') + '" data-id="' + a.id + '"><b>' + disp + '</b>' + tag + '<br><span class="hab-note">' + label + (a.bodyVisible ? '' : (a.kind === 'weave' ? ' · 整块已隐藏' : ' · 身体已隐藏')) + spBadge + '</span>' + tip + minis + '</div>';
     }).join('');
     syncFieldStatus();
     syncRoutePanel();
@@ -12989,7 +13157,7 @@ showSplitPreview();
     const showAllLayers = () => {
       habitat.hideBodies = false;
       habitat.hideSilkAll = false;
-      (habitat.agents || []).forEach(a => { if (a) { a.hideSilk = false; a.hideBody = false; } });
+      (habitat.agents || []).forEach(a => { if (a) { a.hideSilk = false; a.hideBody = false; a.bodyVisible = true; } });
       if (hideAllBody) hideAllBody.checked = false;
       if (hideAllSilk) hideAllSilk.checked = false;
       renderList();
@@ -14369,7 +14537,15 @@ showSplitPreview();
     const agent = card ? habitat.agents.find(a => a.id === card.dataset.id) : null;
     if (!agent) return;
     if (btn.dataset.act === 'body') agent.hideBody = !agent.hideBody;
-    else agent.hideSilk = !agent.hideSilk;
+    else {
+      if (agent.bodyVisible === false) {           // 整块被关着，点眼睛＝要看见它
+        agent.bodyVisible = true;
+        agent.hideSilk = false;
+        hint('这一块被「隐藏蚕体」整块关掉了，已恢复显示。');
+      } else {
+        agent.hideSilk = !agent.hideSilk;
+      }
+    }
     renderList();
   }, true);
 
@@ -15345,8 +15521,27 @@ showSplitPreview();
     makeRandomDemo();
     renderList();
   });
-  document.getElementById('habHide').addEventListener('click', () => { const a = chosen(); if (a) { a.bodyVisible = false; renderList(); } });
-  document.getElementById('habShow').addEventListener('click', () => { const a = chosen(); if (a) { a.bodyVisible = true; renderList(); } });
+  /* r49z-32：这两个按钮以前直接改 bodyVisible 且不进撤销栈——
+     点在织网单元上会让整块（连丝一起）消失、图层里却还写着「显」，Ctrl+Z 也撤不回来。
+     现在：进撤销栈；织网单元点下去当场说清"整块都不画了"；再点「显示蚕体」就回来。 */
+  document.getElementById('habHide').addEventListener('click', () => {
+    const a = chosen(); if (!a) return;
+    if (a.bodyVisible === false) { hint('这一块已经是隐藏的。点「显示蚕体」就回来。'); return; }
+    pushUndo();
+    a.bodyVisible = false;
+    renderList();
+    if (a.kind === 'weave') {
+      hint('织网单元没有单独的蚕体：这一块现在整块不画（连丝一起），所以画布上看不见它。点「显示蚕体」就回来，也可用 Ctrl+Z 撤销。');
+    }
+  });
+  document.getElementById('habShow').addEventListener('click', () => {
+    const a = chosen(); if (!a) return;
+    if (a.bodyVisible !== false) { hint('这一块本来就显示着。'); return; }
+    pushUndo();
+    a.bodyVisible = true;
+    renderList();
+    hint('已恢复显示这一块。');
+  });
   document.getElementById('habDropSilk').addEventListener('click', () => {
     const a = chosen();
     if (!a || a.mode === 'bench') return;
@@ -16013,6 +16208,7 @@ showSplitPreview();
     resetHabView();
     toast('已恢复到 100% 并居中。', 'ok');
   });
+  document.getElementById('habFitBlocks').addEventListener('click', () => { habFitToBlocks(); });
   document.getElementById('habPanToggle').addEventListener('click', (ev) => {
     habViewport.panMode = !habViewport.panMode;
     ev.currentTarget.classList.toggle('active', habViewport.panMode);

@@ -718,3 +718,19 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - 旧存档注入 `doc.hideBodiesAll=true & hideSilkAll=true`，重开：body=true / silk=false / 2 块都在 / 亮像素 290766，状态栏出现「存档里…已自动恢复显示丝迹」。
 
 **坑**：图层眼睛是监听 **pointerdown**（`#habAgents` 捕获阶段），`el.click()` 不会触发；测试要 `dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`，且 `renderList()` 会重建 DOM，每点一次要重新 querySelector。
+
+### 20k. r49z-32 —— 全黑的真凶：`bodyVisible=false` 让整块连丝消失
+
+- 现象：用户四块 145×145、两条全局隐藏都没勾、时钟停在 236s，画布只剩格线 + 取景框，Ctrl+Z 无效。
+- 真凶：`docs/index.html` 第 10099 行 `if (agent.bodyVisible === false) { ctx.restore(); return; }`。`#habHide`（左栏「隐藏蚕体」）对织网单元直接写 `a.bodyVisible = false` → 整块（丝/孔/壁/选中框/手柄）全不画；该赋值**没有 pushUndo**，所以撤销无效；图层卡片仍写「丝：显示中」。
+- 修法：
+  1. `#habHide/#habShow` 先 `pushUndo()`；对 `kind==='weave'` 的块给明确 hint（整块不画、点显示蚕体回来）。
+  2. `showAllLayers()`（「全部显示」）里补 `a.bodyVisible = true`。
+  3. `renderList()`：`wholeOff = a.bodyVisible === false`；织网单元卡片写「整块已隐藏」，丝眼睛写「丝：整块关」并加了 title。
+  4. `#habAgents` 的 `.mini[data-act="silk"]` pointerdown：若 `agent.bodyVisible === false` → 一并置 true + `hideSilk=false`（点眼睛＝要看东西）。
+  5. 新增 `habAudit()`（逐块：视野内/NaN/丝藏/整块关/进度）＋ `drawBlankNotice()`（画布中上部琥珀面板逐条写原因，通往 `window.__habBlankAudit`）；150ms 节流；`finalPreview`、`composing` 一律不画；「刚铺完块 + 时间轴在起点 + 没点开始」不打扰。
+  6. 新增 `#habFitBlocks`「框住全部块」= `habFitToBlocks()`（按旋转外接框居中缩放，`window.__habFitBlocks`）。
+- 实测（Chromium，4 块 145px 织满，`#habWorld` 亮像素）：基线 157083 → 隐藏 1 块 130519（卡片「整块已隐藏·丝：整块关」）→ 四块全隐藏 53389（＝只剩格线+取景框）→ Ctrl+Z 155471 → 「全部显示」157083。块推到 +40000px：6493 → 框住全部块 38671（133%）。时间轴 0.4s：出「4 块进度 0%」提示，30s 自动消失。四块推到视野外/全部藏丝均出对应提示，恢复后提示消失。
+- 文件：三副本 `1,022,728 B / BCBDF8CA2605F4F22CEF1C9A73BB3E4DE9335C43CCE0CE599595321ADEDF3A90`；说明书 `2,178,638 B / 5F1F3644A77F820DAFE4087FA4885E0613BAB8D02AE0230B2C8F2188E4CFBE2E`（第 33 节，页脚 r49z-32）。
+- 教训：凡是「点了就看不见东西、且不进撤销栈」的显示状态，一律要么进撤销栈、要么给后悔药、要么在画布上直接说明——别让用户自己猜。
+
