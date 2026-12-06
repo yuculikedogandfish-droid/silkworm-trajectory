@@ -830,3 +830,21 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **文件**：`1,044,179 B / 13E66A6B08302CE074DEECE0AA101DD2DCA1528E287F61C337AD2CF69E586C77`（三副本一致）；`使用说明.html` `2,197,219 B / B321965C9257E0F03A3EEC0FA339521AA807FA1CF4C379585866B98781025ABC`（第 39 节，页脚 r49z-38）。
 **线上核验坑**：`使用说明.html` 直连多次 `WinError 10054 / 读超时`，走 `tools/gh-tunnel.py` 的 CONNECT 代理（`HTTPS_PROXY=http://127.0.0.1:8899`）一次拿全、哈希一致。
 
+### 20r. r49z-39 · 格子尺寸上限 1200→4000 + Shift 拖角等比
+
+**用户原话**：「这个单元格 1200*1200 最高限制去掉，加一个 Shift 键等比放大的快捷键，快速解决」。
+
+**改了三处**：
+1. `#habWeaveW` / `#habWeaveH` 的 `max` 1200 → 4000，两处滑条写值 clamp 同步 1200 → 4000；拖角/拖边分支里的 `SIZE_MAX` 从 1200 提到 4000。四条入口（滑条、数字框、拖角拖边、框选整组）共用同一常量，不再错位。
+2. `unitCorner` 分支加 Shift 等比：先取原始 `wRaw / hRaw`，`ev.shiftKey` 时 `k = max(wRaw/g.w, hRaw/g.h)`，`wRaw=g.w*k, hRaw=g.h*k`，再统一按 `SIZE_MAX` 夹、触到 80 下限时按比例退，最后 `f2x/f2y` 用新宽高。
+3. **关键坑**：`world` 的 pointerdown 里 `ev.button===1 || ev.shiftKey` 先开「平移视图」——按住 Shift <em>再</em>按下鼠标时，按下那一下被平移吃掉，拖拽根本没开始（两轮实测块尺寸纹丝不动）。修法：新增 `shiftResizeOnHandle(ev)`，在平移判断前用 `weaveHandles()` 做一次手柄命中（容差 `12/v.s`，只认 `unitCorner/unitEdge`），命中就跳过平移分支。现在「先按 Shift 再拖」和「拖起来再按 Shift」两种手速都对，Shift 压空白处仍是平移。
+
+**自验（Playwright，1560×1020）**：
+- 滑条 3000 → 块宽 3000、跟随取景框 3191；数字框填 5000 → 夹回 4000，块 4000×4000，无报错。
+- 400×200 自由拖左上角 → 422×206（比例 2.05）；按 Shift 同方向拖 → **476×238，比例 2.000**。
+- Shift 压空白处拖 → 块尺寸不变（还是平移）；`errs` 全程为空；`check-js` blocks 13 / bad 0。
+
+**文件**：`docs/index.html` = `editor/silkworm-tracer.html` = `editor/蚕轨迹描图器.html`，`1,045,869 B / 4B5236D5BF58A510724E60E965B85CF7118AE23911B497C427447ED87DA6F94B` 三份逐字节一致。
+**说明书**：新增第 40 节，页脚改 `r49z-39`；`2,200,242 B / DEF8F0CF8E44131E89D8435D8CCDA4A13E09C092DC16F6AF1129E8D275E06483`。
+**未做**：4000 之上的尺寸没有开口子（要更大走框选整组缩放）；孔洞在 3000+ 的坐标比例沿用 r49z-37 的比值算法，未单独复测。
+

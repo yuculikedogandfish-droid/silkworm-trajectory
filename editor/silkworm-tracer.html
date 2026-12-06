@@ -4843,8 +4843,8 @@ if (window.parent !== window) {
           <option value="compress">压缩织满（更快）</option>
         </select></div>
         <p class="hab-note" id="habUnitDurationNote">有效时长 —</p>
-        <div class="row"><label>格子宽</label><input type="range" id="habWeaveW" min="80" max="1200" step="10" value="200"><span class="hab-adj-val" id="habWeaveWVal">200px</span></div>
-        <div class="row"><label>格子高</label><input type="range" id="habWeaveH" min="80" max="1200" step="10" value="200"><span class="hab-adj-val" id="habWeaveHVal">200px</span></div>
+        <div class="row"><label>格子宽</label><input type="range" id="habWeaveW" min="80" max="4000" step="10" value="200"><span class="hab-adj-val" id="habWeaveWVal">200px</span></div>
+        <div class="row"><label>格子高</label><input type="range" id="habWeaveH" min="80" max="4000" step="10" value="200"><span class="hab-adj-val" id="habWeaveHVal">200px</span></div>
         <div class="row"><label>覆盖率</label><input type="range" id="habWeaveCov" min="0.15" max="0.85" step="0.05" value="0.55"><span class="hab-adj-val" id="habWeaveCovVal">0.55</span></div>
         <div class="row"><label>丝路尺度</label><input type="range" id="habWeaveScaleK" min="0.20" max="1.20" step="0.05" value="0.90"><span class="hab-adj-val" id="habWeaveScaleKVal">0.90×</span></div>
         <p class="hab-note" id="habWeaveScaleKNote">1.00× ≈ 一格（实测 9.5×11.59 mm）</p>
@@ -13165,7 +13165,7 @@ showSplitPreview();
     bind('habWeaveW', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
       const w0 = a.w;
-      a.w = Math.max(80, Math.min(1200, parseFloat(document.getElementById('habWeaveW').value) || 200));
+      a.w = Math.max(80, Math.min(4000, parseFloat(document.getElementById('habWeaveW').value) || 200));
       scaleWeaveOverrides(a, a.w / Math.max(1e-6, w0), 1);
       panelVal('habWeaveWVal', Math.round(a.w) + 'px');
       rebuildWeave();
@@ -13173,7 +13173,7 @@ showSplitPreview();
     bind('habWeaveH', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
       const h0 = a.h;
-      a.h = Math.max(80, Math.min(1200, parseFloat(document.getElementById('habWeaveH').value) || 200));
+      a.h = Math.max(80, Math.min(4000, parseFloat(document.getElementById('habWeaveH').value) || 200));
       scaleWeaveOverrides(a, 1, a.h / Math.max(1e-6, h0));
       panelVal('habWeaveHVal', Math.round(a.h) + 'px');
       rebuildWeave();
@@ -14073,10 +14073,25 @@ showSplitPreview();
     return found;
   }
 
+  // r49z-39：Shift 全局是「平移视图」，但按住 Shift 去拖块的角/边手柄时应该是「等比缩放」。
+  // 所以先判断光标是不是正压在一个尺寸手柄上，是就别走平移那条路。
+  function shiftResizeOnHandle(ev) {
+    if (!(ev && ev.shiftKey && habitat.weaveEdit)) return false;
+    try {
+      const a = (typeof weaveEditAgent === 'function') ? weaveEditAgent() : null;
+      if (!a) return false;
+      const hs = weaveHandles(a, habitat.weaveEdit.ix, habitat.weaveEdit.iy) || [];
+      const p = screenToHab(ev);
+      const v = view();
+      const tol = 12 / v.s;
+      return hs.some(h => (h.kind === 'unitCorner' || h.kind === 'unitEdge')
+        && Math.hypot(h.x - p.x, h.y - p.y) <= tol);
+    } catch (e) { return false; }
+  }
   world.addEventListener('pointerdown', (ev) => {
     // 成品预览里点画布 = 回到编辑视图（这一下之后照常选中 / 拖动）
     if (habitat.finalPreview) exitFinalPreview();
-    if (ev.button === 1 || ev.shiftKey || habViewport.panMode) {
+    if (ev.button === 1 || (ev.shiftKey && !shiftResizeOnHandle(ev)) || habViewport.panMode) {
       habitat.drag = {
         kind: 'pan',
         x: ev.clientX,
@@ -14896,7 +14911,7 @@ showSplitPreview();
   function syncEditNote() { syncEditNoteText(); syncEditHud(); }
 
   const WT_HINT = {
-    shape: '拖角＝大小 · 拖边中点＝单边 · 拖十字＝挪块 · 青点/青圈＝挪孔/改孔径',
+    shape: '拖角＝大小 · Shift+拖角＝等比 · 拖边中点＝单边 · 拖十字＝挪块 · 青点/青圈＝挪孔/改孔径',
     hole: '拖青点＝挪孔 · 拖青圈＝改孔径 · 点空白＝把孔挪过去',
     notch: '拖白点改形 · 线上点＝加锚点 · 右键＝删点',
     wall: '连点画壁，双击收尾 · Alt+点删点',
@@ -15288,18 +15303,34 @@ showSplitPreview();
       let nw = g.w, nh = g.h;
       let fx = 0, fy = 0;          // 钉死在起手局部系里的那条边（相对格心）
       let f2x = 0, f2y = 0;        // 同样的边，在新尺寸下相对新格心的位置
+      // r49z-39：上限从 1200 放到 4000（还能再大就靠整组缩放）。
+      // 拖角时按住 Shift ＝ 等比缩放：按变化大的那一维走，另一维按起手比例跟。
+      const SIZE_MAX = 4000;
       if (h.kind === 'unitCorner') {
         fx = -h.sx * g.w / 2; fy = -h.sy * g.h / 2;
-        nw = Math.max(80, Math.min(1200, Math.abs(pl.x - fx)));
-        nh = Math.max(80, Math.min(1200, Math.abs(pl.y - fy)));
+        let wRaw = Math.abs(pl.x - fx), hRaw = Math.abs(pl.y - fy);
+        if (ev && ev.shiftKey) {
+          const k = Math.max(wRaw / Math.max(1, g.w), hRaw / Math.max(1, g.h));
+          wRaw = g.w * k; hRaw = g.h * k;
+        }
+        const kk = Math.min(1, SIZE_MAX / Math.max(1, wRaw), SIZE_MAX / Math.max(1, hRaw));
+        nw = Math.max(80, Math.min(SIZE_MAX, wRaw * kk));
+        nh = Math.max(80, Math.min(SIZE_MAX, hRaw * kk));
+        if (ev && ev.shiftKey) {
+          // 顶到下限时也别把比例带歪：谁被夹住，另一个按比例退
+          if (nw === 80 || nh === 80) {
+            const k2 = Math.max(80 / Math.max(1, g.w), 80 / Math.max(1, g.h));
+            nw = g.w * k2; nh = g.h * k2;
+          }
+        }
         f2x = -h.sx * nw / 2; f2y = -h.sy * nh / 2;
       } else if (h.edge === 'l' || h.edge === 'r') {
         fx = (h.edge === 'l' ? 1 : -1) * g.w / 2; fy = 0;
-        nw = Math.max(80, Math.min(1200, Math.abs(pl.x - fx)));
+        nw = Math.max(80, Math.min(SIZE_MAX, Math.abs(pl.x - fx)));
         f2x = (h.edge === 'l' ? 1 : -1) * nw / 2; f2y = 0;
       } else {
         fx = 0; fy = (h.edge === 't' ? 1 : -1) * g.h / 2;
-        nh = Math.max(80, Math.min(1200, Math.abs(pl.y - fy)));
+        nh = Math.max(80, Math.min(SIZE_MAX, Math.abs(pl.y - fy)));
         f2x = 0; f2y = (h.edge === 't' ? 1 : -1) * nh / 2;
       }
       // 钉死的那个点，按起手几何算到世界坐标
