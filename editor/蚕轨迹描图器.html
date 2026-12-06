@@ -4704,6 +4704,13 @@ if (window.parent !== window) {
         <span style="opacity:.6;flex:0 0 auto">×</span>
         <input type="text" id="habCamH" inputmode="decimal" title="取景框高（世界单位）。填高，宽按导出比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
       </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <label style="flex:0 0 auto">画面精度</label>
+        <span style="font-size:11px;opacity:.6;flex:0 0 auto">1 单位＝</span>
+        <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素。填大＝框往内收、画面更清楚；填小＝框拉远、能看到更多" style="width:66px;font-variant-numeric:tabular-nums">
+        <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
+      </div>
+      <p class="hab-note" id="habCamPxNote" style="margin:2px 0 0">成片 2240 px 宽 ＝ 框宽 319 世界单位</p>
       <p class="hab-note" style="margin:2px 0 0">可以直接写数字定框（世界单位，和「取景框：… 世界单位」同一套单位）。框的比例＝导出比例：填宽自动算高、填高自动算宽，都不会变形。改数字＝锁成手动取景；想回到跟着块群走，勾上面的框。</p>
       <p class="hab-note" id="habCamInfo">取景框的比例＝上面选的导出分辨率。拖四个角＝缩放取景（比例锁定）；框内默认<b>点选块</b>，要平移取景就勾上「框内拖动＝平移取景」或按住 Alt 拖。框外变暗。成品预览、导出视频、导出帧序列都严格按这个框出图。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span>同时出剪辑副本（半分辨率 · 关键帧 3 秒）</span></label>
@@ -11470,6 +11477,38 @@ showSplitPreview();
       habitat.camFollow = false;
       syncCamUI();
     }
+    // r49z-36：按「每 1 世界单位 = N px」定框——这等价于「框宽 = 成片宽度 / N」，
+    // 因为取景框本身就等于成片（框多大，成片就多大）。
+    let __camPxTimer = 0;
+    function camCommitPx(el) {
+      const v = parseFloat((el || {}).value);
+      const r = ledResolve();
+      if (!(Number.isFinite(v) && v > 0)) { syncCamUI(); return; }
+      const base = camPreviewRect();
+      const asp = camAspect();
+      const W = Math.max(8, Math.min(200000, Math.max(1, r.w) / Math.max(0.01, Math.min(500, v))));
+      habitat.cam = {
+        x: base ? base.x + base.w / 2 : 0,
+        y: base ? base.y + base.h / 2 : 0,
+        w: W, h: W / asp,
+      };
+      habitat.camFollow = false;
+      syncCamUI();
+    }
+    (function () {
+      const el = document.getElementById('habCamPx');
+      if (!el) return;
+      el.addEventListener('focus', () => { el.dataset.justFocused = '1'; try { el.select(); } catch (e) {} });
+      el.addEventListener('mouseup', () => {
+        if (el.dataset.justFocused) { delete el.dataset.justFocused; try { el.select(); } catch (e) {} }
+      });
+      el.addEventListener('input', () => { clearTimeout(__camPxTimer); __camPxTimer = setTimeout(() => camCommitPx(el), 420); });
+      el.addEventListener('change', () => { clearTimeout(__camPxTimer); camCommitPx(el); });
+      el.addEventListener('blur', () => { clearTimeout(__camPxTimer); camCommitPx(el); });
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(__camPxTimer); camCommitPx(el); el.blur(); }
+      });
+    })();
     ['habCamX', 'habCamY', 'habCamW', 'habCamH'].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
@@ -11504,6 +11543,11 @@ showSplitPreview();
       setNum('habCamY', c0.y + c0.h / 2);
       setNum('habCamW', c0.w);
       setNum('habCamH', c0.h);
+      const rr0 = ledResolve();
+      setNum('habCamPx', Math.max(1, rr0.w) / Math.max(1e-6, c0.w));
+      const note0 = document.getElementById('habCamPxNote');
+      if (note0) note0.textContent = '成片 ' + rr0.w + ' px 宽 ＝ 框宽 ' + (Math.round(c0.w * 10) / 10) + ' 世界单位'
+        + '（每单位 ' + (Math.round((Math.max(1, rr0.w) / Math.max(1e-6, c0.w)) * 100) / 100) + ' px）';
     })();
     const info = document.getElementById('habCamInfo');
     if (info) {
