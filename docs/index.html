@@ -4589,8 +4589,9 @@ if (window.parent !== window) {
       <div class="row"><label style="flex:0 0 auto">全场速度</label><input type="number" id="habTlSpeed" min="0.005" max="2" step="0.005" value="0.05" style="width:52px;flex:0 0 52px"> ×<button type="button" id="habTlSpeedReset" title="把所有单块自己的「速度倍率」清成 1.00×，全部只跟这一个全场速度走" style="flex:0 0 auto;padding:4px 8px;font-size:11px;white-space:nowrap">清空单块</button></div>
       <p class="hab-note" style="margin:2px 0 0">默认 <b>0.05×</b>（一块 22 秒要织 440 秒）；最慢可以填到 <b>0.005×</b>（一块要织近一小时），做极慢长片用。<br>单块另有「速度倍率」（右栏）；忘了改过哪几块就点「<b>清空单块</b>」，全部回 1.00× 跟这里走。</p>
       <div class="row"><label>片尾静止</label><input type="number" id="habTlTail" min="0" max="10" step="0.5" value="3" style="width:64px"> 秒</div>
-      <div class="row"><label>模拟区间</label><input type="number" id="habTlStart" min="0" max="600" step="0.5" value="0" style="width:60px"> → <input type="number" id="habTlEnd" min="0.5" max="600" step="0.5" style="width:68px"> 秒</div>
-      <div class="row"><button type="button" id="habTlAdopt">采用建议终点</button></div>
+      <div class="row"><label>区间起点</label><input type="text" id="habTlStart" inputmode="decimal" value="0" placeholder="0" title="可以填秒数（0、12.5），也可以填分:秒（1:30）" style="width:78px;font-variant-numeric:tabular-nums"> 秒</div>
+      <div class="row"><label>区间终点</label><input type="text" id="habTlEnd" inputmode="decimal" placeholder="如 113 或 1:53" title="可以填秒数（113、113.5），也可以填分:秒（1:53）；点进来会自动全选，直接敲新数字就行" style="width:78px;font-variant-numeric:tabular-nums"> 秒</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" id="habTlAdopt">采用建议终点</button><button type="button" id="habTlEndMinus" title="终点减 1 秒">−1s</button><button type="button" id="habTlEndPlus" title="终点加 1 秒">+1s</button></div>
       <p class="hab-note" id="habTlNote">建议终点 —</p>
       <h3>实测轨迹入室</h3>
       <p class="hab-note">描图器里描好的蚕会自动进场地；拖进某一格，它就只在这一格里爬。</p>
@@ -4637,7 +4638,8 @@ if (window.parent !== window) {
       <button type="button" id="habLedCmd">复制母版渲染命令</button>
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
-      <p class="hab-note">导出分辨率（视频和图片共用）：</p>
+      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）：</p>
+      <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出分辨率＝取景框（<b id="habExportFollowDims">2240×2240</b>）· 取消勾选可以单独选小尺寸试片</span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
           <option value="854x480">854×480（16:9 快）</option>
@@ -4657,7 +4659,7 @@ if (window.parent !== window) {
         <select id="habVidSec" title="有模拟区间时视频长度自动等于区间长度，这里只是没有区间时的兜底">
           <option value="auto" selected>跟随模拟区间</option>
           <option value="5">5 秒</option>
-          <option value="10" selected>10 秒</option>
+          <option value="10">10 秒</option>
           <option value="20">20 秒</option>
           <option value="30">30 秒</option>
           <option value="60">60 秒</option>
@@ -4704,9 +4706,9 @@ if (window.parent !== window) {
           </div>
         </div>
         <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">1:1 · 2240×2240</p>
-        <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       </div>
       <p class="hab-note" id="habVidRatioNote">屏体是 4:3（约 3.14 m × 2.36 m）。按 4:3 录，上屏才不会左右加黑边。</p>
+      <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
       <p class="hab-note" id="habVidStatus">还没录制。导出走逐帧编码，不实时录制，机器忙也不会丢帧。</p>
       <h3>网页端导出图片</h3>
@@ -11488,6 +11490,14 @@ showSplitPreview();
         ? '取景框：' + Math.round(c2.w) + ' × ' + Math.round(c2.h) + ' 世界单位 · '
           + (Math.round(c2.w / c2.h * 100) / 100) + ':1 · 输出 ' + rr.w + '×' + rr.h + ' px'
           + (follow2 ? '（自动适配块群）' : '（手动锁定）')
+          + (function () {
+              try {
+                if (habExportFollowOn()) return '';
+                const ed = habVidDims();
+                if (ed.W === rr.w && ed.H === rr.h) return '';
+                return ' · 导出另按 ' + ed.W + '×' + ed.H + ' px（独立档位）';
+              } catch (e) { return ''; }
+            })()
         : '取景框：（还没框）';
     }
   }
@@ -12854,29 +12864,82 @@ showSplitPreview();
       toast('已把 ' + odd.length + ' 块的单块速度清成 1.00×，现在全部跟全场 ' + tl().speed.toFixed(3) + '× 走。', 'ok');
     });
     bind('habTlTail', () => { tl().tail = parseFloat(document.getElementById('habTlTail').value); timelineChanged(); });
-    bind('habTlStart', () => {
-      const v = parseFloat(document.getElementById('habTlStart').value);
-      if (Number.isFinite(v)) tl().rangeStart = Math.max(0, Math.min(600, v));
-      timelineChanged();
-    });
-    bind('habTlEnd', () => {
-      const el = document.getElementById('habTlEnd');
-      const raw = parseFloat(el.value);
-      if (!Number.isFinite(raw)) {
-        tl().rangeEnd = null;
-      } else if (raw <= tl().rangeStart) {
-        toast('终点必须大于起点。', 'err');
-        el.value = String(tl().rangeStart + 0.5);
-        tl().rangeEnd = tl().rangeStart + 0.5;
-      } else if (raw > 600) {
-        toast('终点上限 600 秒，已按 600 记。', 'err');
-        el.value = '600';
-        tl().rangeEnd = 600;
+    /* r49z-34：模拟区间起止框。
+       以前：点进去光标停在旧数字最前面，接着敲就变成「200113」→ 超 600 被截成 600，
+       看起来就是「填了不变，还多出一截前缀」。现在：点进去自动全选，回车/失焦才提交，
+       中间停手 0.45 秒也会提交；认 113 / 113.5 / 1:53 三种写法。 */
+    function parseTlSec(raw) {
+      let s2 = String(raw == null ? '' : raw).trim().replace(/：/g, ':').replace(/[sS秒]$/, '').trim();
+      if (!s2) return NaN;
+      if (s2.indexOf(':') >= 0) {
+        const parts = s2.split(':');
+        if (parts.length > 2) return NaN;
+        const mm = parseFloat(parts[0] || '0'), ss = parseFloat(parts[1]);
+        if (!Number.isFinite(mm) || !Number.isFinite(ss)) return NaN;
+        return mm * 60 + ss;
+      }
+      const v = parseFloat(s2);
+      return Number.isFinite(v) ? v : NaN;
+    }
+    let __tlCommitTimer = 0;
+    function tlCommit(which, force) {
+      const el = document.getElementById(which === 'start' ? 'habTlStart' : 'habTlEnd');
+      if (!el) return;
+      if (!force && document.activeElement !== el) return;
+      const v = parseTlSec(el.value);
+      if (which === 'start') {
+        if (Number.isFinite(v)) tl().rangeStart = Math.round(Math.max(0, Math.min(599.5, v)) * 10) / 10;
+        else el.value = String(tl().rangeStart);
+        if (tl().rangeEnd != null && tl().rangeEnd <= tl().rangeStart) tl().rangeEnd = null;
       } else {
-        tl().rangeEnd = raw;
+        if (!Number.isFinite(v)) {
+          tl().rangeEnd = null;
+        } else if (v <= tl().rangeStart) {
+          toast('终点要比起点大（起点 ' + tl().rangeStart.toFixed(1) + ' s）。', 'err');
+          el.value = String(tl().rangeStart + 0.5);
+          tl().rangeEnd = Math.round((tl().rangeStart + 0.5) * 10) / 10;
+        } else if (v > 600) {
+          toast('终点上限 600 秒，已按 600 记。', 'err');
+          el.value = '600';
+          tl().rangeEnd = 600;
+        } else {
+          tl().rangeEnd = Math.round(v * 10) / 10;
+        }
       }
       timelineChanged();
+    }
+    ['habTlStart', 'habTlEnd'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const which = id === 'habTlStart' ? 'start' : 'end';
+      el.addEventListener('focus', () => { el.dataset.justFocused = '1'; try { el.select(); } catch (e) {} });
+      el.addEventListener('mouseup', () => {
+        if (el.dataset.justFocused) {
+          delete el.dataset.justFocused;
+          try { el.select(); } catch (e) {}
+        }
+      });
+      el.addEventListener('input', () => {
+        clearTimeout(__tlCommitTimer);
+        __tlCommitTimer = setTimeout(() => tlCommit(which, true), 450);
+      });
+      el.addEventListener('change', () => { clearTimeout(__tlCommitTimer); tlCommit(which, true); });
+      el.addEventListener('blur', () => { clearTimeout(__tlCommitTimer); tlCommit(which, true); });
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(__tlCommitTimer); tlCommit(which, true); el.blur(); }
+      });
     });
+    const tlMinus = document.getElementById('habTlEndMinus');
+    const tlPlus = document.getElementById('habTlEndPlus');
+    function tlNudgeEnd(d) {
+      const base = Number.isFinite(tl().rangeEnd) ? tl().rangeEnd : suggestedEnd();
+      const v = Math.max(tl().rangeStart + 0.5, Math.min(600, Math.round((base + d) * 10) / 10));
+      tl().rangeEnd = v;
+      timelineChanged();
+      toast('终点 ' + v.toFixed(1) + ' s。', 'ok');
+    }
+    if (tlMinus) tlMinus.addEventListener('click', () => tlNudgeEnd(-1));
+    if (tlPlus) tlPlus.addEventListener('click', () => tlNudgeEnd(1));
     const tlAdoptEl = document.getElementById('habTlAdopt');
     if (tlAdoptEl) tlAdoptEl.addEventListener('click', () => {
       tl().rangeEnd = suggestedEnd();
@@ -16362,7 +16425,7 @@ showSplitPreview();
   }
   // 导出面板：分辨率档、帧数、帧率、编码档位、关键帧、剪辑副本、自定义宽高
   const EXPORT_UI_IDS = ['habLedRes', 'habLedFrames', 'habLedFps', 'habVidRes', 'habVidSec', 'habVidFps',
-    'habVidBit', 'habVidKf', 'habVidClip', 'habVidW', 'habVidH'];
+    'habVidBit', 'habVidKf', 'habVidClip', 'habVidW', 'habVidH', 'habExportFollow'];
   function exportUIState() {
     const out = {};
     EXPORT_UI_IDS.forEach(id => {
@@ -16543,11 +16606,23 @@ showSplitPreview();
 
   /* ============ 母版导出（P3） ============ */
 
+  // r49z-34：只读「自定义宽×高」输入框本身；ledResolve 与 habVidDims 都从这里取，避免互相调用
+  function customDims() {
+    const wi = document.getElementById('habVidW'), hi = document.getElementById('habVidH');
+    const W = Math.max(320, Math.min(3840, parseInt(wi && wi.value, 10) || 2240));
+    const H = Math.max(240, Math.min(2880, parseInt(hi && hi.value, 10) || 2240));
+    return { W: W, H: H };
+  }
+  // r49z-34：导出分辨率默认＝取景框（同一个数），取消勾选才走下面那排独立档位
+  function habExportFollowOn() {
+    const el = document.getElementById('habExportFollow');
+    return !el || !!el.checked;
+  }
   function ledResolve() {
     const res = (document.getElementById('habLedRes') || {}).value || '2240x2240';
     // r49z-23：屏体选「自定义」时，直接跟随「自定义宽×高」，这样取景框和你在面板里填的数字永远是同一个比例
     if (res === 'custom') {
-      const d = habVidDims();
+      const d = customDims();
       return { w: d.W, h: d.H,
         frames: Math.max(1, Math.min(3600, parseInt((document.getElementById('habLedFrames') || {}).value, 10) || 900)),
         fps: Math.max(12, Math.min(60, parseInt((document.getElementById('habLedFps') || {}).value, 10) || 30)) };
@@ -16818,7 +16893,13 @@ showSplitPreview();
     }
     function syncVidResUI(from) {
       // 两处分辨率先对齐（from='led' ＝ 这次是屏体那一栏改的；'dims' ＝ 这次是宽高改了）
-      if (from === 'dims' && !window.__uiRestoring) {
+      const follow = habExportFollowOn();
+      if (follow) {
+        // r49z-34：跟随取景框时，档位只听「屏体分辨率」，这里不搬档、也不改它
+      } else if (from === 'follow') {
+        // 刚取消勾选：把当前取景框的档位抄进导出下拉，作为独立模式的起点（不反向改取景框）
+        mirrorRes(ledResSel, vidResSel);
+      } else if (from === 'dims' && !window.__uiRestoring && follow) {
         // 注意：这里不能读 habVidDims()——下拉还没切到「自定义」时它读的是预设值，改了等于白改
         const wi0 = document.getElementById('habVidW'), hi0 = document.getElementById('habVidH');
         const W0 = Math.max(1, parseInt(wi0 && wi0.value, 10) || 0);
@@ -16826,15 +16907,19 @@ showSplitPreview();
         const k = resKeyFor(W0, H0);
         if (ledResSel) ledResSel.value = k;
         if (vidResSel) vidResSel.value = k;
-      } else if (from === 'led') mirrorRes(ledResSel, vidResSel);
-      else mirrorRes(vidResSel, ledResSel);
-      const custom = vidResSel && vidResSel.value === 'custom';
+      }
+      /* r49z-34：取消「跟随」以后，导出档位和取景框各自独立——
+         改导出档位不能再把「屏体分辨率」顶成 custom，改屏体也不能悄悄改掉你选的试片尺寸。 */
+      if (vidResSel) vidResSel.style.display = follow ? 'none' : '';
+      const custom = !follow && vidResSel && vidResSel.value === 'custom';
       if (vidCustomRow) vidCustomRow.style.display = custom ? 'block' : 'none';
       const d = habVidDims();
       // 「自定义」那一档的名字带上当前数字，下拉里一眼能看到取景框现在是多大比例
       const co = document.getElementById('habLedResCustom');
       if (co) co.textContent = '自定义（当前 ' + d.W + '×' + d.H + '）';
       if (vidRatioLabel) vidRatioLabel.textContent = habVidRatioOf(d.W, d.H) + ' · ' + d.W + '×' + d.H;
+      const fdEl = document.getElementById('habExportFollowDims');
+      if (fdEl) fdEl.textContent = d.W + '×' + d.H;
       const note = document.getElementById('habVidRatioNote');
       if (note) {
         const r = d.W / d.H;
@@ -16850,6 +16935,8 @@ showSplitPreview();
     if (vidWInput) vidWInput.addEventListener('input', () => syncVidResUI('dims'));
     if (vidHInput) vidHInput.addEventListener('input', () => syncVidResUI('dims'));
     if (ledResSel) ledResSel.addEventListener('change', () => syncVidResUI('led'));
+    const followEl = document.getElementById('habExportFollow');
+    if (followEl) followEl.addEventListener('change', () => syncVidResUI('follow'));
     syncVidResUI('init');
   }
   try { bindCamUI(); syncCamUI(); } catch (e) {}
@@ -17040,6 +17127,11 @@ showSplitPreview();
   }
 
   function habVidDims() {
+    // r49z-34：图片 / 视频 / 帧序列的尺寸 = 取景框尺寸，一个数说了算
+    if (habExportFollowOn()) {
+      const r0 = ledResolve();
+      return { W: Math.max(320, Math.min(3840, r0.w)), H: Math.max(240, Math.min(2880, r0.h)) };
+    }
     const sel = document.getElementById('habVidRes');
     const v = sel ? sel.value : '1920x1440';
     let W, H;
