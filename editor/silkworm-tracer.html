@@ -4733,6 +4733,7 @@ if (window.parent !== window) {
       <p class="hab-note" id="habVidStatus">还没录制（逐帧编码，机器忙也不丢帧）。</p>
       <h3>网页端导出图片</h3>
       <p class="hab-note">导出当前帧（不含蚕体与手柄）。</p>
+      <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExpAlpha" style="flex:0 0 auto"> <span title="只画丝：黑底与块缝不再填，PNG 带透明通道，方便叠在别的画面上">透明底（PNG 只留丝）</span></label>
       <button type="button" id="habImgExport">导出当前画面 PNG</button>
       <p class="hab-note" id="habImgStatus">还没导出。</p>
       <h3>导出无损帧序列（本地 ffmpeg 用）</h3>
@@ -17326,14 +17327,18 @@ showSplitPreview();
 
   // 合成一帧（离屏逐帧渲染和网页端录制都走这一条路径，避免两套画法不一致）
   // cache：可选的数组，按单元序号缓存建好的 agent；录制时复用，省掉每帧重建
-  function ledComposeFrame(g, scene, T, isLoop, W, H, cache) {
+  function ledComposeFrame(g, scene, T, isLoop, W, H, cache, transparent) {
     habitat.composing = true;          // 成品帧里不画编辑用的壁/手柄
     try {
     g.save();
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, W, H);
+    if (transparent) {                 // r49z-41：透明底只画丝，不铺黑
+      g.clearRect(0, 0, W, H);
+    } else {
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, H);
+    }
     const v = ledFrameView(scene, W, H);
     const nUnits = Math.max(1, scene.units.length);
     // r49：场景带 range 就走绝对秒数，与预览 / PNG 完全同一套求值；
@@ -17468,11 +17473,13 @@ showSplitPreview();
     const span = frames / fps;
     const rg = (scene.range && Number.isFinite(scene.range.end)) ? scene.range : { start: 0, end: span };
     const T = Math.max(0, Math.min(1, ((habitat.simTime || 0) - rg.start) / Math.max(1e-3, rg.end - rg.start)));
+    const alphaEl = document.getElementById('habExpAlpha');
+    const transparent = !!(alphaEl && alphaEl.checked);
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
-    const g = cv.getContext('2d', { alpha: false });
+    const g = cv.getContext('2d', { alpha: transparent });
     try {
-      ledComposeFrame(g, scene, T, false, W, H, []);
+      ledComposeFrame(g, scene, T, false, W, H, [], transparent);
     } catch (err) {
       const msg = '导出失败：' + (err && err.message ? err.message : String(err));
       const st = document.getElementById('habImgStatus');
@@ -17481,7 +17488,7 @@ showSplitPreview();
       return;
     }
     const name = 'weave_still_' + W + 'x' + H + '_' +
-      Math.round(rg.start + T * (rg.end - rg.start)) + 's.png';
+      Math.round(rg.start + T * (rg.end - rg.start)) + 's' + (transparent ? '_alpha' : '') + '.png';
     cv.toBlob((blob) => {
       const st = document.getElementById('habImgStatus');
       if (!blob) {
@@ -17494,7 +17501,7 @@ showSplitPreview();
       a.href = url; a.download = name;
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 6000);
-      const msg = '已导出 ' + name + '（' + W + '×' + H + '，' + (blob.size / 1048576).toFixed(1) + ' MB）';
+      const msg = '已导出 ' + name + '（' + W + '×' + H + (transparent ? '，透明底' : '') + '，' + (blob.size / 1048576).toFixed(1) + ' MB）';
       if (st) st.textContent = msg;
       toast('图片已导出：' + name, 'ok');
     }, 'image/png');
@@ -17889,16 +17896,19 @@ showSplitPreview();
       central.push(c);
     };
 
+    // r49z-41：帧序列只在 PNG 档支持透明底（JPEG 没有 alpha 通道）
+    const alphaEl = document.getElementById('habExpAlpha');
+    const transparent = fmt === 'png' && !!(alphaEl && alphaEl.checked);
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
-    const g = cv.getContext('2d', { alpha: false });
+    const g = cv.getContext('2d', { alpha: transparent });
     const cache = [];
-    ledComposeFrame(g, scene, 0, false, W, H, cache);
+    ledComposeFrame(g, scene, 0, false, W, H, cache, transparent);
     const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     try {
       for (let i = 0; i < total; i++) {
         const T = total <= 1 ? 1 : i / (total - 1);
-        ledComposeFrame(g, scene, T, false, W, H, cache);
+        ledComposeFrame(g, scene, T, false, W, H, cache, transparent);
         // 用 toDataURL 而不是 toBlob：toBlob 的回调会被浏览器按 1 秒节流，一张要等 1 s 以上
         const dataUrl = cv.toDataURL(mime, fmt === 'jpg' ? 0.95 : undefined);
         const comma = dataUrl.indexOf(',');
@@ -21597,10 +21607,39 @@ showSplitPreview();
     const near = gaps.filter(g => g <= min + 0.6);
     return { overlaps: ov, min: +min.toFixed(2), max: +max.toFixed(2), same: near.length, pairs: gaps.length };
   }
+  // r49z-41：组内间隙只该用在「同一组」里。选中一旦跨了组（或组里混着未编组的），
+  // 每一堆都会被各自重排，构图基本就散了 —— 实时那条路直接不排、只标红提醒；点「应用」再确认一次。
+  // 判据是「组」不是「堆」：全都没编组的块本来就是一张网（按挨得上分堆），不提醒；
+  // 跨了两个以上的组、或组里混着没编组的块，才提醒——这才是「不在一组里」。
+  function seamCrossGroups(ws) {
+    const units = (ws || []).filter(a => a && a.kind === 'weave');
+    if (units.length < 2) return null;
+    const gids = [];
+    let free = 0;
+    units.forEach(a => {
+      const g = store.member[a.id];
+      if (g) { if (gids.indexOf(g) < 0) gids.push(g); } else free++;
+    });
+    if (!gids.length) return null;                 // 全部未编组：正常用法
+    if (gids.length === 1 && !free) return null;    // 全在同一组：正常用法
+    const names = gids.map(gid => {
+      const g = store.groups.find(v => v.id === gid);
+      const n = units.filter(a => store.member[a.id] === gid).length;
+      return (g ? g.name : '某一组') + ' ' + n + ' 块';
+    });
+    if (free) names.push('未编组 ' + free + ' 块');
+    return { groups: gids.length, free: free, names: names, text: names.join(' · ') };
+  }
   btn('habSeamGapGo', () => {
     const ws = selAgents().filter(a => a && a.kind === 'weave');
     if (ws.length < 2) { alert('先框选两块以上要排缝的织网块（或者只选一个组）。'); return; }
     const g = seamGapSpec();
+    const mix = seamCrossGroups(ws);
+    if (mix && !confirm('选中的块不在同一组：' + mix.text + '。\n\n组内间隙会把每一堆各自重排成规整网格，现在的构图会被打乱。\n\n仍要按 '
+        + g.val.toFixed(2) + ' ' + g.unit + ' 排吗？')) {
+      try { say('已取消：组内间隙没有执行（选中的块不在同一组：' + mix.text + '）。', 'warn'); } catch (e) {}
+      return;
+    }
     const before = seamGapStatsParts(ws);
     if (H().pushUndo) H().pushUndo();
     seamMarkBefore(true);
@@ -21671,6 +21710,14 @@ showSplitPreview();
     const ws = selAgents().filter(a => a && a.kind === 'weave');
     if (ws.length < 2) { seamGapLiveNote(); return; }
     const g = seamGapSpec();
+    const mix = seamCrossGroups(ws);
+    if (mix) {
+      const el = document.getElementById('habSeamGapNote');
+      if (el) el.innerHTML = '<b style="color:#ffb45a">没有自动排：选中的块不在同一组</b>（' + mix.text + '）。<br>'
+        + '组内间隙是「同一组里」用的；跨组会让每一组各自重排，构图就散了。确认要排就点「应用」并确认，或者先只选一组。<br>'
+        + '当前 ' + g.val.toFixed(2) + ' ' + g.unit + ' 还没生效。';
+      return;
+    }
     const now = performance.now();
     // 2.5 秒内连续改数字算同一串：整串只记一步撤销（以前 0.7 秒就切一刀，24 步很快被排缝刷空）
     if (now - seamGapBurst > 2500) {

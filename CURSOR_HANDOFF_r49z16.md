@@ -878,3 +878,31 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **说明书**：第 41 节，页脚 r49z-40，`2,203,596 B / 1F625139E0FC0106FCD288A509C87C0741D784E1C619F56F9FA42DC1F0B483F2`。
 **未做**：撤销栈不落盘（刷新即清空），所以用户若已刷新，那一次排缝无法回滚；「按编号重排回方阵」的急救按钮没做。
 
+### 20t. r49z-41 · 组内间隙跨组提醒 + 透明底导出
+
+**用户要求**：「加一个不在同组内提醒不在同一组内不要使用组内间隙，并且增加透明底导出选项」。
+
+**① 组内间隙跨组守卫**
+- 新增 `seamCrossGroups(ws)`：判据是**组**不是「堆」——统计选中块落在几个 `store.member` 组里、还有几块未编组。全未编组或全在同一组 → 返回 null（不提醒）；≥2 组，或 1 组 + 有未编组 → 返回 `{groups, free, names, text}`。
+- 实时路径 `seamGapLiveApply`：命中就**不排**，把 `#habSeamGapNote` 改黄字说明（列出各组块数），并明说「当前 X pt 还没生效」。
+- 「应用」`#habSeamGapGo`：命中就 `confirm()` 二次确认，写清各堆块数与被覆盖的风险；取消则不改任何坐标。
+- 组行「⋯」菜单的「按 X 只排这一组」本来就只吃这一组的块，不走守卫。
+- 早期版本用 `seamGapPartitions` 的分堆数做判据，结果**误伤**：排缝把块拉开到 28 单位以上后，同一堆未编组的块会被切成多个簇 → 正常用法也弹提醒。所以改成按组判断。
+
+**② 透明底 PNG**
+- `ledComposeFrame(g, scene, T, isLoop, W, H, cache, transparent)`：`transparent` 时 `clearRect` 代替铺黑。
+- 新增勾选框 `#habExpAlpha`「透明底（PNG 只留丝）」，默认不勾。
+- `ledExportImage`：勾上则 `getContext('2d',{alpha:true})`、compose 传 transparent，文件名带 `_alpha`，状态栏注明「透明底」。
+- `ledExportFrameZip`：同样读开关，但只在 `fmt === 'png'` 时生效（JPEG 无 alpha）；两处 compose 调用都传 `transparent`。
+- 视频（WebM）保持黑底，未改编码路径。
+
+**实测（Playwright）**
+- 3 块全未编组填 20 pt → 照常实时重排（无提醒）。
+- 组 2 块 + 未编组 1 块填 30 pt → 实时不排、黄字「组 2 块 · 未编组 1 块」；应用→弹窗→取消坐标不变（`b0 === snap()` true）→再应用接受则改动。
+- 只选组里 2 块填 12 pt → 直接排、无弹窗。
+- PNG alpha：不勾 → 颜色类型 2（RGB）；勾上（800×800，跑到 3 s）→ 颜色类型 6（RGBA），四角 alpha＝0，alpha>8 的丝像素 7317 个，最大 alpha 36。文件名 `weave_still_800x800_3s_alpha.png`。
+- `check-js` blocks 13 / bad 0；无 pageerror。
+
+**文件**：`1,052,541 B / 0620DCCCC3F08922BD2C1A9EE36A8B60463273F6831D9BB6159CBFBF6217CDA1`（三副本一致）。
+**说明书**：第 42 节，页脚 r49z-41，`2,206,432 B / 9AEAA59EBDA1190C144D7839CEEB083C477A54D255FE1B2CA11D62AF4B8655D1`。
+
