@@ -13133,13 +13133,17 @@ showSplitPreview();
     };
     bind('habWeaveW', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
+      const w0 = a.w;
       a.w = Math.max(80, Math.min(1200, parseFloat(document.getElementById('habWeaveW').value) || 200));
+      scaleWeaveOverrides(a, a.w / Math.max(1e-6, w0), 1);
       panelVal('habWeaveWVal', Math.round(a.w) + 'px');
       rebuildWeave();
     });
     bind('habWeaveH', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
+      const h0 = a.h;
       a.h = Math.max(80, Math.min(1200, parseFloat(document.getElementById('habWeaveH').value) || 200));
+      scaleWeaveOverrides(a, 1, a.h / Math.max(1e-6, h0));
       panelVal('habWeaveHVal', Math.round(a.h) + 'px');
       rebuildWeave();
     });
@@ -15002,6 +15006,72 @@ showSplitPreview();
   }
 
   /* ===== 多边形式手柄：单元缩放 / 移动、圆孔与缺口、壁与丝路顶点 ===== */
+  /* r49z-37：改整块尺寸（格子宽/高滑条、拖角、拖边）时，把用户自己画的
+     孔洞 / 缺口 / 外框 / 壁 / 丝路按同一个比例一起缩放。
+     以前只改 a.w/a.h，孔洞还是原来那么多 px，于是「网变大了、洞没变大」。
+     孔洞半径按 x、y 分别缩放：宽高不等比时圆孔会变成椭圆孔（几何上才对）。 */
+  function scaleWeaveOverrides(a, sx, sy) {
+    if (!a || a.kind !== 'weave') return;
+    if (!(sx > 0) || !(sy > 0)) return;
+    if (Math.abs(sx - 1) < 1e-4 && Math.abs(sy - 1) < 1e-4) return;
+    const sp = (o) => {
+      if (!o) return;
+      if (Number.isFinite(o.x)) o.x *= sx;
+      if (Number.isFinite(o.y)) o.y *= sy;
+    };
+    const spArr = (arr) => { if (Array.isArray(arr)) arr.forEach(sp); };
+    const c = a.custom;
+    if (c && c.shapes) {
+      Object.keys(c.shapes).forEach((k) => {
+        const sh = c.shapes[k];
+        if (!sh) return;
+        (sh.islands || []).forEach((o) => {
+          if (!o) return;
+          if (Number.isFinite(o.cx)) o.cx *= sx;
+          if (Number.isFinite(o.cy)) o.cy *= sy;
+          if (Number.isFinite(o.rx) || Number.isFinite(o.ry)) {
+            const rx0 = Number.isFinite(o.rx) ? o.rx : o.ry;
+            const ry0 = Number.isFinite(o.ry) ? o.ry : o.rx;
+            o.rx = Math.max(1, rx0 * sx);
+            o.ry = Math.max(1, ry0 * sy);
+            delete o.r;
+          } else if (Number.isFinite(o.r)) {
+            o.rx = Math.max(1, o.r * sx);
+            o.ry = Math.max(1, o.r * sy);
+            delete o.r;
+          }
+          spArr(o.pts);
+        });
+        if (sh.notch) {
+          if (Number.isFinite(sh.notch.cx)) sh.notch.cx *= sx;
+          if (Number.isFinite(sh.notch.cy)) sh.notch.cy *= sy;
+          // 缺口只有一个半径，没办法变成椭圆；按面积开方（√(sx·sy)）缩放，
+          // 宽高来回拉也不会越缩越小（用 min(sx,sy) 会一直被压小）。
+          if (Number.isFinite(sh.notch.r)) sh.notch.r = Math.max(1, sh.notch.r * Math.sqrt(sx * sy));
+        }
+        spArr(sh.notchPts);
+        spArr(sh.outline);
+      });
+    }
+    spArr(a.outline);
+    ['walls', 'paths'].forEach((bucket) => {
+      const b = c && c[bucket];
+      if (!b) return;
+      Object.keys(b).forEach((k) => {
+        const lines = b[k];
+        if (!Array.isArray(lines)) return;
+        lines.forEach((ln) => {
+          if (Array.isArray(ln)) spArr(ln);
+          else if (ln) { spArr(ln.pts); spArr(ln.points); }
+        });
+      });
+    });
+    if (a.cache && a.cache.clear) a.cache.clear();
+  }
+
+  // 框选整组缩放（scApplyGeom）在另一个闭包里，这里挂一个入口给它用
+  window.__habScaleOverrides = scaleWeaveOverrides;
+
   function ensureShapeOverride(a, ix, iy) {
     const key = ix + ',' + iy;
     a.custom = a.custom || { walls: {}, paths: {}, shapes: {} };
@@ -15206,6 +15276,9 @@ showSplitPreview();
       const Fw = gWorld(g.ix * g.w + fx, g.iy * g.h + fy);
       // 新格心的世界坐标 = 钉死点 - 新尺寸下这条边的局部偏移（同样要转出去）
       const cw = { x: Fw.x - (f2x * gcs - f2y * gsn), y: Fw.y - (f2x * gsn + f2y * gcs) };
+      // 拖角/拖边是逐帧回调：这里按「上一帧尺寸 → 这一帧尺寸」的增量比缩放，
+      // 不能用 g.w（起手快照）——那会每帧都按累计比再乘一次，越拖越离谱。
+      scaleWeaveOverrides(a, nw / Math.max(1e-6, a.w), nh / Math.max(1e-6, a.h));
       a.w = nw; a.h = nh;
       a.x = cw.x - (ix * nw * gcs - iy * nh * gsn);
       a.y = cw.y - (ix * nw * gsn + iy * nh * gcs);
@@ -21511,12 +21584,18 @@ showSplitPreview();
     const v = Number(($('habScaleSel') || {}).value);
     return Math.max(10, Math.min(400, Number.isFinite(v) && v ? v : 100));
   }
+  function scClone(o) {
+    if (o == null) return o;
+    try { return JSON.parse(JSON.stringify(o)); } catch (e) { return o; }
+  }
   function scCapture(ids) {
     const base = new Map();
     let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
     ids.forEach(id => {
       const a = byId(id); if (!a || a.locked) return;
-      base.set(id, { x: a.x, y: a.y, w: a.w, h: a.h });
+      // r49z-37：连孔洞/缺口/外框这些「块局部坐标」一起存基准，
+      // 缩放时从基准重算（反复拖百分比也不会把孔洞越缩越小）。
+      base.set(id, { x: a.x, y: a.y, w: a.w, h: a.h, cust: scClone(a.custom), outline: scClone(a.outline) });
       l = Math.min(l, a.x - a.w / 2); r = Math.max(r, a.x + a.w / 2);
       t = Math.min(t, a.y - a.h / 2); b = Math.max(b, a.y + a.h / 2);
     });
@@ -21538,10 +21617,18 @@ showSplitPreview();
   function scApplyGeom(st, k) {
     st.base.forEach((s, id) => {
       const a = byId(id); if (!a || a.locked) return;
+      const nw = Math.max(16, s.w * k), nh = Math.max(16, s.h * k);
       a.x = st.cx + (s.x - st.cx) * k;
       a.y = st.cy + (s.y - st.cy) * k;
-      a.w = Math.max(16, s.w * k);
-      a.h = Math.max(16, s.h * k);
+      // 先把块内的孔洞/缺口/外框/壁/丝路还原成缩放前的基准，再按新尺寸等比缩放，
+      // 这样网变大孔洞跟着变大（相对大小不变），而不是洞留在原来的 px 上。
+      if ('cust' in s) a.custom = scClone(s.cust);
+      if ('outline' in s) a.outline = scClone(s.outline);
+      if (window.__habScaleOverrides) {
+        window.__habScaleOverrides(a, nw / Math.max(1e-6, s.w), nh / Math.max(1e-6, s.h));
+      }
+      a.w = nw;
+      a.h = nh;
     });
   }
   function scPreview(pct) {

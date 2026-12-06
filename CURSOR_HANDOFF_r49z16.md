@@ -783,3 +783,26 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - 实测：2×2 块群 1:1 档自动 7.02 px/单位、框宽 319.1；精度 8 → 280×280；2048×1536 档精度 4 → 512×384；反向框宽 100 → 精度回填 20.5、框 100×75；无 pageerror。
 - 文件：`1,038,842 B / 7D07FCAD025CB5657FD8F5DF29CAC0B038688856398235D3268FE06503A6736F`（三副本一致）；说明书第 37 节，页脚 r49z-36。
 
+
+### 20p. r49z-37 —— 缩放织网格时，孔洞/缺口/外框/壁/丝路一起缩放
+
+- 现象：把「格子宽 / 格子高」200 → 400，网铺满了、丝重织了，**孔洞还是原 px**，相对变大后洞显得越来越小。根因：`a.custom.shapes['ix,iy']`、`a.outline`、`custom.walls` / `custom.paths` 存的都是**块内局部 px**，改尺寸只写 `a.w/a.h`，这些坐标没人动。
+- 新增 `scaleWeaveOverrides(a, sx, sy)`（放在 `ensureShapeOverride` 前）：
+  - islands：`cx *= sx`、`cy *= sy`；`r` → `rx = r*sx, ry = r*sy` 并 `delete r`（宽高不等比时圆孔合理变椭圆）；已有 `rx/ry` 同样分别乘；`pts` 逐点乘。
+  - `notch`：cx/cy 分别乘，`r *= √(sx·sy)`（只有一个半径，按面积开方；用 `min(sx,sy)` 会在宽高来回拉时被一次比一次压小）。
+  - `notchPts`、`sh.outline`、`a.outline`、`custom.walls` / `custom.paths` 的线点（`[[pts]]` 与 `{pts}`/`{points}` 两种形态）逐点乘；最后 `a.cache.clear()`。
+  - 顺手挂 `window.__habScaleOverrides = scaleWeaveOverrides`：框选整组缩放的 `scApplyGeom()` 在另一个闭包里，够不到这个函数（第一版直接调用 → `ReferenceError: scaleWeaveOverrides is not defined`）。
+- 四个调用点：
+  1. `bind('habWeaveW')`：`scaleWeaveOverrides(a, a.w / w0, 1)`（`w0` 是改动前的 `a.w`）。
+  2. `bind('habWeaveH')`：`(a, 1, a.h / h0)`。
+  3. 拖角/拖边（`h.kind === 'unitEdge' || h.kind === 'unitCorner'`）：`scaleWeaveOverrides(a, nw / a.w, nh / a.h)`，**必须用当前 `a.w` 做增量比**。`h.__g` 是起手快照（`a.w/a.h/x/y` 都不再更新），拿 `g.w` 当分母＝每帧把累计比又乘一次，越拖越离谱。
+  4. `scApplyGeom()`（框选整组缩放）：`scCapture()` 里多存 `cust: scClone(a.custom)`、`outline: scClone(a.outline)`（新增 `scClone()`，JSON 深拷贝）；每次 apply 先还原基准再按 `nw/s.w, nh/s.h` 缩放。因为 `scPreview`/`scCommit` 反复用**同一次调整的基准**算出不同 k，不还原就会叠加。
+- 实测（Chromium）：
+  - 200×200 孔 `(0,0) r40` → 宽 400：`rx 80 / ry 40`；→ 高 300：`rx 40 / ry 60`。
+  - 拖右下角手柄 12 步：块 200 → 261，孔 r40 → 52.23（261/200 = 1.305，比值精确一致）。
+  - 偏心孔 `(30,−20) r30` + 椭圆孔 `(−40,40) 18×42` + 缺口 `(45,−45) r25` + 一条壁：宽 400 → `(60,−20) 60×30`、`(−80,40) 36×42`、缺口 `(90,−45) r35.4`、壁端点全部 ×2。
+  - 整组缩放 200% → 400×400 / `rx80 ry80`；150% → 300×300 / 60×60；100% → **精确回到 `r40`**（不加累积漂移）；300% → 600×600 / 120×120。
+  - 无 pageerror。
+- 文件：`1,042,916 B / 6F45F6A970C951040129F930F143680A624DA1D0B689F0B26D26B31B743D36B6`（三副本一致）；说明书第 38 节，页脚 r49z-37。
+- 注意：`custom.shapes[...].holes` 只在「接成一片」的并集 master 上临时合成，不是用户手写字段，**不要**跟着缩放（缩了会双倍）。
+
