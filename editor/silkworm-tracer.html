@@ -518,6 +518,46 @@
   }
   .hab-canvas-size input { width: 130px; accent-color: #9BB0A4; }
   .hab-canvas-size span { min-width: 52px; font-variant-numeric: tabular-nums; }
+
+  /* r49z-29：效果预览（缩略）——画的是真实织法，不是路径线 */
+  .hab-mini {
+    position: absolute; right: 12px; bottom: 12px; z-index: 9;
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 6px 7px 7px; border-radius: 7px;
+    background: rgba(7, 10, 12, .92);
+    border: 1px solid rgba(230, 236, 233, .15);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .45);
+  }
+  .hab-mini-head { display: flex; align-items: center; gap: 6px; }
+  .hab-mini-head .t {
+    color: #9BB0A4; font-size: 11px; letter-spacing: .04em; white-space: nowrap;
+  }
+  .hab-mini-head select {
+    height: 22px; padding: 0 4px; font-size: 11px;
+    background: #0d1214; color: #d7e0da;
+    border: 1px solid rgba(230, 236, 233, .18); border-radius: 4px;
+  }
+  .hab-mini-head button {
+    width: 20px; height: 20px; min-width: 20px; padding: 0;
+    line-height: 18px; font-size: 13px; color: #9BB0A4;
+  }
+  #habMiniCv {
+    display: block; width: 232px; height: 232px;
+    position: static; inset: auto;   /* 覆盖 .hab-world canvas 的 inset:0，否则缩略会铺满整个场地 */
+    max-width: none; max-height: none;
+    background: #000; border-radius: 4px;
+    border: 1px solid rgba(230, 236, 233, .10);
+  }
+  .hab-mini.collapsed #habMiniCv,
+  .hab-mini.collapsed .hab-mini-note,
+  .hab-mini.collapsed select { display: none; }
+  .hab-mini.collapsed { padding: 5px 8px; }
+  .hab-mini.collapsed .hab-mini-head .t { color: #cfe0d7; }
+  .hab-mini-note {
+    color: rgba(155, 176, 164, .78); font-size: 10px; line-height: 1.35;
+    max-width: 232px;
+  }
+  @media (max-width: 900px) { .hab-mini { display: none; } }
 </style>
 </head>
 <body>
@@ -4694,6 +4734,18 @@ if (window.parent !== window) {
         <button type="button" id="habZoomIn" title="放大">＋</button>
         <button type="button" id="habFitView">适应场地</button>
         <button type="button" id="habPanToggle">平移画布</button>
+      </div>
+      <div class="hab-mini" id="habMini">
+        <div class="hab-mini-head">
+          <span class="t">效果预览</span>
+          <select id="habMiniMode" title="只看当前这一块，或看整场的织法效果">
+            <option value="cell">当前块</option>
+            <option value="all">整场</option>
+          </select>
+          <button type="button" id="habMiniHide" title="收起 / 展开">×</button>
+        </div>
+        <canvas id="habMiniCv" width="348" height="348"></canvas>
+        <div class="hab-mini-note" id="habMiniNote">按织满的样子画，能看到孔洞、缺口与轮廓；不进导出。</div>
       </div>
     </div>
     <aside class="hab-side right" id="habRight">
@@ -11497,6 +11549,9 @@ showSplitPreview();
     if (btn) btn.hidden = !habitat.finalPreview;
     const hud = document.getElementById('habPreviewBadge');
     if (hud) hud.hidden = !habitat.finalPreview;
+    // r49z-29：成品预览是「导出里会有什么」，缩略浮层这时收起，别挡画面
+    const mini = document.getElementById('habMini');
+    if (mini) mini.style.display = habitat.finalPreview ? 'none' : '';
   }
 
   // letterbox：框外是深灰，框内才是成品；顺便标出当前导出尺寸
@@ -12068,6 +12123,129 @@ showSplitPreview();
     ctx.restore();
     if (habitat.finalPreview) paintPreviewFrame(ctx, v);
   }
+
+  /* ===== r49z-29：效果预览（缩略）——用同一套 drawWeave 画真实织法，不另写近似画法 ===== */
+  let habMiniSig = '', habMiniTimer = 0;
+  function habMiniPick() {
+    const e = habitat.weaveEdit;
+    if (e && e.agentId) {
+      const a = habitat.agents.find(x => x.id === e.agentId);
+      if (a && a.kind === 'weave') return a;
+    }
+    const s = habitat.agents.find(x => x.id === habitat.selected && x.kind === 'weave');
+    if (s) return s;
+    const all = habitat.agents.filter(x => x.kind === 'weave' && !x._pendingBuild);
+    return all.length ? all[all.length - 1] : null;
+  }
+  function habMiniBounds(list) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    (list || []).forEach(a => {
+      x0 = Math.min(x0, a.x - a.w / 2); y0 = Math.min(y0, a.y - a.h / 2);
+      x1 = Math.max(x1, a.x + a.w / 2); y1 = Math.max(y1, a.y + a.h / 2);
+    });
+    if (!isFinite(x0) || !(x1 > x0) || !(y1 > y0)) return null;
+    return { x0, y0, x1, y1 };
+  }
+  function habMiniMode() {
+    const el = document.getElementById('habMiniMode');
+    return (el && el.value === 'all') ? 'all' : 'cell';
+  }
+  function habMiniList() {
+    if (habMiniMode() === 'all') {
+      return { mode: 'all', list: habitat.agents.filter(a => a.kind === 'weave' && !a._pendingBuild) };
+    }
+    const a = habMiniPick();
+    return { mode: 'cell', list: (a && !a._pendingBuild) ? [a] : [] };
+  }
+  function habMiniSigOf(mode, list) {
+    const parts = [mode, list.length,
+      habitat.holeShape, habitat.holeRatio, habitat.densMode, habitat.wormSize,
+      habitat.showHeadDot ? 1 : 0, habitat.cornerMode || '', habitat.edgeMul, habitat.cornerMul,
+      habitat.silkDefaults ? JSON.stringify(habitat.silkDefaults) : ''];
+    list.forEach(a => {
+      parts.push(a.id, Math.round(a.x * 10), Math.round(a.y * 10), a.w, a.h, a.seed, weaveRotOf(a));
+      if (a.custom) parts.push(JSON.stringify(a.custom));
+    });
+    return parts.join('|');
+  }
+  function habMiniDraw() {
+    const cv = document.getElementById('habMiniCv');
+    const wrap = document.getElementById('habMini');
+    if (!cv || !wrap || wrap.classList.contains('collapsed')) return;
+    if (habitat.finalPreview) return;
+    const noteEl = document.getElementById('habMiniNote');
+    const setNote = t => { if (noteEl && noteEl.textContent !== t) noteEl.textContent = t; };
+    const { mode, list } = habMiniList();
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const b = habMiniBounds(list);
+    if (!b) {
+      setNote(mode === 'all' ? '场地里还没有织网单元。' : '先点一块（或进块编辑），这里出效果图。');
+      return;
+    }
+    const span = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+    const pad = Math.max(8, span * 0.05);
+    const s = Math.min((W - pad * 2) / (b.x1 - b.x0), (H - pad * 2) / (b.y1 - b.y0));
+    const mx = (b.x0 + b.x1) / 2, my = (b.y0 + b.y1) / 2;
+    const v = {
+      w: W, h: H, s, cx: W / 2, cy: H / 2,
+      px: x => W / 2 + (x - mx) * s,
+      py: y => H / 2 + (y - my) * s,
+    };
+    // 按「织满」画：临时把 u 顶到 1，画完一定还原（无缝组画的是 master，也要顶）
+    const saved = [];
+    const bump = a => {
+      if (!a) return;
+      for (let i = 0; i < saved.length; i++) if (saved[i].a === a) return;
+      saved.push({ a: a, u: a.u });
+      a.u = 1;
+    };
+    list.forEach(a => { bump(a); try { const sm = seamGroupFor(a); if (sm && sm.master) bump(sm.master); } catch (e) {} });
+    try {
+      list.forEach(a => {
+        const rot = weaveRotOf(a);
+        if (rot) { ctx.save(); weaveApplyRot(ctx, a, v); }
+        try { drawWeave(ctx, a, v); } catch (e) { /* 单块画坏不影响预览 */ }
+        if (rot) ctx.restore();
+      });
+    } finally {
+      saved.forEach(r => { r.a.u = r.u; });
+    }
+    setNote(mode === 'all'
+      ? ('整场 ' + list.length + ' 块 · 和导出用的是同一套织法')
+      : '当前块 · 孔洞/缺口/轮廓按织满显示');
+  }
+  function habMiniTick(force) {
+    const wrap = document.getElementById('habMini');
+    if (!wrap) return;
+    if (window.__habRestoring) return;   // 大工程恢复期不画缩略，把主线程让给逐块建图
+    if (habitat.finalPreview) return;
+    if (wrap.classList.contains('collapsed') && !force) return;
+    const { mode, list } = habMiniList();
+    const sig = habMiniSigOf(mode, list);
+    if (!force && sig === habMiniSig) return;
+    habMiniSig = sig;
+    habMiniDraw();
+  }
+  function habMiniSchedule(ms) {
+    if (habMiniTimer) return;
+    habMiniTimer = setTimeout(() => { habMiniTimer = 0; habMiniTick(); }, ms == null ? 120 : ms);
+  }
+  (function bindHabMini() {
+    const sel = document.getElementById('habMiniMode');
+    const hide = document.getElementById('habMiniHide');
+    const wrap = document.getElementById('habMini');
+    if (sel) sel.addEventListener('change', () => { habMiniSig = ''; habMiniSchedule(0); });
+    if (hide) hide.addEventListener('click', () => {
+      if (!wrap) return;
+      wrap.classList.toggle('collapsed');
+      habMiniSig = '';
+      if (!wrap.classList.contains('collapsed')) habMiniSchedule(0);
+    });
+    habMiniSchedule(400);
+  })();
 
   /* 这一格用哪只蚕：下拉里列出场地里所有实测蚕 */
   function refreshWeaveWormSelect() {
@@ -13269,6 +13447,8 @@ showSplitPreview();
     }
     // r49z-25h：右侧读数按 8Hz 刷（每帧改 DOM 会强制布局，200 格时白白吃掉 10ms+）
     if (__nowR - __driveAt > 120) { __driveAt = __nowR; renderDrive(); }
+    // r49z-29：效果预览每 8 帧对一次签名（相同就 return），参数一变就跟着重画
+    if ((__idleTick & 7) === 0 && habVisible) habMiniTick();
     requestAnimationFrame(frame);
   }
 
@@ -15642,6 +15822,7 @@ showSplitPreview();
           if (buildQ.length) {
             let bi = 0;
             let worstBuild = 0, worstPaint = 0;
+            window.__habRestoring = true;   // 恢复期缩略预览先让路，别跟逐块建图抢主线程
             const stepBuild = () => {
               const t0 = performance.now();
               do {
@@ -15657,7 +15838,9 @@ showSplitPreview();
               if (bi < buildQ.length) setTimeout(stepBuild, 0);
               else {
                 __rt.push(['buildTotal', Math.round(performance.now() - __t), 'worstBuild=' + Math.round(worstBuild), 'worstPaint=' + Math.round(worstPaint)]);
+                window.__habRestoring = false;
                 try { renderList(); } catch (e) {}
+                try { habMiniSig = ''; } catch (e) {}
                 // 建完这刻的画面＝存档里的样子，别被自动保存误判成「用户改了东西」
                 try { lastSaveFp = autoFingerprint(); } catch (e) {}
               }
@@ -15964,6 +16147,11 @@ showSplitPreview();
       sel: (window.__layerSel && window.__layerSel.ids) ? window.__layerSel.ids() : [],
       // r49z-28：上次人在哪一片（描图器 / 蚕室）。回来直接停在同一片，省得以为「块没了」
       at: atHabitatArea() ? 'habitat' : 'tracer',
+      // r49z-29：效果预览的档位与收起状态也跟着走
+      mini: (function () {
+        const w = document.getElementById('habMini');
+        return { mode: habMiniMode(), show: !(w && w.classList.contains('collapsed')) };
+      })(),
       exportUI: exportUIState(),
     };
   }
@@ -17510,6 +17698,14 @@ showSplitPreview();
     try { if (window.__syncHoleUI) window.__syncHoleUI(); } catch (e) {}
     try { if (window.__applyHabView && data.view) window.__applyHabView(data.view); } catch (e) {}
     applyExportUIState(data.exportUI);
+    // r49z-29：效果预览的档位 / 收起状态
+    if (data.mini && typeof data.mini === 'object') {
+      const m = document.getElementById('habMiniMode');
+      if (m && (data.mini.mode === 'all' || data.mini.mode === 'cell')) m.value = data.mini.mode;
+      const w = document.getElementById('habMini');
+      if (w && typeof data.mini.show === 'boolean') w.classList.toggle('collapsed', !data.mini.show);
+      try { habMiniSig = ''; habMiniSchedule(200); } catch (e) {}
+    }
     renderList();
     // 多选与「编辑到哪一格」要等块与图层模块都就位
     setTimeout(() => {

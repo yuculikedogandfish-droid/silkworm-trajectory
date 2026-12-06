@@ -651,3 +651,27 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - **脚本**：`t149_restore_speed.js`（新旧版对照）、`t150_batch_restore.js`、`t151_reopen_speed.js`、`t152_clean_reopen.js`、`t153_restore_breakdown.js`（阶段打点）、`t154_scroll_memory.js`（位置记忆 + 1.5 s/3.7 s 截图）。
 - **坑**：① `page.reload()` 遇 `beforeunload` 会卡死自动化（结果丢失）；测「关掉再打开」要用 `browser.newContext()` + `page.close({runBeforeUnload:false})` + 同 context 新开页面；② 同一 context 里 `localStorage.clear()` 太晚（恢复在 120 ms 就跑完），块会一轮轮累积（64→128→192），必须开新 context；③ `window.__habDebug` 是对象不是函数，`Object.assign({}, …)` 取快照。
 - 三副本 `997,946 B / SHA256 84209E74…`；说明书第 29 节；页脚 r49z-28b。
+
+### 20h. r49z-29：效果预览（缩略）——调孔洞/轮廓时直接看成品
+
+- **需求来源**：用户说「现在的预览只能看路径，没法看孔洞、调整形状」。事实核查：顶部 900×900「蚕吐丝运动预览」画的是路径带 + 格子框（`projectPoint` 带 yaw/tilt 透视），**不是**块的织状；场地主画布与成品预览才是真实渲染（`drawWeave`）。所以不动顶部预览，改在场地右下角加独立缩略。
+- **为什么不能塞进顶部预览**：两套坐标系不兼容——顶部是 mm/px 项目坐标 + 透视（`worldToScreen` + `yaw/tilt` + `persp`），`drawWeave` 内部按线性 `v.px/py` 裁剪；硬映射会出边缘裂缝、孔洞变形、亮度与导出不符。
+- **实现（只加不改）**：
+  - HTML：`#habWorldWrap` 内新增 `.hab-mini#habMini`（标题 + `#habMiniMode`（cell/all）+ `#habMiniHide` + `#habMiniCv` 348² 内部分辨率/CSS 232² + `#habMiniNote`）。
+  - CSS：右下 12px、`z-index:9`；**关键坑**：`.hab-world canvas { position:absolute; inset:0; width:100%; height:100% }` 会把 `#habMiniCv` 也撑满整场并盖住按钮，必须在 `#habMiniCv` 里写 `position:static; inset:auto; max-width:none; max-height:none` 覆盖。
+  - JS（插在 `paintWorld` 之后，同作用域）：`habMiniPick/habMiniBounds/habMiniList/habMiniSigOf/habMiniDraw/habMiniTick/habMiniSchedule`。绘制用**伪造的 v**（`{w,h,s,cx,cy,px,py}` 线性投影）直接调 `drawWeave`，与导出同源；不写第二套近似画法。
+  - 按织满画：绘制时临时把 `a.u=1`（含 `seamGroupFor(a).master`），`try/finally` 一定还原。
+  - 触发：`frame()` 里 `if ((__idleTick & 7) === 0 && habVisible) habMiniTick();`，靠签名（mode + 块几何 + 全局参数 + `JSON(custom)`）去重，不变不画；另有 `habMiniSchedule()` 给切档/展开用。
+  - 成品预览：`syncPreviewUI()` 里 `#habMini.style.display = finalPreview ? 'none' : ''`。
+  - 记忆：`uiSnapshot().mini = { mode, show }`，`applyUiMemory()` 读回（旧工程无该字段则不动）。
+  - 恢复期让路：`window.__habRestoring` 在 `stepBuild` 期间为 true，`habMiniTick` 首行直接 return。
+- **实测（Playwright）**：
+  - 单块 300px + 孔：cell 模式缩略 lit 65201（53.8%），all 模式 25947（21.4%），切档生效。
+  - 拖 `islandR` 把孔从 135→191px：缩略图亮像素 48030→35830（黑洞变大），位置与主画布一致（`z374-mini-hole-grow.png`）。
+  - 64 块：小窗收起帧间隔中位 6.0 ms / p95 28.6；展开整场 6.1 ms / p95 25.9 —— 无可测开销。
+  - 点「开始」进成品预览：`#habMini` display `none`；点画布退出后恢复、内容不变。
+  - 存档 `mini:{mode:'all',show:true}`，新开标签重开：档位 all、展开、孔形 ellipse、编辑态 wv-1 全部还原。
+  - 回归：`t140_memory.js` 全设定往返逐项一致；`t130_hole_drag.js` 孔洞拖拽块不动、整组 −135→−157.63 / 135→112.37；`t153_restore_breakdown.js` 64 块恢复 `worstPaint` 3–4 ms（无 1.5 s 尖峰）。
+- **脚本**：`t160_mini_preview.js`、`t161_mini_live_perf.js`、`t162_mini_vs_preview.js`、`t163_mini_preview_mode.js`。截图 `z370…z376`。
+- **坑**：`.hab-world canvas` 的通配定位会污染新 canvas；`page.click` 会被覆盖层拦截（正是这个 bug 的表现）。测试「关页再开」仍要用新 context，否则 `localStorage.clear()` 太晚、块会累积。
+- 三副本一致（见提交）；说明书第 30 节；页脚 r49z-29。
