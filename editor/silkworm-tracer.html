@@ -4639,7 +4639,7 @@ if (window.parent !== window) {
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
       <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）：</p>
-      <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出分辨率＝取景框（<b id="habExportFollowDims">2240×2240</b>）· 取消勾选可以单独选小尺寸试片</span></label>
+      <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出分辨率＝取景框（当前 <b id="habExportFollowDims">2240×2240</b>）· 取消勾选可以单独选小尺寸试片</span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
           <option value="854x480">854×480（16:9 快）</option>
@@ -4693,6 +4693,18 @@ if (window.parent !== window) {
         <button type="button" id="habCamFit">把块群装进框</button>
         <button type="button" id="habCamReset">取消取景（自动适配）</button>
       </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <label style="flex:0 0 auto">框中心</label>
+        <span style="font-size:11px;opacity:.6;flex:0 0 auto">X</span><input type="text" id="habCamX" inputmode="decimal" title="取景框中心 X（世界单位）" style="width:66px;font-variant-numeric:tabular-nums">
+        <span style="font-size:11px;opacity:.6;flex:0 0 auto">Y</span><input type="text" id="habCamY" inputmode="decimal" title="取景框中心 Y（世界单位）" style="width:66px;font-variant-numeric:tabular-nums">
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <label style="flex:0 0 auto">框宽×高</label>
+        <input type="text" id="habCamW" inputmode="decimal" title="取景框宽（世界单位）。填宽，高按导出比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
+        <span style="opacity:.6;flex:0 0 auto">×</span>
+        <input type="text" id="habCamH" inputmode="decimal" title="取景框高（世界单位）。填高，宽按导出比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
+      </div>
+      <p class="hab-note" style="margin:2px 0 0">可以直接写数字定框（世界单位，和「取景框：… 世界单位」同一套单位）。框的比例＝导出比例：填宽自动算高、填高自动算宽，都不会变形。改数字＝锁成手动取景；想回到跟着块群走，勾上面的框。</p>
       <p class="hab-note" id="habCamInfo">取景框的比例＝上面选的导出分辨率。拖四个角＝缩放取景（比例锁定）；框内默认<b>点选块</b>，要平移取景就勾上「框内拖动＝平移取景」或按住 Alt 拖。框外变暗。成品预览、导出视频、导出帧序列都严格按这个框出图。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span>同时出剪辑副本（半分辨率 · 关键帧 3 秒）</span></label>
       <p class="hab-note" style="margin:2px 0 0">成片按上面的关键帧档位出（平顺、没有亮度起伏）；剪辑副本单独一份、关键帧密，专门拖时间线挑帧。两份共用一次渲染。</p>
@@ -11441,6 +11453,37 @@ showSplitPreview();
     });
     const rs = document.getElementById('habCamReset');
     if (rs) rs.addEventListener('click', () => { habitat.cam = null; habitat.camFollow = true; syncCamUI(); toast('已取消取景：回到「自动适配块群」，并重新跟着块群走。', 'ok'); });
+    /* r49z-35：取景框可以直接写数字定（世界单位）。
+       比例永远是导出比例：填宽推高、填高推宽，所以不会出现「填了 2000×2000 结果被拉扁」。 */
+    let __camTimer = 0;
+    function camCommitNumeric(el) {
+      const base = camPreviewRect();
+      const asp = camAspect();
+      const gv = (id) => parseFloat((document.getElementById(id) || {}).value);
+      let cx = gv('habCamX'), cy = gv('habCamY'), W = gv('habCamW'), H = gv('habCamH');
+      if (!Number.isFinite(cx)) cx = base ? base.x + base.w / 2 : 0;
+      if (!Number.isFinite(cy)) cy = base ? base.y + base.h / 2 : 0;
+      if (el && el.id === 'habCamH' && Number.isFinite(H) && H > 0) W = H * asp;
+      else if (!(Number.isFinite(W) && W > 0)) W = (Number.isFinite(H) && H > 0) ? H * asp : (base ? base.w : 320);
+      W = Math.max(8, Math.min(200000, W));
+      habitat.cam = { x: cx, y: cy, w: W, h: W / asp };
+      habitat.camFollow = false;
+      syncCamUI();
+    }
+    ['habCamX', 'habCamY', 'habCamW', 'habCamH'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('focus', () => { el.dataset.justFocused = '1'; try { el.select(); } catch (e) {} });
+      el.addEventListener('mouseup', () => {
+        if (el.dataset.justFocused) { delete el.dataset.justFocused; try { el.select(); } catch (e) {} }
+      });
+      el.addEventListener('input', () => { clearTimeout(__camTimer); __camTimer = setTimeout(() => camCommitNumeric(el), 420); });
+      el.addEventListener('change', () => { clearTimeout(__camTimer); camCommitNumeric(el); });
+      el.addEventListener('blur', () => { clearTimeout(__camTimer); camCommitNumeric(el); });
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(__camTimer); camCommitNumeric(el); el.blur(); }
+      });
+    });
   }
   function syncCamUI() {
     const box = document.getElementById('habCamShow');
@@ -11449,6 +11492,19 @@ showSplitPreview();
     if (grabBox) grabBox.checked = !!habitat.camGrab;
     const followBox = document.getElementById('habCamFollow');
     if (followBox) followBox.checked = habitat.camFollow !== false;
+    // r49z-35：把当前取景框（锁定的用锁定的，没锁用自动构图）同步到四个数字框
+    (function () {
+      const c0 = camPreviewRect();
+      if (!c0) return;
+      const setNum = (id, v) => {
+        const el = document.getElementById(id);
+        if (el && document.activeElement !== el) el.value = String(Math.round(v * 10) / 10);
+      };
+      setNum('habCamX', c0.x + c0.w / 2);
+      setNum('habCamY', c0.y + c0.h / 2);
+      setNum('habCamW', c0.w);
+      setNum('habCamH', c0.h);
+    })();
     const info = document.getElementById('habCamInfo');
     if (info) {
       const r = ledResolve();
@@ -11484,6 +11540,19 @@ showSplitPreview();
     const live = document.getElementById('habCamLive');
     if (live) {
       const c2 = camPreviewRect();
+      // r49z-35：四个数字框跟着画面实时回填（只在值变了才写，避免每帧搅 DOM）
+      if (c2) {
+        const setN = (id, v) => {
+          const el = document.getElementById(id);
+          if (!el || document.activeElement === el) return;
+          const t = String(Math.round(v * 10) / 10);
+          if (el.value !== t) el.value = t;
+        };
+        setN('habCamX', c2.x + c2.w / 2);
+        setN('habCamY', c2.y + c2.h / 2);
+        setN('habCamW', c2.w);
+        setN('habCamH', c2.h);
+      }
       const rr = ledResolve();
       const follow2 = habitat.camFollow !== false;
       live.textContent = c2
@@ -12016,7 +12085,15 @@ showSplitPreview();
     ctx.restore();
   }
 
+  // r49z-35：主绘制循环里低频把取景框读数回填到数字框（块一加、一拖，框里的数字立刻是当前值）
+  function camReadoutsTick() {
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (now - (window.__camReadAt || 0) < 300) return;
+    window.__camReadAt = now;
+    try { syncCamUI(); } catch (e) {}
+  }
   function paintWorld() {
+    camReadoutsTick();
     weaveRasterBudgetReset();
     fit(world, 1);
     const ctx = world.getContext('2d');
