@@ -4532,6 +4532,7 @@ if (window.parent !== window) {
       <label class="row"><input type="checkbox" id="habGridToggle" checked> 显示场地格线</label>
       <label class="row"><input type="checkbox" id="habHideAllBody"> 隐藏所有蚕体（只留丝）</label>
       <label class="row"><input type="checkbox" id="habHideAllSilk"> 隐藏所有丝迹（只留蚕）</label>
+      <div class="row"><button type="button" id="habShowAll" title="把「隐藏所有蚕体 / 隐藏所有丝迹」以及各图层自己的隐藏一次性关掉">全部显示</button><span class="hab-note" style="margin:0">两条都勾＝场上只剩格线</span></div>
       <label class="row"><input type="checkbox" id="habDimOthers"> 编辑时压暗其余块（默认关＝编辑时也看到导出亮度）</label>
       <label class="row"><input type="checkbox" id="habSnapDrag" checked> 拖动吸附（贴近别人的边/中线自动对齐；按住 Ctrl 临时关）</label>
       <div class="row"><label>吸附强度</label><input type="range" id="habSnapPx" min="3" max="24" step="1" value="9"><span class="hab-note" id="habSnapPxVal" style="margin:0">9 px</span></div>
@@ -12981,13 +12982,38 @@ showSplitPreview();
       habitat.showGrid = !!gridToggle.checked;
     });
     const hideAllBody = document.getElementById('habHideAllBody');
+    const hideAllSilk = document.getElementById('habHideAllSilk');
+    /* r49z-31：这两条是「只留丝 / 只留蚕」，两个都勾＝场上什么都不剩，只剩格线和取景框。
+       这属于显示开关，不进撤销栈（Ctrl+Z 撤不回来），所以这里直接让它们互斥，
+       并留一个「全部显示」当后悔药。 */
+    const showAllLayers = () => {
+      habitat.hideBodies = false;
+      habitat.hideSilkAll = false;
+      (habitat.agents || []).forEach(a => { if (a) { a.hideSilk = false; a.hideBody = false; } });
+      if (hideAllBody) hideAllBody.checked = false;
+      if (hideAllSilk) hideAllSilk.checked = false;
+      renderList();
+      try { window.__studioHabitat && window.__studioHabitat.repaint && window.__studioHabitat.repaint(); } catch (e) {}
+      hint('已恢复显示：蚕体和丝迹都回来了。');
+    };
+    const showAllBtn = document.getElementById('habShowAll');
+    if (showAllBtn) showAllBtn.addEventListener('click', showAllLayers);
     if (hideAllBody) hideAllBody.addEventListener('change', () => {
       habitat.hideBodies = !!hideAllBody.checked;
+      if (habitat.hideBodies && habitat.hideSilkAll) {
+        habitat.hideSilkAll = false;
+        if (hideAllSilk) hideAllSilk.checked = false;
+        hint('「只留丝」和「只留蚕」不能同时开——已自动帮你恢复显示丝迹。若要全恢复，点「全部显示」。');
+      }
       renderList();
     });
-    const hideAllSilk = document.getElementById('habHideAllSilk');
     if (hideAllSilk) hideAllSilk.addEventListener('change', () => {
       habitat.hideSilkAll = !!hideAllSilk.checked;
+      if (habitat.hideSilkAll && habitat.hideBodies) {
+        habitat.hideBodies = false;
+        if (hideAllBody) hideAllBody.checked = false;
+        hint('「只留蚕」和「只留丝」不能同时开——已自动帮你恢复显示蚕体。若要全恢复，点「全部显示」。');
+      }
       renderList();
     });
     // 编辑时是否压暗其余块：默认关（编辑态显示的就是导出亮度）
@@ -17729,6 +17755,13 @@ showSplitPreview();
     }
     if (typeof data.hideSilkAll === 'boolean') {
       habitat.hideSilkAll = data.hideSilkAll;
+      // r49z-31：存档里如果是「蚕体、丝迹都藏」，一开页面就是全黑，谁都找不到原因。
+      // 恢复时把丝迹那条放出来（蚕体保持用户原意），并说明一句。
+      if (habitat.hideSilkAll && habitat.hideBodies) {
+        habitat.hideSilkAll = false;
+        const b = document.getElementById('habHideAllBody'); if (b) b.checked = true;
+        setTimeout(() => { try { hint('存档里「蚕体和丝迹」都藏了，已自动恢复显示丝迹——要全都显示，点左栏「全部显示」。'); } catch (e) {} }, 800);
+      }
       const el = document.getElementById('habHideAllSilk'); if (el) el.checked = habitat.hideSilkAll;
     }
     if (Number.isFinite(data.wormSize)) {

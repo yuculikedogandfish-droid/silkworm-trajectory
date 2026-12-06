@@ -696,3 +696,25 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **坑（新的）**：
 - `t140_memory.js` 里那句合成 `beforeunload` 派发会真的弹出原生对话框，`page.reload()` 随即卡死并把结果一起吞掉——测「关页再开」一律用 `newContext` + `close({runBeforeUnload:false})` + 同 context 新开页面。
 - 改 `a.style` / `a.custom` 之后必须自己 `H.repaint()`；测试里别指望 UI 事件。
+
+### 20j. r49z-31：全黑事故——两条隐藏开关同时开
+
+**用户现象**：想「只留丝 / 只留蚕」，先勾一条，再勾另一条，场地全黑（只剩格线与取景框）；Ctrl+Z 也回不来。
+
+**原因（代码事实）**：`#habHideAllBody` 写 `habitat.hideBodies`，`#habHideAllSilk` 写 `habitat.hideSilkAll`，两者独立；
+`paintWorld` 里 weave 的 `hideSilk = habitat.hideSilkAll || a.hideSilk`、蚕的 `hideBody = habitat.hideBodies || a.hideBody`，
+两条都真 → 一笔都不画。撤销栈只装几何/结构（`pushUndo` 由编辑动作调用），显示开关从来没进去过。
+
+**修法**：
+- 两条互斥：勾一条时若另一条为真，自动取消另一条（含 checkbox 与 habitat 字段），并 `hint` 说明。
+- 新增 `#habShowAll`「全部显示」按钮：清 `hideBodies / hideSilkAll` + 每个 agent 的 `hideSilk / hideBody`，重画 + 提示。
+- 恢复守卫：`applyUiMemory` 里若 `hideBodiesAll && hideSilkAll` 都为真（旧存档），自动把 `hideSilkAll` 放掉，800ms 后 `hint` 一句。
+- 左栏按钮旁写明「两条都勾＝场上只剩格线」。
+
+**实测（Playwright，`t176` / `t178` / `t179`）**：
+- 先勾蚕体、再勾丝迹：第二条把第一条自动取消（body=false, silk=true），画面不再是全黑（亮像素 46878，蚕可见）。
+- 「全部显示」：两条都归零、屏幕亮像素 235930（接近基线 234198–257212，差异为蚕位置/时间所致）。
+- 图层眼睛逐层隐藏两块丝（hidden=2，亮像素 46841）→ 「全部显示」一次恢复（hidden=0，259255）。
+- 旧存档注入 `doc.hideBodiesAll=true & hideSilkAll=true`，重开：body=true / silk=false / 2 块都在 / 亮像素 290766，状态栏出现「存档里…已自动恢复显示丝迹」。
+
+**坑**：图层眼睛是监听 **pointerdown**（`#habAgents` 捕获阶段），`el.click()` 不会触发；测试要 `dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`，且 `renderList()` 会重建 DOM，每点一次要重新 querySelector。
