@@ -4617,7 +4617,8 @@ if (window.parent !== window) {
       <div class="row"><label>屏体分辨率</label>
         <select id="habLedRes">
           <option value="2419x1360">2419×1360（16:9）</option>
-          <option value="2048x1536" selected>2048×1536（4:3 交付）</option>
+          <option value="2240x2240" selected>2240×2240（1:1 作品）</option>
+          <option value="2048x1536">2048×1536（4:3 交付）</option>
           <option value="2093x1573">2093×1573（4:3 屏体理论）</option>
           <option value="2560x1920">2560×1920（4:3 2K）</option>
           <option value="2565x1282">2565×1282（2:1）</option>
@@ -4644,7 +4645,8 @@ if (window.parent !== window) {
           <option value="1920x1080">1920×1080（16:9）</option>
           <option value="1920x1440">1920×1440（4:3）</option>
           <option value="1280x960">1280×960（4:3 快）</option>
-          <option value="2048x1536" selected>2048×1536（4:3 交付）</option>
+          <option value="2240x2240" selected>2240×2240（1:1 作品）</option>
+          <option value="2048x1536">2048×1536（4:3 交付）</option>
           <option value="2093x1573">2093×1573（4:3 屏体理论）</option>
           <option value="2560x1920">2560×1920（4:3 2K）</option>
           <option value="3200x2400">3200×2400（4:3 3K）</option>
@@ -4696,12 +4698,12 @@ if (window.parent !== window) {
         <div style="margin:2px 0 0">
           <label for="habVidW" style="display:block;font-size:12px;line-height:1.5">自定义宽×高（px）</label>
           <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
-            <input type="number" id="habVidW" value="2048" min="320" max="3840" style="width:64px;min-width:64px;flex:0 0 auto">
+            <input type="number" id="habVidW" value="2240" min="320" max="3840" style="width:64px;min-width:64px;flex:0 0 auto">
             <span style="opacity:.6;font-size:12px;flex:0 0 auto">×</span>
-            <input type="number" id="habVidH" value="1536" min="240" max="2880" style="width:64px;min-width:64px;flex:0 0 auto">
+            <input type="number" id="habVidH" value="2240" min="240" max="2880" style="width:64px;min-width:64px;flex:0 0 auto">
           </div>
         </div>
-        <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">4:3 · 2048×1536</p>
+        <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">1:1 · 2240×2240</p>
         <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       </div>
       <p class="hab-note" id="habVidRatioNote">屏体是 4:3（约 3.14 m × 2.36 m）。按 4:3 录，上屏才不会左右加黑边。</p>
@@ -15916,7 +15918,10 @@ showSplitPreview();
       (window.__layerSel && window.__layerSel.ids) ? window.__layerSel.ids().join(',') : '',
       (document.getElementById('habLedRes') || {}).value || '',
       (document.getElementById('habLedFps') || {}).value || '',
-      (document.getElementById('habVidBit') || {}).value || '');
+      (document.getElementById('habVidBit') || {}).value || '',
+      (document.getElementById('habVidW') || {}).value || '',
+      (document.getElementById('habVidH') || {}).value || '',
+      (document.getElementById('habCanvasHeight') || {}).value || '');
     return out.join('|');
   }
   function geomHash(a) {
@@ -16239,6 +16244,15 @@ showSplitPreview();
     };
     canvasHeightInput.addEventListener('input', fitStageHeight);
     window.addEventListener('resize', fitStageHeight);
+    // r49z-33：读档时把上次的「场地高度上限」放回去（滑条 + 实际高度一起）
+    window.__applyStageCap = (v) => {
+      const n = Math.max(460, Math.min(1400, Math.round(Number(v) || 0)));
+      if (!Number.isFinite(n) || n <= 0) return;
+      canvasHeightInput.value = String(n);
+      fitStageHeight();
+      const valEl = document.getElementById('habCanvasHeightVal');
+      if (valEl) valEl.textContent = n + 'px';
+    };
     fitStageHeight();
     // 悬停在两侧栏里滚轮就滚侧栏（滚到头再交还给页面），别把整页带着跑
     ['habLeft', 'habRight'].forEach(id => {
@@ -16358,8 +16372,12 @@ showSplitPreview();
     });
     return out;
   }
+  // r49z-33：读档时置位，避免"恢复宽高"把已选好的预设顶成自定义
+  window.__uiRestoring = false;
   function applyExportUIState(st) {
     if (!st || typeof st !== 'object') return;
+    window.__uiRestoring = true;
+    try {
     EXPORT_UI_IDS.forEach(id => {
       const el = document.getElementById(id);
       if (!el || !(id in st)) return;
@@ -16371,6 +16389,7 @@ showSplitPreview();
         el.dispatchEvent(ev);
       } catch (e) {}
     });
+    } finally { window.__uiRestoring = false; }
   }
   // 一处汇总：所有「不是块的几何、但用户调过」的设定
   function atHabitatArea() {
@@ -16418,6 +16437,12 @@ showSplitPreview();
         return { mode: habMiniMode(), show: !(w && w.classList.contains('collapsed')) };
       })(),
       exportUI: exportUIState(),
+      // r49z-33：场地高度上限（画布这一栏的尺寸）也要记住，刷新别回到默认
+      stageCap: (function () {
+        const el = document.getElementById('habCanvasHeight');
+        const v = el ? parseInt(el.value, 10) : NaN;
+        return Number.isFinite(v) ? Math.max(460, Math.min(1400, v)) : null;
+      })(),
     };
   }
 
@@ -16519,7 +16544,7 @@ showSplitPreview();
   /* ============ 母版导出（P3） ============ */
 
   function ledResolve() {
-    const res = (document.getElementById('habLedRes') || {}).value || '2419x1360';
+    const res = (document.getElementById('habLedRes') || {}).value || '2240x2240';
     // r49z-23：屏体选「自定义」时，直接跟随「自定义宽×高」，这样取景框和你在面板里填的数字永远是同一个比例
     if (res === 'custom') {
       const d = habVidDims();
@@ -16527,7 +16552,7 @@ showSplitPreview();
         frames: Math.max(1, Math.min(3600, parseInt((document.getElementById('habLedFrames') || {}).value, 10) || 900)),
         fps: Math.max(12, Math.min(60, parseInt((document.getElementById('habLedFps') || {}).value, 10) || 30)) };
     }
-    const m = /^(\d+)\s*[xX×]\s*(\d+)$/.exec(res) || [0, 2419, 1360];
+    const m = /^(\d+)\s*[xX×]\s*(\d+)$/.exec(res) || [0, 2240, 2240];
     const frames = Math.max(1, Math.min(3600, parseInt((document.getElementById('habLedFrames') || {}).value, 10) || 900));
     const fps = Math.max(12, Math.min(60, parseInt((document.getElementById('habLedFps') || {}).value, 10) || 30));
     return { w: +m[1], h: +m[2], frames, fps };
@@ -16783,9 +16808,25 @@ showSplitPreview();
       }
       toSel.value = 'custom';
     }
+    /* r49z-33：在「自定义宽×高」里填了数字，就必须真的按这个比例走——
+       以前只改宽高、下拉还停在 2048×1536，取景框就一直按 4:3，刷新后更以为"记忆丢了"。
+       现在：填的数字能对上某一档就选那一档，对不上就切「自定义」；两处下拉一起跟上。 */
+    function resKeyFor(W, H) {
+      const key = W + 'x' + H;
+      if (ledResSel && [...ledResSel.options].some(o => o.value === key)) return key;
+      return 'custom';
+    }
     function syncVidResUI(from) {
-      // 两处分辨率先对齐（from='led' ＝ 这次是屏体那一栏改的）
-      if (from === 'led') mirrorRes(ledResSel, vidResSel);
+      // 两处分辨率先对齐（from='led' ＝ 这次是屏体那一栏改的；'dims' ＝ 这次是宽高改了）
+      if (from === 'dims' && !window.__uiRestoring) {
+        // 注意：这里不能读 habVidDims()——下拉还没切到「自定义」时它读的是预设值，改了等于白改
+        const wi0 = document.getElementById('habVidW'), hi0 = document.getElementById('habVidH');
+        const W0 = Math.max(1, parseInt(wi0 && wi0.value, 10) || 0);
+        const H0 = Math.max(1, parseInt(hi0 && hi0.value, 10) || 0);
+        const k = resKeyFor(W0, H0);
+        if (ledResSel) ledResSel.value = k;
+        if (vidResSel) vidResSel.value = k;
+      } else if (from === 'led') mirrorRes(ledResSel, vidResSel);
       else mirrorRes(vidResSel, ledResSel);
       const custom = vidResSel && vidResSel.value === 'custom';
       if (vidCustomRow) vidCustomRow.style.display = custom ? 'block' : 'none';
@@ -17004,8 +17045,8 @@ showSplitPreview();
     let W, H;
     if (v === 'custom') {
       const wi = document.getElementById('habVidW'), hi = document.getElementById('habVidH');
-      W = parseInt(wi && wi.value, 10) || 2048;
-      H = parseInt(hi && hi.value, 10) || 1536;
+      W = parseInt(wi && wi.value, 10) || 2240;
+      H = parseInt(hi && hi.value, 10) || 2240;
     } else {
       const parts = v.split('x');
       W = parseInt(parts[0], 10) || 1920;
@@ -17970,6 +18011,10 @@ showSplitPreview();
     try { if (window.__syncHoleUI) window.__syncHoleUI(); } catch (e) {}
     try { if (window.__applyHabView && data.view) window.__applyHabView(data.view); } catch (e) {}
     applyExportUIState(data.exportUI);
+    // r49z-33：场地高度上限
+    if (Number.isFinite(data.stageCap)) {
+      try { if (window.__applyStageCap) window.__applyStageCap(data.stageCap); } catch (e) {}
+    }
     // r49z-29：效果预览的档位 / 收起状态
     if (data.mini && typeof data.mini === 'object') {
       const m = document.getElementById('habMiniMode');

@@ -734,3 +734,16 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 - 文件：三副本 `1,022,728 B / BCBDF8CA2605F4F22CEF1C9A73BB3E4DE9335C43CCE0CE599595321ADEDF3A90`；说明书 `2,178,638 B / 5F1F3644A77F820DAFE4087FA4885E0613BAB8D02AE0230B2C8F2188E4CFBE2E`（第 33 节，页脚 r49z-32）。
 - 教训：凡是「点了就看不见东西、且不进撤销栈」的显示状态，一律要么进撤销栈、要么给后悔药、要么在画布上直接说明——别让用户自己猜。
 
+
+### 20l. r49z-33 —— 取景框默认 2240×2240，尺寸记忆修好
+
+- 用户报：每次刷新回到 2048×1536（4:3），改成 2240×2240 也不保留；希望默认就是 2240×2240，且自定义优先级最高。
+- 真因两条：①`#habLedRes` 默认档是 `2048x1536`（HTML 里 selected）；②在 `#habVidW/H` 里填数字时，`syncVidResUI('dims')` 走 `mirrorRes(vidResSel, ledResSel)`，而下拉还停在预设档 → `ledResolve()` 不读宽高，填了等于没填；`habVidDims()` 也只在 `custom` 时读输入框，所以 `dims` 分支读出来还是预设值。
+- 修法：
+  1. 两处下拉加 `<option value="2240x2240" selected>2240×2240（1:1 作品）</option>`；`habVidW/H` 默认 2240；`ledResolve` 兜底改 2240×2240；`habVidDims` 兜底改 2240。
+  2. 新增 `resKeyFor(W,H)`；`syncVidResUI('dims')` 直接读输入框（不用 `habVidDims`），能对上某档就选那档、对不上切 `custom`，两处下拉同步。
+  3. `uiSnapshot()` 增 `stageCap`（`#habCanvasHeight`）；`applyUiMemory` 调 `window.__applyStageCap` 还原；`autoFingerprint` 增 `habVidW/habVidH/habCanvasHeight`，改了必触发自动保存。
+  4. 新增 `window.__uiRestoring` 守卫：`applyExportUIState` 期间不触发 dims→custom，避免读档把用户明确选的预设顶成自定义。
+- 实测（Chromium，关页同 context 重开）：新开＝两处 2240×2240、1:1、输出 2240×2240；填 2000×1200 → 两处变自定义、取景框 1.67:1（532×319 世界单位）；高度上限 600 → 重开仍是 600；选回 2048×1536 → 重开仍是 2048×1536（未被宽高数字抢回）；成品预览读数 `2240×2240 · 1:1`。
+- 文件：`1,025,369 B / 9E5D5C3952491E28E67A587B7D639D4D260BECD2132B956195E083BE3528971D`（三副本一致）；说明书第 34 节，页脚 r49z-33。
+
