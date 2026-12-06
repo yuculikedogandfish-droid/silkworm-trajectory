@@ -4731,6 +4731,7 @@ if (window.parent !== window) {
       <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
       <p class="hab-note" id="habVidStatus">还没录制（逐帧编码，机器忙也不丢帧）。</p>
+      <p class="hab-note" id="habVidAlphaHint" style="margin:4px 0 0">要透明底？这里录出来一定是黑底。<button type="button" id="habVidToAlpha" style="margin-left:4px;padding:0 2px;border:0;background:none;color:#9fd8b4;text-decoration:underline;cursor:pointer;font:inherit">走透明 PNG 序列 →</button></p>
       <h3>网页端导出图片</h3>
       <p class="hab-note">导出当前帧（不含蚕体与手柄）。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExpAlpha" style="flex:0 0 auto"> <span title="只画丝：黑底与块缝不再填，PNG 带透明通道，方便叠在别的画面上">透明底（PNG 只留丝）</span></label>
@@ -17140,6 +17141,7 @@ showSplitPreview();
     on('habFramesZip', () => { ledExportFrameZip(); });
   on('habAlphaVidWebm', () => habAlphaCmdGo('webm'));
   on('habAlphaVidMov', () => habAlphaCmdGo('mov'));
+  on('habVidToAlpha', () => habVidAlphaJump());
     const vidResSel = document.getElementById('habVidRes');
     const vidCustomRow = document.getElementById('habVidCustomRow');
     const vidWInput = document.getElementById('habVidW');
@@ -18006,6 +18008,26 @@ showSplitPreview();
       document.body.removeChild(ta);
       return ok;
     } catch (e) { return false; }
+  }
+
+  function habVidAlphaJump() {
+    const btn = document.getElementById('habAlphaVidWebm');
+    const alphaEl = document.getElementById('habExpAlpha');
+    const fmtEl = document.getElementById('habFramesFmt');
+    if (!btn) return;
+    const box = document.getElementById('habAlphaVidNote') || btn;
+    try { box.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { box.scrollIntoView(); }
+    try { btn.focus({ preventScroll: true }); } catch (e) { /* 老浏览器忽略 */ }
+    // 闪一下：不常驻描边，只是让人知道看哪
+    const old = btn.style.boxShadow;
+    btn.style.transition = 'box-shadow .18s ease';
+    btn.style.boxShadow = '0 0 0 2px #ffd27a';
+    setTimeout(function () { btn.style.boxShadow = old || 'none'; }, 1400);
+    // 只提示，不替用户改设置
+    const needAlpha = !(alphaEl && alphaEl.checked);
+    const needPng = !!(fmtEl && fmtEl.value === 'jpg');
+    toast('透明底：' + (needAlpha ? '先勾「透明底」' : '已勾透明底') + '、' + (needPng ? '帧格式切回 PNG' : '帧格式 PNG') +
+      '，点「导出 PNG 序列（ZIP）」，再用下面两个按钮出命令。', 'ok');
   }
 
   function habAlphaCmdGo(kind) {

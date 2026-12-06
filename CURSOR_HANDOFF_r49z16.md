@@ -937,3 +937,20 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 
 **遗留**：没做「浏览器内直接出透明 WebM」——技术上不可能（见上）；短视频若真要网页内透明，只能出 APNG（体积大、剪映不吃），目前不做。
 
+### 20v. r49z-43 · 录制按钮下面加「要透明底？」引导
+
+**用户要求**：录制按钮旁边加一行小字，点了直接把人引到透明流程。
+
+**做法**
+- HTML：`#habVidStatus` 后面加 `#habVidAlphaHint`（一句「这里录出来一定是黑底」+ 内联链接按钮 `#habVidToAlpha`「走透明 PNG 序列 →」，无边框、下划线、绿色）。
+- `habVidAlphaJump()`：`scrollIntoView({block:'center', behavior:'smooth'})` 到 `#habAlphaVidNote`，`focus()` 到 `#habAlphaVidWebm` 并给 2px 琥珀描边、1.4 s 后撤掉（不常驻，避免视觉噪音）；toast 把当前该改的设置念一遍（勾没勾透明底、帧格式是不是 JPEG）。
+- **不改用户设置**：只提示，不自动勾「透明底」、不自动切 PNG——参数控制权留在操作者手里。
+- 绑定 `on('habVidToAlpha', ...)`。
+
+**实测**：点击后 `#habAlphaVidWebm` 从视口外(btnTop 2937)滚到 716、`document.activeElement.id === 'habAlphaVidWebm'`、`boxShadow` 为 `rgb(255,210,122) 0 0 0 2px`；`habExpAlpha.checked` 仍 false、帧格式仍 png（设置未被改动）；无 pageerror。
+
+**文件**：`1,058,191 B / 9EBD61F9335341545F30E2A9BBE7FC900A1C678B6D5FB6DF63E4BE7964694EAB`（三副本一致）。
+**说明书**：第 43 节末尾补一条 tip，页脚 r49z-43，`2,209,806 B / 1CFFFA348425E3DF2E7664693595CD7E158C6FFED80F265895914BC985455834`。
+
+**踩坑**：`使用说明.html` 的 s43 段是压在一行里的（`</div></section>` 之间没有换行），按「带换行」的锚点替换会断言失败；改锚点后再写。
+
