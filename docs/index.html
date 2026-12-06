@@ -4806,7 +4806,7 @@ if (window.parent !== window) {
         <span class=hab-note style=margin:0 0 2px>无缝相邻衔接：勾选相邻的几块，合成一片连着的织场（块缝不再裁黑边）</span>
         <div class=row><button type=button id=habSeamGo>接成一片</button><button type=button id=habSeamEdge>只去缝</button><button type=button id=habSeamOff>取消无缝</button></div>
         <div class=row><label style="flex:1;display:flex;gap:6px;align-items:center;font-size:12px;color:#9aa"><input type=checkbox id=habSeamFlatten> 混角时先摆正（旋转归零）</label></div>
-        <div class=row><label>组内间隙</label><input type=number id=habSeamGap min=0 max=3000 step=0.01 value=0 style="width:74px"><select id=habSeamGapUnit style="flex:1"><option value=pt>pt</option><option value=mm>mm</option><option value=px>px</option></select><button type=button id=habSeamGapGo style="white-space:nowrap">应用</button></div>
+        <div class=row><label>组内间隙</label><input type=number id=habSeamGap min=0 max=3000 step=0.01 value=0 style="width:74px"><select id=habSeamGapUnit style="flex:1"><option value=pt>pt</option><option value=mm>mm</option><option value=px>px</option></select><button type=button id=habSeamGapGo style="white-space:nowrap">应用</button><button type=button id=habSeamGapBack disabled title="排过之后才可用：把这次排缝之前的位姿整套放回来" style="white-space:nowrap">还原到排缝前</button></div>
         <span class=hab-note style=margin:0 id=habSeamGapNote>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。<br>改数字是<b>实时生效</b>的（停手 0.18 秒就重排一次），不用点应用。<br><b>按组各自排</b>：选中里有几个组就分几堆，每堆自己排，组与组之间不动（不会再整片摊开）。组行上的 <b>⋯</b>（或右键组名）可以只排那一组，选中两个组时还能直接<b>互相贴边 / 居中</b>。</span>
       </div>
       <div class=lay-array>
@@ -10807,21 +10807,21 @@ showSplitPreview();
     return { speed, sway, pauseChance, silkAlpha, version: MODEL };
   }
 
-  function pushUndo() {
-    habitat.undo.push(JSON.stringify({
-      agents: habitat.agents,
-      orphans: habitat.orphans,
-    }));
-    if (habitat.undo.length > 24) habitat.undo.shift();
-    habitat.redo = [];        // 新的改动把"重做"清掉
-    syncHistoryUI();
-  }
-
+  // r49z-40：快照把「编组」也带上——以前只存 agents，撤销几何时组的成员关系留在原地，
+  // 于是「编组编错了 → 撤销」看起来永远回不去。
   function snapshotNow() {
     return JSON.stringify({
       agents: habitat.agents,
       orphans: habitat.orphans,
+      layer: (window.__layerStore && window.__layerStore.dump) ? window.__layerStore.dump() : null,
     });
+  }
+
+  function pushUndo() {
+    habitat.undo.push(snapshotNow());
+    if (habitat.undo.length > 60) habitat.undo.shift();
+    habitat.redo = [];        // 新的改动把"重做"清掉
+    syncHistoryUI();
   }
 
   function restoreSnapshot(json) {
@@ -10843,13 +10843,26 @@ showSplitPreview();
     timelineDirty();
     syncTimelineUI();
     renderList();
+    // 编组也一起回退（r49z-40）
+    if (data.layer && window.__layerStore && window.__layerStore.load) { try { window.__layerStore.load(data.layer); } catch (e) {} }
     syncHistoryUI();
+    // r49z-40：撤销/还原之后如果整批块都落在视野外，自动把视野挪回去。
+    // 以前这时画面是全黑的（只有一句「块在视野外」的提示），看起来像"撤销把东西弄没了"。
+    setTimeout(() => {
+      try {
+        const aud = (window.__habAudit && window.__habAudit()) || null;
+        if (aud && aud.n && aud.off > 0 && !aud.drawn && window.__habFitBlocks) {
+          window.__habFitBlocks();
+          toast('视野已挪回块上（这一步的块都在视野外）。', 'ok');
+        }
+      } catch (e) {}
+    }, 90);
   }
 
   function undoStep() {
     if (!habitat.undo.length) { toast('没有可撤销的改动。', 'err'); return false; }
     habitat.redo.push(snapshotNow());
-    if (habitat.redo.length > 24) habitat.redo.shift();
+    if (habitat.redo.length > 60) habitat.redo.shift();
     restoreSnapshot(habitat.undo.pop());
     toast('已撤销一步（还能重做 ' + habitat.redo.length + ' 步）。', 'ok');
     return true;
@@ -10858,7 +10871,7 @@ showSplitPreview();
   function redoStep() {
     if (!habitat.redo.length) { toast('没有可重做的改动。', 'err'); return false; }
     habitat.undo.push(snapshotNow());
-    if (habitat.undo.length > 24) habitat.undo.shift();
+    if (habitat.undo.length > 60) habitat.undo.shift();
     restoreSnapshot(habitat.redo.pop());
     toast('已重做一步（还能撤销 ' + habitat.undo.length + ' 步）。', 'ok');
     return true;
@@ -15883,9 +15896,11 @@ showSplitPreview();
   document.getElementById('habUndo').addEventListener('click', () => { undoStep(); });
   const habRedoBtn = document.getElementById('habRedo');
   if (habRedoBtn) habRedoBtn.addEventListener('click', () => { redoStep(); });
-  // 快捷键：Ctrl+Z 撤销，Ctrl+Shift+Z / Ctrl+Y 重做。输入框里不抢键。
   window.addEventListener('keydown', (ev) => {
-    if (typingTarget(ev.target)) return;
+    // r49z-40：光标还停在「组内间隙」这类数字框里时，Ctrl+Z 以前被输入框吃掉——
+    // 用户看到的就是「撤销不了」。蚕室自己的参数框一律让给撤销/重做，别的输入框照旧。
+    const inHabField = !!(ev.target && ev.target.closest && ev.target.closest('#habitat'));
+    if (typingTarget(ev.target) && !inHabField) return;
     if (!(ev.ctrlKey || ev.metaKey)) return;
     const k = (ev.key || '').toLowerCase();
     if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); undoStep(); }
@@ -18427,6 +18442,7 @@ showSplitPreview();
   window.__studioHabitat = {
     export: exportHabitat, import: importHabitat, syncMeasured: syncMeasured,
     pushUndo: () => pushUndo(), undoStep: () => undoStep(),
+    snapshot: () => snapshotNow(), restoreSnap: (j) => restoreSnapshot(j),
     weaveRot: (id) => { const a = habitat.agents.find(z => z.id === id); return a ? weaveRotOf(a) : 0; },
     silkCross: () => silkCrossLevel(),
     seamRotAllState: () => seamRotAllOn(),
@@ -20858,6 +20874,7 @@ showSplitPreview();
     if (ws.length >= 2) {
       items.push(['按 ' + spec.val.toFixed(2) + ' ' + spec.unit + ' 只排这一组', () => {
         if (H().pushUndo) H().pushUndo();
+        seamMarkBefore(true);
         const r = seamGapApplyTo(ws, spec.world);
         const st = seamGapStatsParts(ws);
         sig = ''; save(); refresh(true); seamGapLiveNote(r);
@@ -20872,6 +20889,7 @@ showSplitPreview();
         const el = document.getElementById('habSeamGap');
         if (el) el.value = String(num);
         if (H().pushUndo) H().pushUndo();
+        seamMarkBefore(true);
         const r = seamGapApplyTo(ws, seamGapSpec().world);
         const st = seamGapStatsParts(ws);
         sig = ''; save(); refresh(true); seamGapLiveNote(r);
@@ -21009,6 +21027,7 @@ showSplitPreview();
     if (sel.size < 1) { alert('先在列表里勾上要编组的层（两层以上更像 PS 的组）。'); return; }
     const v = prompt('新组叫什么？', '组 ' + (store.groups.length + 1));
     if (v === null) return;
+    const Hq = window.__studioHabitat; if (Hq && Hq.pushUndo) Hq.pushUndo();
     const g = { id: 'g' + Date.now().toString(36), name: (v || '组').trim().slice(0, 24) || '组', open: true };
     store.groups.push(g);
     sel.forEach(id => { store.member[id] = g.id; });
@@ -21016,6 +21035,7 @@ showSplitPreview();
   });
   btn('habLayerUngroup', () => {
     if (!sel.size) { alert('先勾选要解散的层。'); return; }
+    const Hq = window.__studioHabitat; if (Hq && Hq.pushUndo) Hq.pushUndo();
     sel.forEach(id => { delete store.member[id]; });
     save(); sig = ''; render();
   });
@@ -21024,6 +21044,7 @@ showSplitPreview();
     let gid = null;
     sel.forEach(id => { if (store.member[id]) gid = store.member[id]; });
     if (!gid) { alert('这些层都还没编组，直接点「编组所选」就行。'); return; }
+    const Hq = window.__studioHabitat; if (Hq && Hq.pushUndo) Hq.pushUndo();
     sel.forEach(id => { store.member[id] = gid; });
     save(); sig = ''; render();
   });
@@ -21582,6 +21603,7 @@ showSplitPreview();
     const g = seamGapSpec();
     const before = seamGapStatsParts(ws);
     if (H().pushUndo) H().pushUndo();
+    seamMarkBefore(true);
     const r = seamGapApplyTo(ws, g.world);
     const after = seamGapStatsParts(ws);
     save(); sig = ''; refresh(true);
@@ -21596,10 +21618,33 @@ showSplitPreview();
       + (before.overlaps ? '（原本 ' + before.overlaps + ' 处，已推开）' : '') + '。',
       after.overlaps ? 'warn' : 'ok');
   });
+  btn('habSeamGapBack', () => { if (!seamBackToBefore()) say('还没有可还原的排缝记录：先排一次（填数字或点应用）再说。', 'warn'); });
   /* r49z-18：改数字就实时重排 —— 拖时间轴那种"边调边看"的手感。
      每串输入只记一次撤销：离上一次改动超过 0.7s 才算新的一串。
      重排是纯几何（不动 content），25 块约 1ms，可以直接跟手。 */
   let seamGapTimer = 0, seamGapBurst = 0;
+  // r49z-40：排缝是整片几何重排，一次「调数字」只该占一步撤销；
+  // 另外留一份「排缝前」快照，给「还原到排缝前」按钮用（Ctrl+Z 之外的第二条退路）。
+  let seamBefore = null, seamBeforeAt = 0;
+  function seamMarkBefore(force) {
+    const Hq = window.__studioHabitat;
+    if (!Hq || !Hq.snapshot) return;
+    const now = performance.now();
+    if (!force && seamBefore && now - seamBeforeAt < 2500) { seamBeforeAt = now; return; }
+    try { seamBefore = Hq.snapshot(); } catch (e) { return; }
+    seamBeforeAt = now;
+    const b = $('habSeamGapBack');
+    if (b) { b.disabled = false; b.title = '把这次排缝之前的位姿整套放回来（可再撤销/重做）'; }
+  }
+  function seamBackToBefore() {
+    const Hq = window.__studioHabitat;
+    if (!seamBefore || !Hq || !Hq.restoreSnap) return false;
+    if (Hq.pushUndo) Hq.pushUndo();
+    try { Hq.restoreSnap(seamBefore); } catch (e) { return false; }
+    save(); sig = ''; refresh(true); seamGapLiveNote();
+    try { say('已还原到这次排缝之前；想再排回去按 Ctrl+Shift+Z（重做）。', 'ok'); } catch (e) {}
+    return true;
+  }
   function seamGapLiveNote(applied) {
     const el = document.getElementById('habSeamGapNote');
     if (!el) return;
@@ -21627,7 +21672,11 @@ showSplitPreview();
     if (ws.length < 2) { seamGapLiveNote(); return; }
     const g = seamGapSpec();
     const now = performance.now();
-    if (now - seamGapBurst > 700) { if (H().pushUndo) H().pushUndo(); }
+    // 2.5 秒内连续改数字算同一串：整串只记一步撤销（以前 0.7 秒就切一刀，24 步很快被排缝刷空）
+    if (now - seamGapBurst > 2500) {
+      if (H().pushUndo) H().pushUndo();
+      seamMarkBefore(false);
+    }
     seamGapBurst = now;
     const r = seamGapApplyTo(ws, g.world);
     save(); sig = ''; refresh(true);
@@ -21934,6 +21983,7 @@ showSplitPreview();
       gid = groupNew(String(nm || '').trim() || ('组 ' + (store.groups.length + 1)));
       g = store.groups.find(v => v.id === gid);
     }
+    const Hq = window.__studioHabitat; if (Hq && Hq.pushUndo) Hq.pushUndo();
     ok.forEach(id => { store.member[id] = gid; });
     if (!g.open) g.open = true;
     save(); sig = ''; syncGroupSelect(); refresh(true);

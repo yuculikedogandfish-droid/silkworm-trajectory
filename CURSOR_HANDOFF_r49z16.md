@@ -848,3 +848,33 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **说明书**：新增第 40 节，页脚改 `r49z-39`；`2,200,242 B / DEF8F0CF8E44131E89D8435D8CCDA4A13E09C092DC16F6AF1129E8D275E06483`。
 **未做**：4000 之上的尺寸没有开口子（要更大走框选整组缩放）；孔洞在 3000+ 的坐标比例沿用 r49z-37 的比值算法，未单独复测。
 
+### 20s. r49z-40 · 撤销链路修通（排缝 / 编组 / 视野兜底）
+
+**起因**：用户「编组编的有问题之后按了组内间隙，后来它就乱了，Ctrl+Z 也回不去了」。
+
+**查到三个独立原因**：
+1. `window` 的 keydown 有 `if (typingTarget(ev.target)) return;` —— 改完组内间隙光标停在 `#habSeamGap`（`input[type=number]` 也算 typingTarget），**Ctrl+Z 被输入框吃掉**，几何一动没动。实测：改 gap → 焦点在框里按 Ctrl+Z → 位置不变、撤销计数不减。
+2. `seamGapLiveApply` 的 burst 窗口只有 0.7 s，而撤销栈只有 24 步：边试边改几分钟，栈里全是排缝中间态，排缝前那一步被 `shift()` 挤掉。
+3. `pushUndo/snapshotNow` 只序列化 `agents + orphans`，**不含编组**（`store.groups/member`），所以「编组编错」这一步根本不在撤销里。
+
+**改动**：
+- `snapshotNow()` 增加 `layer: window.__layerStore.dump()`；`restoreSnapshot()` 结尾 `__layerStore.load(data.layer)` 把组一起回退（兼容老快照，`data.layer` 为空则跳过）。
+- 撤销/重做深度 24 → 60（三处：pushUndo / undoStep / redoStep）。
+- `__studioHabitat` 追加 `snapshot()`、`restoreSnap(j)`，给图层闭包用。
+- keydown：`inHabField = ev.target.closest('#habitat')`，蚕室参数框内照常走撤销/重做，别处输入框不变。
+- 排缝 burst 窗口 700 → 2500 ms（一串连续调数字只记一步）。
+- 新增 `seamBefore / seamBeforeAt / seamMarkBefore(force) / seamBackToBefore()`：每条排缝路径（应用按钮、组菜单两项、实时输入）在动手前留一份快照；HTML 增加 `#habSeamGapBack`「还原到排缝前」按钮（初始 disabled，排过一次才可点）。
+- 编组类操作前 pushUndo：`habLayerGroup / habLayerUngroup / habLayerMerge / habGrpAddNums`。
+- `restoreSnapshot` 末尾 `setTimeout(90)`：若 `__habAudit()` 显示 `off > 0 && !drawn`，调用 `__habFitBlocks()` 把视野挪回块上并 toast——以前这时画面全黑，看起来像「撤销把东西弄没了」。
+
+**实测**（Playwright 1560×1020）：
+- 焦点在 `#habSeamGap` 按 Ctrl+Z → 位姿回到排缝前，撤销计数 2 → 1。
+- 4×4（16 块）排缝后点「还原到排缝前」→ 坐标逐块一致。
+- 全选 16 块「编组所选」→ `groups=1 / member=16`；Ctrl+Z → `0 / 0`，块仍在。
+- 110 块（11×10）排缝后撤销 → `off` 从 80 → 0（视野自动跟到块上）。
+- 110 块 pushUndo <1 ms、整组重排 28 ms；`check-js` blocks 13 / bad 0；无 pageerror。
+
+**文件**：`docs/index.html` = 两份 editor 副本，`1,049,258 B / E404F1AD7EB1A25A28218770F14573C8DD0E81E8B8C1CD132118DE84AB508DCF`。
+**说明书**：第 41 节，页脚 r49z-40，`2,203,596 B / 1F625139E0FC0106FCD288A509C87C0741D784E1C619F56F9FA42DC1F0B483F2`。
+**未做**：撤销栈不落盘（刷新即清空），所以用户若已刷新，那一次排缝无法回滚；「按编号重排回方阵」的急救按钮没做。
+
