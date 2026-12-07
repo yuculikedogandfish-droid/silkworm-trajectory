@@ -8131,6 +8131,26 @@ showSplitPreview();
     return out;
   }
 
+  // r49z-53（真 bug）：缺口曲线以前直接缓存在缺口对象上（n._curve），pts 变了却不失效，
+  // 于是拖锚点时丝洞和绿色虚线都还停在旧形状——就是「不太跟手、虚线不跟着锚点走」。
+  // 现在缓存带一份锚点签名，点位一动就重算。
+  function notchPtsSig(pts) {
+    let s = pts.length;
+    for (let i = 0; i < pts.length; i++) {
+      s = (Math.imul(s, 31) + Math.round(pts[i].x * 7) + Math.round(pts[i].y * 13)) | 0;
+    }
+    return s;
+  }
+  function notchCurveOf(holder, pts) {
+    const p = pts || (holder && holder.pts);
+    if (!Array.isArray(p) || p.length < 3) return p || [];
+    const sig = notchPtsSig(p);
+    if (Array.isArray(holder._curve) && holder._cs === sig) return holder._curve;
+    holder._curve = weaveNotchCurve(p);
+    holder._cs = sig;
+    return holder._curve;
+  }
+
   // r49z-48/49：一格可有多条缺口；feather＝边口渐隐（世界单位，0＝硬边）
   function allNotchPolys(cell) {
     const out = [];
@@ -8306,7 +8326,7 @@ showSplitPreview();
     const npolys = allNotchPolys(cell);
     for (let ni = 0; ni < npolys.length; ni++) {
       const nch = npolys[ni];
-      const cv = nch._curve || (nch._curve = weaveNotchCurve(nch.pts));
+      const cv = notchCurveOf(nch);
       if (weaveInPoly(cv, x, y) || weavePolyDist(cv, x, y) < m) return false;
       const pd = weavePolyDist(cv, x, y);
       if (featherSkip(pd, nch.feather, x, y, 31 + ni)) return false;
@@ -8322,7 +8342,7 @@ showSplitPreview();
       for (let k = 0; k < cell.holes.length; k++) {
         const h = cell.holes[k];
         if (h.pts) {
-          const cv = h._curve || (h._curve = weaveNotchCurve(h.pts));
+          const cv = notchCurveOf(h);
           if (weaveInPoly(cv, x, y) || weavePolyDist(cv, x, y) < m) return false;
         } else if (holeDistOut(h, x, y) < m) return false;
       }
@@ -8386,7 +8406,7 @@ showSplitPreview();
       d = Math.max(d, -(Math.hypot(x - cell.notch.cx, y - cell.notch.cy) - cell.notch.r));
     }
     if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
-      const cv = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+      const cv = notchCurveOf(cell, cell.notchPts);
       const nd = weavePolyDist(cv, x, y);
       d = Math.max(d, weaveInPoly(cv, x, y) ? nd : -nd);
     }
@@ -8398,7 +8418,7 @@ showSplitPreview();
       for (let k = 0; k < cell.holes.length; k++) {
         const h = cell.holes[k];
         if (h.pts) {
-          const cv = h._curve || (h._curve = weaveNotchCurve(h.pts));
+          const cv = notchCurveOf(h);
           const nd = weavePolyDist(cv, x, y);
           d = Math.max(d, weaveInPoly(cv, x, y) ? nd : -nd);
         } else {
@@ -9347,8 +9367,13 @@ showSplitPreview();
         ? 'p' + h.pts.length + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.x, 0)) + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.y, 0))
         : 'c' + Math.round(h.cx) + ':' + Math.round(h.cy) + ':' + Math.round(h.rx != null ? h.rx : h.r) + ':' + Math.round(h.ry != null ? h.ry : h.r)).join(';')
       : '';
+    // r49z-53：以前只记「几个点 + feather」，拖锚点（点数不变）key 一模一样，撤销/读档能吃到旧织场。
+    // 坐标也进 key：点数 + 两个方向的和，够区分任何真实拖动，又不至于让 key 变得巨长。
     const notchSig = (manual && Array.isArray(manual.notches))
-      ? '|N' + manual.notches.map(n => (n.pts ? n.pts.length : 0) + 'f' + Math.round(n.feather || 0)).join(';')
+      ? '|N' + manual.notches.map(n => (n.pts ? n.pts.length
+        + ':' + Math.round(n.pts.reduce((s2, q) => s2 + q.x, 0))
+        + ':' + Math.round(n.pts.reduce((s2, q) => s2 + q.y, 0)) : 0)
+        + 'f' + Math.round(n.feather || 0)).join(';')
       : '';
     // r49z-52：以前这里只记 feather，孔的位置/半径变了 key 不变 →
     // 撤销、读档、整组缩放之后可能直接吃到旧织场（画面「没变化」）。几何一起进 key。
@@ -9519,12 +9544,15 @@ showSplitPreview();
         for (let k = 0; k < cell.holes.length; k++) {
           const h = cell.holes[k];
           if (!h.pts) continue;
-          const pts = h._curve || (h._curve = weaveNotchCurve(h.pts));
+          const pts = notchCurveOf(h);
           if (weaveInPoly(pts, x, y) || weavePolyDist(pts, x, y) < t) return false;
         }
       }
-      if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
-        const pts = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+      // r49z-53（真 bug）：这里以前只认 cell.notchPts（老的单条缺口），
+      // 手画的多条缺口（notches[]）完全没判 → 丝会留在缺口里、缺口的「洞」里出现碎线。
+      const npolys = allNotchPolys(cell);
+      for (let k = 0; k < npolys.length; k++) {
+        const pts = notchCurveOf(npolys[k]);
         if (weaveInPoly(pts, x, y) || weavePolyDist(pts, x, y) < t) return false;
       }
       return true;
@@ -9537,6 +9565,19 @@ showSplitPreview();
       // 画出来就是一串「重复点」造成的粗线/断线。
       holeCenters.forEach(o => {
         const q = holePushOut(o, x, y, 2.6);
+        if (!q) return;
+        const cc = {
+          x: Math.max(-cwHalf, Math.min(cwHalf, q.x)),
+          y: Math.max(-chHalf, Math.min(chHalf, q.y)),
+        };
+        if (!holeFree(cc.x, cc.y)) return;
+        const d = Math.hypot(cc.x - x, cc.y - y);
+        if (d < bestD) { bestD = d; best = cc; }
+      });
+      // r49z-53（真 bug）：多边形缺口以前没有任何「推回去」的路径，踩到只能整个点丢掉，
+      // 画面上就是缺口边上断成一截一截。现在按最近边走法线推出去，待遇和圆孔一样。
+      allNotchPolys(cell).forEach(nch => {
+        const q = pushPolyOut(notchCurveOf(nch), x, y, 1.6);
         if (!q) return;
         const cc = {
           x: Math.max(-cwHalf, Math.min(cwHalf, q.x)),
@@ -9580,7 +9621,8 @@ showSplitPreview();
         qx = bx; qy = by;
       }
       // 矩形/轮廓收口会把刚推出孔的点又拉回孔里（孔贴着块边时最常见），所以孔洞判定放在最后
-      if (!edgeMargin && (holeCenters.length || cell.notchPts)) {
+      if (!edgeMargin && (holeCenters.length || cell.notchPts
+          || (Array.isArray(cell.notches) && cell.notches.length))) {
         const r = resolveOutOfHoles(qx, qy);
         if (!r) return null;
         qx = r.x; qy = r.y;
@@ -9589,8 +9631,10 @@ showSplitPreview();
     };
     const nearHole = (x, y) => holeCenters.some(o => holeDistOut(o, x, y) < 9)
       || (cell.outline && cell.outline.length >= 3 && weavePolyDist(cell.outline, x, y) < 9)
-      || (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3 && weavePolyDist(cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts)), x, y) < 9)
-      || (Array.isArray(cell.holes) && cell.holes.some(h => h.pts && weavePolyDist(h._curve || (h._curve = weaveNotchCurve(h.pts)), x, y) < 9));
+      || (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3 && weavePolyDist(notchCurveOf(cell, cell.notchPts), x, y) < 9)
+      || (Array.isArray(cell.notches) && cell.notches.some(n => n && Array.isArray(n.pts) && n.pts.length >= 3
+        && weavePolyDist(notchCurveOf(n), x, y) < 9))
+      || (Array.isArray(cell.holes) && cell.holes.some(h => h.pts && weavePolyDist(notchCurveOf(h), x, y) < 9));
     // r49z-14：一根长弦「擦着孔边飞过去」时，两端都不在孔附近，以前就不加密，丝会直接横穿孔洞。
     // 这里补一段判据：线段本身离孔（或缺口多边形）够近就当作要穿洞，照样就地加密、逐点贴回孔缘。
     const segCrossHole = (a, b) => {
@@ -9684,15 +9728,17 @@ showSplitPreview();
         for (let k = 0; k < cell.holes.length; k++) {
           const h = cell.holes[k];
           if (!h.pts) continue;
-          const pts = h._curve || (h._curve = weaveNotchCurve(h.pts));
+          const pts = notchCurveOf(h);
           for (let q = 1; q <= 4; q++) {
             const t = q / 5;
             if (weaveInPoly(pts, A.x + dx * t, A.y + dy * t)) return true;
           }
         }
       }
-      if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
-        const pts = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+      // r49z-53：多条缺口也要扫（以前只扫 notchPts，第 2 条缺口上会留一根横穿的丝）
+      const npAll = allNotchPolys(cell);
+      for (let k = 0; k < npAll.length; k++) {
+        const pts = notchCurveOf(npAll[k]);
         for (let q = 1; q <= 4; q++) {
           const t = q / 5;
           if (weaveInPoly(pts, A.x + dx * t, A.y + dy * t)) return true;
@@ -10753,7 +10799,7 @@ showSplitPreview();
     }
     // 手画的缺口（闭合多边形）：把点推到多边形外面，最近的那条边上
     if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
-      const pts = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+      const pts = notchCurveOf(cell, cell.notchPts);
       const inside = weaveInPoly(pts, x, y);
       const d = weavePolyDist(pts, x, y);
       if (inside || d < p) {
@@ -10783,7 +10829,7 @@ showSplitPreview();
           if (q) keep(q.x, q.y, q.d);
           continue;
         }
-        const pts = h._curve || (h._curve = weaveNotchCurve(h.pts));
+        const pts = notchCurveOf(h);
         const inside = weaveInPoly(pts, x, y);
         const d = weavePolyDist(pts, x, y);
         if (inside || d < p) {
@@ -10832,7 +10878,7 @@ showSplitPreview();
     islands.forEach(isl => test(isl));
     if (cell.notch) test(cell.notch);
     if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
-      const pts = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+      const pts = notchCurveOf(cell, cell.notchPts);
       const inside = weaveInPoly(pts, x, y);
       const d = weavePolyDist(pts, x, y);
       if (inside || d < 6) {
@@ -10861,7 +10907,7 @@ showSplitPreview();
       for (let k = 0; k < cell.holes.length; k++) {
         const h = cell.holes[k];
         if (!h.pts) { test(h); continue; }
-        const pts = h._curve || (h._curve = weaveNotchCurve(h.pts));
+        const pts = notchCurveOf(h);
         const inside = weaveInPoly(pts, x, y);
         const d = weavePolyDist(pts, x, y);
         if (inside || d < 6) {
@@ -14735,13 +14781,16 @@ showSplitPreview();
           }
           if (e.tool === 'notch') {
             pushUndo();
-            const sh = ensureShapeOverride(a, 0, 0);
+            // r49z-53（真 bug）：这里原来写死 0,0，多格块里点第 3 格却把缺口挪到第 1 格，
+            // 当前格子看起来毫无反应。格号归位，局部坐标也要减掉格偏移。
+            const ek0 = e.ix + ',' + e.iy;
+            const sh = ensureShapeOverride(a, e.ix, e.iy);
             if (!sh.notch) sh.notch = { cx: 0, cy: 0, r: Math.min(a.w, a.h) * 0.34 };
-            const nlp = weaveLocal(a, p.x, p.y);
+            const nlp = weaveCellLocal(a, p.x, p.y, e.ix, e.iy);
             sh.notch.cx = Math.max(-a.w / 2, Math.min(a.w / 2, nlp.x));
             sh.notch.cy = Math.max(-a.h / 2, Math.min(a.h / 2, nlp.y));
-            dropWeaveCellCache(a, '0,0');
-            weaveCellContent(a, 0, 0);
+            dropWeaveCellCache(a, ek0);
+            weaveCellContent(a, e.ix, e.iy);
             syncEditNote();
             toast('缺口已移到你点的地方。', 'ok');
             return;
@@ -14772,38 +14821,51 @@ showSplitPreview();
         const dr = weaveEditDraft(e, ek);
         if (e.mode === 'notch') {
           const sh2 = (a.custom && a.custom.shapes && a.custom.shapes[ek]) || null;
-          const pts2 = (sh2 && sh2.notchPts && sh2.notchPts.length >= 3) ? sh2.notchPts
-            : ((weaveCellContent(a, e.ix, e.iy).cell || {}).notchPts || null);
+          const cellNow = weaveCellContent(a, e.ix, e.iy).cell || {};
+          // r49z-53（真 bug）：以前只认 sh2.notchPts 这一条，多条缺口时点第 2、第 3 条的线
+          // 完全没反应，还会顺手开始画一条新缺口。现在把所有缺口都拿来比距离。
+          const polysNow = allNotchPolys(sh2 && (sh2.notches || sh2.notchPts)
+            ? Object.assign({}, cellNow, sh2) : cellNow);
           // 已经有缺口、还没在重画：点在这条线上＝就地插一个锚点（平面软件的老规矩）
-          if (pts2 && pts2.length >= 3 && !dr.length) {
+          if (polysNow.length && !dr.length) {
             const ox2 = a.x + e.ix * a.w, oy2 = a.y + e.iy * a.h;
-            let bi = -1, bd = Infinity, bt = 0.5;
-            for (let i = 0; i < pts2.length; i++) {
-              const q0 = pts2[i], q1 = pts2[(i + 1) % pts2.length];
-              const ax2 = ox2 + q0.x, ay2 = oy2 + q0.y, bx2 = ox2 + q1.x, by2 = oy2 + q1.y;
-              const ex = bx2 - ax2, ey = by2 - ay2, L2 = ex * ex + ey * ey || 1;
-              let t2 = ((p.x - ax2) * ex + (p.y - ay2) * ey) / L2;
-              t2 = Math.max(0, Math.min(1, t2));
-              const dd = Math.hypot(p.x - (ax2 + ex * t2), p.y - (ay2 + ey * t2));
-              if (dd < bd) { bd = dd; bi = i; bt = t2; }
-            }
+            let bi = -1, bni = 0, bd = Infinity, bt = 0.5;
+            polysNow.forEach((poly, ni) => {
+              const pp = poly.pts;
+              if (!pp || pp.length < 3) return;
+              for (let i = 0; i < pp.length; i++) {
+                const q0 = pp[i], q1 = pp[(i + 1) % pp.length];
+                const ax2 = ox2 + q0.x, ay2 = oy2 + q0.y, bx2 = ox2 + q1.x, by2 = oy2 + q1.y;
+                const ex = bx2 - ax2, ey = by2 - ay2, L2 = ex * ex + ey * ey || 1;
+                let t2 = ((p.x - ax2) * ex + (p.y - ay2) * ey) / L2;
+                t2 = Math.max(0, Math.min(1, t2));
+                const dd = Math.hypot(p.x - (ax2 + ex * t2), p.y - (ay2 + ey * t2));
+                if (dd < bd) { bd = dd; bi = i; bt = t2; bni = ni; }
+              }
+            });
             let near = Infinity;
-            pts2.forEach(q => { near = Math.min(near, Math.hypot(p.x - (ox2 + q.x), p.y - (oy2 + q.y))); });
-            if (bd <= 24 / view().s && near > 10 / view().s) {
+            const nearPoly = polysNow[bni];
+            if (nearPoly && nearPoly.pts) {
+              nearPoly.pts.forEach(q => { near = Math.min(near, Math.hypot(p.x - (ox2 + q.x), p.y - (oy2 + q.y))); });
+            }
+            if (bi >= 0 && bd <= 24 / view().s && near > 10 / view().s) {
               pushUndo();
               const sh = ensureShapeOverride(a, e.ix, e.iy);
-              const arr = (sh.notchPts && sh.notchPts.length >= 3) ? sh.notchPts : pts2.map(v2 => ({ x: v2.x, y: v2.y }));
-              sh.notchPts = arr;
+              const arr = ensureNotches(sh);
+              // 目标缺口如果还只活在自动生成的 cell 里，先原样拷一份进覆盖层再改
+              if (!arr[bni] || !Array.isArray(arr[bni].pts) || arr[bni].pts.length < 3) {
+                arr[bni] = { pts: nearPoly.pts.map(v2 => ({ x: v2.x, y: v2.y })), feather: nearPoly.feather || 0 };
+              }
               if (sh.notch) delete sh.notch;
-              const q0 = arr[bi], q1 = arr[(bi + 1) % arr.length];
-              arr.splice(bi + 1, 0, {
+              const q0 = arr[bni].pts[bi], q1 = arr[bni].pts[(bi + 1) % arr[bni].pts.length];
+              arr[bni].pts.splice(bi + 1, 0, {
                 x: q0.x + (q1.x - q0.x) * bt,
                 y: q0.y + (q1.y - q0.y) * bt,
               });
               dropWeaveCellCache(a, ek);
               weaveCellContent(a, e.ix, e.iy);
               // 插完直接进入"拖这个新锚点"，手感跟钢笔工具一样顺
-              habitat.drag = { kind: 'weaveHandle', handle: { kind: 'notchV', vi: bi + 1 } };
+              habitat.drag = { kind: 'weaveHandle', handle: { kind: 'notchV', ni: bni, vi: bi + 1 } };
               syncEditNote();
               hint('在这条线上加了一个锚点，现在直接拖动它就能微调。');
               return;
@@ -15652,6 +15714,8 @@ showSplitPreview();
           if (Number.isFinite(sh.notch.r)) sh.notch.r = Math.max(1, sh.notch.r * Math.sqrt(sx * sy));
         }
         spArr(sh.notchPts);
+        // r49z-53：多条缺口（notches[]）以前没被缩放，整块放大后缺口还留在原来的尺寸上
+        (sh.notches || []).forEach(n => { if (n) spArr(n.pts); });
         spArr(sh.outline);
       });
     }
@@ -16338,7 +16402,7 @@ showSplitPreview();
     });
     // 手画的缺口（闭合多边形）：编辑时用虚线把这一圈显出来（可多条）
     allNotchPolys((sh && (sh.notches || sh)) ? Object.assign({}, c.cell, sh) : c.cell).forEach(nch => {
-      const npCurve = nch._curve || weaveNotchCurve(nch.pts);
+      const npCurve = notchCurveOf(nch);
       if (!Array.isArray(npCurve) || npCurve.length < 3) return;
       ctx.strokeStyle = 'rgba(121,203,182,0.7)';
       ctx.lineWidth = 1.4;

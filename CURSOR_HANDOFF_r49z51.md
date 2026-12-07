@@ -1,6 +1,6 @@
 # 交接给 Cursor · silkworm-trajectory（截至 r49z-51，2026-12-07）
 
-> **已被 `CURSOR_HANDOFF_r49z52.md` 接续**：本文的仓库/三副本/发布流程/坑仍然有效，但孔洞几何已在 r49z-52 重写（椭圆孔形状不对、画面没变化、断线重复线），改孔洞前先读 r49z52。
+> **已被 `CURSOR_HANDOFF_r49z53.md` 接续**：本文的仓库/三副本/发布流程/坑仍然有效，但孔洞几何已在 r49z-52 重写（椭圆孔形状不对、画面没变化、断线重复线），改孔洞前先读 r49z52。
 > `CURSOR_HANDOFF_r49z44.md` 已过期，不要再看。编年史：`CURSOR_HANDOFF_r49z16.md` 的 `### 20a`…`### 20x`。
 > 读完你就能：改代码 → 同步三副本 → `check-js` → API 推送 → `verify-live`。
 
@@ -164,3 +164,4 @@ Get-FileHash docs\index.html, editor\silkworm-tracer.html, "editor\蚕轨迹描�
 3. 块运动是否还要关键帧 A（多段）；当前只做了 C 式「从现在起贴紧」。
 4. 不要把 `test/` 拷进 `docs/`。
 5. 不要默认打开「接成一片」来实现收缝。
+

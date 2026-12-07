@@ -1,6 +1,6 @@
-# 交接 · silkworm-trajectory（r49z-52，2026-12-07）
+# 交接 · silkworm-trajectory（r49z-52 / r49z-53，2026-12-07）
 
-> 接手先读**这一份**。上一份 `CURSOR_HANDOFF_r49z51.md` 的仓库/发布/坑仍然有效，本文只补 r49z-52 这一轮的孔洞修复。
+> 接手先读**这一份**。上一份 `CURSOR_HANDOFF_r49z51.md` 的仓库/发布/坑仍然有效，本文补 r49z-52（孔洞）与 r49z-53（缺口跟手）两轮修复。
 > r49z44 已标过期，不要再看。编年史：`CURSOR_HANDOFF_r49z16.md` 的 `### 20a`…`### 20x`。
 
 ## 1. 这轮在修什么（用户报障原文）
@@ -55,17 +55,49 @@
 
 注意：圆孔不再是**逐位**等于 r49z-51（旧 `segHitsHole` 用 `max+2` 会把孔缘 1～2 单位内的丝判成穿洞并切断，新判据只看真的进孔，所以圆孔的点数变多、碎段变少）。视觉上是更连续，不是回退。
 
-## 5. 改这些时按名找（锚点）
+## 5. r49z-53：缺口拖不动 / 绿虚线不跟锚点
+
+用户原话：「调整缺口的时候不太跟手，绿色虚线没有跟着锚点走」。
+
+根因（`allNotchPolys` 返回的是**覆盖层里那几个缺口对象本体**，`weaveAllowed` 把平滑曲线缓存成 `n._curve`，点位变了缓存不失效）：
+
+1. 拖锚点只改 `pts`，`_curve` 还是上一次的形状 → 丝洞和绿色虚线都停在旧形状，只有白点跟着手走。
+2. 缓存 key 里的 `notchSig` 只记「几个点 + feather」，点数不变时 key 不变 → 撤销 / 读档会吃到旧织场。
+3. 缺口工具点空白挪「圆缺口」写死 `ensureShapeOverride(a, 0, 0)` + `weaveLocal`（块心为原点）→ 多格块里改错格；同一类错在 r49z-52 已给孔洞修过。
+4. 在缺口线上插锚点只认 `sh.notchPts` 一条 → 第 2、3 条缺口上点线毫无反应，还会顺手开始画新缺口。
+5. `holeFree` / `resolveOutOfHoles` / `clampCell` / `nearHole` / `segHitsHole` 只处理 `cell.notchPts`（老的单条缺口），手画的 `notches[]` 完全没判 → 丝会留在缺口里、缺口边上断线，也没有「推回去」只有「丢点」。
+6. 整块缩放（`scaleWeaveOverrides`）没有缩放 `notches[].pts`。
+
+改法：
+
+- 新增 `notchPtsSig` / `notchCurveOf(holder, pts)`：曲线缓存带锚点签名，点位一动立刻重算；所有 `_curve` / `_notchCurve` 的读写都换成它（含绿色虚线预览那处）。
+- `notchSig` 记点坐标和（`长度:Σx:Σy`）。
+- 点空白挪圆缺口：改用 `e.ix/e.iy` + `weaveCellLocal` + 对应格 key。
+- 插锚点：`allNotchPolys` 遍历所有缺口取最近边，写回正确的那一条（`ni`），并把 `ni` 一起挂到新拖拽手柄上。
+- `holeFree` / `resolveOutOfHoles` / `clampCell` / `nearHole` / `segHitsHole` 全部改成遍历 `allNotchPolys`；`resolveOutOfHoles` 用已有的 `pushPolyOut` 把踩进缺口的点推到边外 1.6（以前只能丢点）。
+- 缩放时一起缩 `notches[].pts`。
+
+验收（Playwright，400 格，file://）：
+
+| 项 | 改前 | 改后 |
+|---|---|---|
+| 拖顶点后曲线（曲线最高点 y） | 拖到 -160，曲线仍 -75（冻住） | 拖动过程中即 -162，放手 -171 |
+| 锚点与光标偏差 | — | 0～0.3 px（`handleLocal -80,-170` = 光标） |
+| 缺口里残留的丝点（单条/拖过/两条） | 76 / 99 / — | **0 / 0 / 0**（共 13k～14k 点） |
+| 多条缺口上点线插锚点 | 无反应 | 第 2 条 4→5 点，插在点击处 (100,40) |
+| 撤销拖动 | 形状能回、织场可能吃旧缓存 | 顶点回 -60、曲线回 -79、孔洞同步复原 |
+
+## 6. 改这些时按名找（锚点）
 
 `holeRXY` `holeIsEllipse` `holeNorm` `holeSDF` `holeDistOut` `holePushOut` `holeNormalAt` `weaveAllowed` `resolveOutOfHoles` `holeFree` `clampCell` `segCrossHole` `segHitsHole` `weaveThread` `addIslandAtPoint` `weaveCellLocal` `ensureShapeOverride` `dropWeaveCellCache` `weaveCellContent`（缓存 key：`holesSig` / `notchSig` / `featSig`）。
 
-## 6. 还没做 / 下一轮可以碰
+## 7. 还没做 / 下一轮可以碰
 
 1. **`clampCell` 里 `resolveOutOfHoles` 被 `!edgeMargin` 挡住了**：走「接成一片 / 并集织场」（`cell.edgeMargin > 0`）时不做孔洞回推，孔洞靠 `weaveAllowed` 的采样密度规避。本轮未动（改它会牵动接片缝的既有观感），如果再现"接成一片的块里孔洞有杂线"，从这里查。
 2. 说明书（`docs/使用说明.html`，页脚 r49z-43）从 r49z-45 起就没跟：收缝、镜头板、本节孔洞修复都没写进去。要不要补一节待定。
 3. 圆孔的像素回归没做逐帧比对，只做了几何量与肉眼截图。
 
-## 7. 发布（与 r49z51 简报第 8 节相同）
+## 8. 发布（与 r49z51 简报第 8 节相同）
 
 ```powershell
 $env:PATH='C:\Users\54364\AppData\Local\Programs\MinGit\cmd;'+$env:PATH
@@ -81,3 +113,4 @@ Get-NetTCPConnection -LocalPort 8899 -State Listen | ForEach-Object { Stop-Proce
 Start-Sleep 30
 python tools\verify-live.py
 ```
+
