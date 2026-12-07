@@ -277,6 +277,14 @@
   header .preview-zoom input[type="range"] { width: 88px; accent-color: var(--accent); }
   .hab-top h2 { font-size: 15px; font-weight: 560; letter-spacing: 0.04em; }
   .hab-note { color: #84918D; font-size: 11px; line-height: 1.45; max-width: 640px; }
+  /* r49z-56：丝向四方图（中心＝均衡，往哪边拖哪边更重） */
+  .hab-padrow { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; }
+  .hab-pad { flex: 0 0 auto; width: 104px; height: 104px; border: 1px solid #33404a; border-radius: 8px;
+    background: radial-gradient(circle at 50% 50%, #16202a 0%, #0c1218 100%); cursor: crosshair; }
+  .hab-pad canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .hab-padmeta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .hab-padtag { font-size: 11px; color: #F0B45A; font-variant-numeric: tabular-nums; }
+  .hab-padmeta button { font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #3a3a3a; background: #161616; color: #cdd4cf; cursor: pointer; }
 .hab-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
 .hab-tool { font-size: 11px; padding: 3px 8px; border-radius: 4px; border: 1px solid #3a3a3a; background: #161616; color: #cdd4cf; cursor: pointer; }
 .hab-tool[aria-pressed="true"] { border-color: #f0b45a; color: #f5d3a2; background: #241d12; }
@@ -4562,7 +4570,7 @@ if (window.parent !== window) {
       <label class="row"><input type="checkbox" id="habSnapCoincide" checked> 同尺寸块叠到一半就吸成完全重合</label>
       <h3>丝线与蚕的观感</h3>
       <div class="row"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
-      <div class="row"><label>重复密度</label><input type="range" id="habPathBoost" min="0.5" max="12" step="0.1" value="1"><span class="hab-note" id="habPathBoostVal" style="margin:0">1.0×</span></div>
+      <div class="row"><label>重复密度</label><input type="range" id="habPathBoost" min="0.15" max="12" step="0.1" value="1"><span class="hab-note" id="habPathBoostVal" style="margin:0">1.0×</span></div>
       <div class="row"><label>密度怎么算</label><select id="habDensMode" title="重复密度只是「这一格里的丝总根数」，不改变丝的真丝质感；下面选多出来的丝怎么呈现">
         <option value="swarm" selected>多蚕同时织（默认 · 密度＝同时在织的蚕数）</option>
         <option value="thin">越密越细（不会糊成一片）</option>
@@ -4584,7 +4592,15 @@ if (window.parent !== window) {
       </select></div>
       <div class="row"><label>丝线柔度</label><input type="range" id="habSilkSoft" min="0" max="3" step="1" value="0"><span class="hab-note" id="habSilkSoftVal" style="margin:0">0</span></div>
       <div class="row"><label>丝向均衡</label><input type="range" id="habSilkBalance" min="0" max="1" step="0.05" value="0"><span class="hab-note" id="habSilkBalanceVal" style="margin:0">0.00</span></div>
-      <p class="hab-note"><b>0.00 = 原样</b>：丝路都是一段一段朝同一个方向铺的，撞到块边就压到边上，所以每块总有一角更密、对角发虚（块转过角度后那一角也跟着转，看着就怪）。<b>往上拉＝把一部分丝整段转 180°</b>（起点还在原落点），密的角会分到对面去：<b>0.5</b> 约四分之一反向，<b>1.00</b> 约一半反向（最均匀，两头都密）。只改丝的走向，不改丝量、粗细和亮度。</p>
+      <div class="hab-padrow">
+        <div class="hab-pad"><canvas id="habSilkPad" width="208" height="208"></canvas></div>
+        <div class="hab-padmeta">
+          <div class="hab-padtag" id="habSilkPadTag">均衡 · 两头一样密</div>
+          <div class="hab-note" style="margin:0"><b>往哪边拖，哪一边的丝更重</b>；回中＝均衡。双击方块也能回中。</div>
+          <button type="button" id="habSilkPadReset">回中</button>
+        </div>
+      </div>
+      <p class="hab-note"><b>滑条 = 改多少</b>（0.00 原样，0.5 约四分之一反向，1.00 约一半反向）；<b>四方图 = 往哪边改</b>：点拖到哪一侧，那一侧就更重、对面就被抽薄，拖在正中间是四角一样密。<b>先有强度，方位才生效</b>（强度 0 时四方图不动画面）。只改丝的走向，不改丝量、粗细和亮度；两者都存进工程。</p>
       <div class="row"><label>块角</label><select id="habCornerMode">
         <option value="crisp" selected>方正（补角 + 边口收直）</option>
         <option value="corner">只补角（不收紧边口）</option>
@@ -4850,7 +4866,16 @@ if (window.parent !== window) {
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
-        <div class="row"><label>重复密度</label><input type="range" id="habUnitBoost" min="0.5" max="12" step="0.1" value="1"><span class="hab-adj-val" id="habUnitBoostVal">1.0×</span></div>
+        <div class="row"><label>重复密度</label><input type="range" id="habUnitBoost" min="0.15" max="12" step="0.05" value="1"><span class="hab-adj-val" id="habUnitBoostVal">1.0×</span></div>
+        <div class="row"><label>丝向均衡</label><input type="range" id="habUnitBalance" min="0" max="1" step="0.05" value="0"><span class="hab-adj-val" id="habUnitBalanceVal">0.00</span></div>
+        <div class="hab-padrow">
+          <div class="hab-pad"><canvas id="habUnitPad" width="208" height="208"></canvas></div>
+          <div class="hab-padmeta">
+            <div class="hab-padtag" id="habUnitPadTag">均衡 · 两头一样密</div>
+            <div class="hab-note" style="margin:0">只改选中的这一块；回中＝块内均衡。拖动即转为本块独立设置。</div>
+            <button type="button" id="habUnitPadReset">回中</button>
+          </div>
+        </div>
         <div class="row"><label>丝线粗细</label><input type="range" id="habUnitWidth" min="0.3" max="2.2" step="0.1" value="1"><span class="hab-adj-val" id="habUnitWidthVal">1.0</span></div>
         <div class="row"><label>丝线亮度</label><input type="range" id="habUnitGain" min="0.05" max="2.5" step="0.05" value="1"><span class="hab-adj-val" id="habUnitGainVal">1.00×</span></div>
         <div class="row"><label>丝线观感</label><select id="habUnitMode">
@@ -7886,6 +7911,8 @@ showSplitPreview();
     silkCross: 1,
     // r49y-3：丝向均衡。0 = 原样（丝都朝一个方向铺，撞边堆在同一侧）；>0 = 按比例把一部分丝整段反向
     silkBalance: 0,
+    // r49z-56：丝向四方图。{x,y} 各在 [-1,1]：往哪边拖，哪一边的丝更重；{0,0} = 两头一样密（与旧版逐像素一致）
+    silkBias: { x: 0, y: 0 },
     // r49z-25：块角形态。natural=原样；corner=只补角；crisp=补角+边口收直（默认）
     cornerMode: 'crisp',
     // r49z-25b：边口带强度倍数（0 = 不要那条带，1 = 默认，2 = 最硬）
@@ -8703,6 +8730,47 @@ showSplitPreview();
     const v = Number(habitat.silkBalance);
     return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
   }
+  // r49z-56：丝向四方图。中心＝两头一样密；往哪边拖，哪一边的丝更重（对面被抽薄）。
+  function silkBiasState() {
+    const b = (habitat.silkBias && typeof habitat.silkBias === 'object') ? habitat.silkBias : {};
+    const cl = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.max(-1, Math.min(1, n)) : 0; };
+    let x = cl(b.x), y = cl(b.y);
+    const L = Math.hypot(x, y);
+    if (L > 1) { x /= L; y /= L; }
+    return { x: +x.toFixed(3), y: +y.toFixed(3) };
+  }
+  // 单块覆盖：自己设过就用自己那份，否则跟随全局
+  function unitBalanceOf(a) {
+    const o = (a && a.style) || {};
+    const v = Number(o.silkBalance);
+    if (o.silkBalance != null && Number.isFinite(v)) return Math.max(0, Math.min(1, v));
+    return silkBalanceLevel();
+  }
+  function unitBiasOf(a) {
+    const o = (a && a.style) || {};
+    const b = o.silkBias;
+    if (b && Number.isFinite(Number(b.x)) && Number.isFinite(Number(b.y))) {
+      let x = Math.max(-1, Math.min(1, Number(b.x))), y = Math.max(-1, Math.min(1, Number(b.y)));
+      const L = Math.hypot(x, y);
+      if (L > 1) { x /= L; y /= L; }
+      return { x, y };
+    }
+    return silkBiasState();
+  }
+  /* 四方图 → 这一条丝「整段转 180°」的概率。
+     强度 balK 决定改多少（一半上限，与旧版同口径）；方位 bias 决定往哪边改：
+     丝的原始朝向 u 与 bias 同向 → 概率压到 0（重量留在这一侧），反向 → 概率翻倍（重量挪过来）。
+     bias={0,0} 时逐位等于旧公式 balK*0.5，旧工程一像素不变。 */
+  function silkFlipProb(balK, bias, ux, uy) {
+    const base = balK * 0.5;
+    if (!(base > 0)) return 0;
+    const bx = Number(bias && bias.x) || 0, by = Number(bias && bias.y) || 0;
+    const bl = Math.hypot(bx, by);
+    if (!(bl > 1e-3)) return base;
+    const d = (bx * ux + by * uy) / bl;
+    const w = Math.max(0, Math.min(2, 1 - d * bl * 1.35));
+    return Math.max(0, Math.min(0.98, base * w));
+  }
   function silkCrossLevel() {
     const v = habitat.silkCross;
     const n = Number.isFinite(v) ? v : 1;
@@ -8962,11 +9030,14 @@ showSplitPreview();
        就变成用户说的「原来左下角多、转完右上角多」。
        这里按比例（hash 决定，不是每块都一样）把一部分丝整段转 180°——起点仍在原落点，
        铺的方向相反，密的角落就被摊到对面去；丝量、种子、角度抖动都没变。 */
-    const balK = silkBalanceLevel();
+    const balK = Number.isFinite(cell.balK) ? cell.balK : silkBalanceLevel();
+    const bias = cell.balBias || silkBiasState();
+    const angRaw = (startSpec && Number.isFinite(startSpec.ang) ? startSpec.ang : weaveBandAngle(cell))
+      + (rng() - 0.5) * 0.6 + vi * 0.35;
     // 最高只反一半：全都反向只是把「密的那一头」镜像到对面，还是偏；一半反向才两头都密、中间平
-    const flipAng = (balK > 0 && weaveHash01(bi, 977, seed) < balK * 0.5) ? Math.PI : 0;
-    const baseAng = (startSpec && Number.isFinite(startSpec.ang) ? startSpec.ang : weaveBandAngle(cell))
-      + (rng() - 0.5) * 0.6 + vi * 0.35 + (startSpec ? 0 : flipAng);
+    const flipAng = (startSpec ? 0
+      : (weaveHash01(bi, 977, seed) < balK * 0.5 ? Math.PI : 0));
+    const baseAng = angRaw + flipAng;
     const wob = Math.max(0.6, minWH * 0.003);
     const wallR = minWH * 0.02;
     let cur = [];
@@ -9050,6 +9121,27 @@ showSplitPreview();
       push(px1, py1);
     }
     flush();
+    /* r49z-56：四方图（丝向权重）。
+       只改反向概率没用——丝从老地方起笔，墨还是落在原来那一侧（实测重心只挪 3%，用户看不出）。
+       真正能控制「哪里更重」的是把整条丝连同落点一起搬到对面：绕格心转 180°（形状不变，只是换到对角）。
+       落在「薄」那侧的丝按强度挪过去，落在厚那侧的留着 —— 于是拖到哪边，哪边的墨就涨。
+       bias={0,0} 时这段完全不执行，旧工程与旧观感逐像素一致。 */
+    if (balK > 0) {
+      const bx = Number(bias.x) || 0, by = Number(bias.y) || 0;
+      const bl = Math.hypot(bx, by);
+      if (bl > 0.02) {
+        let mx = 0, my = 0, mn = 0;
+        segs.forEach(sg => sg.forEach(q => { mx += q.x; my += q.y; mn++; }));
+        if (mn > 0) {
+          mx /= mn; my /= mn;
+          const proj = (mx * bx + my * by) / bl;   // >0 = 这条丝的墨已经落在「要更重」的那一侧
+          const near = Math.max(1, Math.min(cell.w, cell.h) * 0.02);
+          if (proj < -near && weaveHash01(bi, 613, seed) < Math.min(1, balK) * 0.92) {
+            segs.forEach(sg => sg.forEach(q => { q.x = -q.x; q.y = -q.y; }));
+          }
+        }
+      }
+    }
     return segs;
   }
 
@@ -9059,7 +9151,8 @@ showSplitPreview();
   // 全局默认存在 habitat.silkDefaults；单元用自己的 style 覆盖，null = 继承。
   const SILK_RANGE = {
     // r49z-6：密度上限放到 12（/3 就是 4 倍密），默认仍是 1，旧工程不受影响
-    pathBoost: { min: 0.5, max: 12.0, def: 1 },
+    // r49z-56：下限 0.5 → 0.15（用户要更疏的「稀丝」档；8 条保底仍在，不会织成空块）
+    pathBoost: { min: 0.15, max: 12.0, def: 1 },
     silkWidth: { min: 0.3, max: 2.2, def: 1 },
     silkGain: { min: 0.05, max: 2.5, def: 1 },   // r49z-17：下限 0.3→0.05，丝真的能压到近乎全黑
     silkSmooth: { min: 0, max: 8, def: 3 },
@@ -9132,7 +9225,8 @@ showSplitPreview();
   // 四项全空 = 跟随全局
   function unitFollowsGlobal(agent) {
     const o = (agent && agent.style) || {};
-    return o.pathBoost == null && o.silkWidth == null && o.silkGain == null && o.silkMode == null;
+    return o.pathBoost == null && o.silkWidth == null && o.silkGain == null && o.silkMode == null
+      && o.silkBalance == null && !(o.silkBias && Number.isFinite(Number(o.silkBias.x)));
   }
 
   // 观感 → 颜色与混合模式（与 silkLook 同一套口径）
@@ -9166,6 +9260,92 @@ showSplitPreview();
     });
   }
 
+  // r49z-56：四方图（全局 / 单块共用一个画法和一套拖动）
+  let SILK_PAD_PAINT = { g: null, u: null };
+  function silkPadNorm(cv, ev) {
+    const r = cv.getBoundingClientRect();
+    let x = ((ev.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
+    let y = ((ev.clientY - r.top) / Math.max(1, r.height)) * 2 - 1;
+    x = Math.max(-1, Math.min(1, x)); y = Math.max(-1, Math.min(1, y));
+    const L = Math.hypot(x, y);
+    if (L > 1) { x /= L; y /= L; }
+    return { x: +x.toFixed(3), y: +y.toFixed(3) };
+  }
+  function silkBiasTag(b) {
+    const r = Math.hypot(b.x, b.y);
+    if (r < 0.06) return '均衡 · 两头一样密';
+    const deg = (Math.atan2(b.y, b.x) * 180 / Math.PI + 360) % 360;
+    return ['右边', '右下', '下边', '左下', '左边', '左上', '上边', '右上'][Math.round(deg / 45) % 8] +
+      '更重 · ' + r.toFixed(2);
+  }
+  function drawSilkPad(cv, bias) {
+    const g = cv.getContext('2d');
+    const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 13;
+    g.clearRect(0, 0, W, H);
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(150,190,215,0.16)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(cx - R, cy); g.lineTo(cx + R, cy);
+    g.moveTo(cx, cy - R); g.lineTo(cx, cy + R);
+    g.stroke();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([5, 6]);
+    g.beginPath(); g.arc(cx, cy, R * 0.5, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = 'rgba(150,190,215,0.38)';
+    const head = (hx, hy, ux, uy) => {
+      const k = 9;
+      g.beginPath();
+      g.moveTo(hx + ux * k, hy + uy * k);
+      g.lineTo(hx - uy * k * 0.62 - ux * k * 0.6, hy + ux * k * 0.62 - uy * k * 0.6);
+      g.lineTo(hx + uy * k * 0.62 - ux * k * 0.6, hy - ux * k * 0.62 - uy * k * 0.6);
+      g.closePath(); g.fill();
+    };
+    head(cx - R - 2, cy, -1, 0); head(cx + R + 2, cy, 1, 0);
+    head(cx, cy - R - 2, 0, -1); head(cx, cy + R + 2, 0, 1);
+    g.strokeStyle = 'rgba(150,190,215,0.34)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(cx - 6, cy); g.lineTo(cx + 6, cy);
+    g.moveTo(cx, cy - 6); g.lineTo(cx, cy + 6);
+    g.stroke();
+    const px = cx + bias.x * R, py = cy + bias.y * R;
+    g.strokeStyle = 'rgba(240,180,90,0.85)';
+    g.lineWidth = 3;
+    g.beginPath(); g.moveTo(cx, cy); g.lineTo(px, py); g.stroke();
+    g.beginPath(); g.arc(px, py, 9, 0, Math.PI * 2); g.fillStyle = 'rgba(240,180,90,1)'; g.fill();
+    g.lineWidth = 2.5; g.strokeStyle = 'rgba(16,20,24,0.9)'; g.stroke();
+  }
+  function bindSilkPad(ids, getBias, setBias) {
+    const cv = document.getElementById(ids.cv);
+    if (!cv) return null;
+    const tag = document.getElementById(ids.tag);
+    const paint = () => {
+      const b = getBias();
+      drawSilkPad(cv, b);
+      if (tag) tag.textContent = silkBiasTag(b);
+    };
+    let drag = false;
+    cv.style.touchAction = 'none';
+    const put = (ev) => { setBias(silkPadNorm(cv, ev)); paint(); };
+    cv.addEventListener('pointerdown', (ev) => {
+      drag = true;
+      try { cv.setPointerCapture(ev.pointerId); } catch (_) {}
+      put(ev);
+      ev.preventDefault();
+    });
+    cv.addEventListener('pointermove', (ev) => { if (drag) put(ev); });
+    const stop = () => { drag = false; };
+    cv.addEventListener('pointerup', stop);
+    cv.addEventListener('pointercancel', stop);
+    cv.addEventListener('dblclick', () => { setBias({ x: 0, y: 0 }); paint(); });
+    const rs = document.getElementById(ids.reset);
+    if (rs) rs.addEventListener('click', () => { setBias({ x: 0, y: 0 }); paint(); });
+    paint();
+    return paint;
+  }
+
   // 左栏四个控件的读数与滑条位置对齐（载入工程 / 初始化时调用）
   function syncSilkControls() {
     const d = silkDefaults();
@@ -9184,6 +9364,7 @@ showSplitPreview();
     setR('habSilkSoft', silkSoftLevel(), 'habSilkSoftVal', String(silkSoftLevel()));
     setR('habSilkCross', silkCrossLevel(), 'habSilkCrossVal', silkCrossLevel().toFixed(2));
     setR('habSilkBalance', silkBalanceLevel(), 'habSilkBalanceVal', silkBalanceLevel().toFixed(2));
+    if (SILK_PAD_PAINT.g) SILK_PAD_PAINT.g();
     { const cmSel = document.getElementById('habCornerMode'); if (cmSel) cmSel.value = weaveCornerMode(); }
     {
       const cfEl = document.getElementById('habCornerFill');
@@ -9373,7 +9554,11 @@ showSplitPreview();
     if (!agent.cache || typeof agent.cache.get !== 'function') agent.cache = new Map();
     // 缓存 key 额外带上密度与丝量；改任一项都必须重织
     const cellKey = ix + ',' + iy;
-    const dens = resolveUnitStyle(agent).pathBoost * unitQuantity(agent);
+    const boostOnly = Math.max(0.01, Number(resolveUnitStyle(agent).pathBoost) || 1);
+    const dens = boostOnly * unitQuantity(agent);
+    // r49z-56：这一格的丝向均衡 / 四方图（块级覆盖优先，否则跟随全局）
+    const unitBal = unitBalanceOf(agent);
+    const unitBias = unitBiasOf(agent);
     const custom = agent.custom || (agent.custom = { walls: {}, paths: {}, shapes: {} });
     if (!custom.shapes) custom.shapes = {};
     const manual = custom.shapes[cellKey];
@@ -9400,7 +9585,8 @@ showSplitPreview();
         + Math.round(i.rx != null ? i.rx : (i.r || 0)) + ',' + Math.round(i.ry != null ? i.ry : (i.r || 0))
         + 'f' + Math.round(i.feather || 0)).join(';')
       : '';
-    const key = cellKey + ',' + dens.toFixed(2) + '|b' + silkBalanceLevel().toFixed(2)
+    const key = cellKey + ',' + dens.toFixed(2) + '|b' + unitBal.toFixed(2)
+      + 'p' + Math.round(unitBias.x * 100) + ',' + Math.round(unitBias.y * 100)
       + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig;
     const hit = agent.cache.get(key);
     if (hit) return hit;
@@ -9409,6 +9595,7 @@ showSplitPreview();
     const cell = {
       edgeMargin: agent.__freeEdge ? Math.max(cell0.w, cell0.h) * 0.25 + 12 : 0,
       w: cell0.w, h: cell0.h, shape: cell0.shape, ix, iy,
+      balK: unitBal, balBias: unitBias,
       notch: manual && 'notch' in manual ? manual.notch : cell0.notch,
       notchPts: manual && manual.notchPts ? manual.notchPts : cell0.notchPts,
       notches: manual && Array.isArray(manual.notches) ? manual.notches : (cell0.notches || null),
@@ -9426,8 +9613,12 @@ showSplitPreview();
     // r49：重复密度真正作用在排数上（0.5 减密 / 3.0 加密），不是只改 alpha
     // r49z-6：滑条放到 12 之后，上限跟着放到 720，否则拉到 12 会静默饱和在 420
     // 多蚕档：密度管的是「这一格同时几只蚕」，丝的总根数跟 1× 一样（不更亮也不更细）
+    // r49z-56h：多蚕档拉到 1× 以下时「同时几只蚕」和「丝的总根数」其实是同一件事——
+    // 蚕少到只剩两三只，别让总根数还按满格算，否则滑到 0.15 画面一根不少（用户要的「更疏」看不出来）。
+    // 所以 1× 以下让密度真正作用在排数上；1× 以上仍按多蚕档的旧口径（丝数不变、只变同时几只）。
+    // 这里只认「重复密度」这一个滑条本身（不乘蚕数）——否则 0.15 × 6 只蚕 = 0.9，稀档根本稀不下来。
     const densMode = habitat.densMode || 'swarm';
-    const densBand = densMode === 'swarm' ? 1 : dens;
+    const densBand = densMode === 'swarm' ? Math.min(1, boostOnly) : dens;
     const bandCount = Math.max(8, Math.min(720, Math.round(n * 7.0 * (0.55 + covN * 1.3) * densBand)));
     const paths = [];
     // 参考图里有整块空着的黑格：按格哈希留缺口（人工编辑过的格不封）
@@ -9475,11 +9666,12 @@ showSplitPreview();
               const r1 = weaveHash01(bC, 191, seed), r2 = weaveHash01(bC, 733, seed), r3 = weaveHash01(bC, 457, seed);
               let jn = 0;
               const jit = () => (weaveHash01(bC + jn * 131, 6151, seed) - 0.5) * Math.max(0.5, minWHc * 0.004) * (jn++ ? 1 : 0);
-              // 离壁距离 1.4–3.6：贴太近会被块边裁掉，太远又填不满角
-              const ins = 1.4 + r1 * 2.2;
+              // r49z-56：离壁距离 1.4–3.6 → 0.55–1.75。以前臂根停在边内两三个像素，
+              // 远看角上还是有一圈「没铺到边」的缝；收口本身在 0.3px，这里贴到 0.55 也不会被裁掉。
+              const ins = 0.55 + r1 * 1.2;
               // 两条臂伸多长（18%–34% 边长）：臂越长，直角越硬
-              const armX = cell.w * (0.18 + r2 * 0.16);
-              const armY = cell.h * (0.18 + r3 * 0.16);
+              const armX = cell.w * (0.20 + r2 * 0.17);
+              const armY = cell.h * (0.20 + r3 * 0.17);
               const L = [];
               const nArm = 7;
               for (let k = 0; k <= nArm; k++) {      // 竖臂：从远处走上来到角
@@ -9497,8 +9689,8 @@ showSplitPreview();
               // 斜插一笔：从角外 22%–32% 斜着扎进角里，把 L 的内侧也补上（圆角变方的关键）
               const D = [];
               const nD = 8;
-              const ax = sxC * (hwC - ins - cell.w * (0.22 + r2 * 0.10));
-              const ay = syC * (hhC - ins - cell.h * (0.22 + r3 * 0.10));
+              const ax = sxC * (hwC - ins - cell.w * (0.19 + r2 * 0.10));
+              const ay = syC * (hhC - ins - cell.h * (0.19 + r3 * 0.10));
               for (let k = 0; k <= nD; k++) {
                 const t = k / nD;
                 D.push({
@@ -9510,6 +9702,54 @@ showSplitPreview();
                 pts: D, seed, b: bC, corner: true,
                 a: (0.13 + weaveHash01(bC, bC + 71, seed) * 0.16) * (0.72 + covN * 0.5) * 0.9 * densK,
               });
+              /* r49z-56b：角尖还是被磨圆——L 臂和斜插都停在离角几个像素的地方，
+                 角尖那一小块只有随机丝偶尔路过。这里补两笔贴边的短丝（横一条、竖一条），
+                 沿着两条边一直走到角尖，角上就有了「直角感」而不是圆弧。 */
+              for (let kT = 0; kT < 2; kT++) {
+                const bT = bandCount + cIdx;
+                cIdx++;
+                const lenT = Math.min(cell.w, cell.h) * (0.085 + weaveHash01(bT, 211, seed) * 0.055);
+                const T = [];
+                const nT = 6;
+                for (let k = 0; k <= nT; k++) {
+                  const t = k / nT;
+                  const off = (weaveHash01(bT + k * 7, 331, seed) - 0.5) * 1.2;
+                  if (kT === 0) T.push({ x: sxC * (hwC - ins) - sxC * lenT * t, y: syC * (hhC - ins) + off });
+                  else T.push({ x: sxC * (hwC - ins) + off, y: syC * (hhC - ins) - syC * lenT * t });
+                }
+                paths.push({
+                  pts: T, seed, b: bT, corner: true,
+                  a: (0.15 + weaveHash01(bT, bT + 31, seed) * 0.18) * (0.72 + covN * 0.5) * 0.95 * densK,
+                });
+              }
+              // r49z-56b：角尖扇形——从角尖附近朝格内散开，把圆角那圈空白填掉
+              // r49z-56g：4 笔全从角尖起 → 角上聚成一个亮点。改成 7 笔，起点沿各自方向内收 1.5–4px，
+              // 角尖不再有一个共同汇聚点，补出来是「一片」而不是「一颗」。
+              // 角尖扇形的笔数跟着「重复密度」走：稀丝档还铺 7 笔，角上就比整块亮一大块，
+              // 屏幕上看不出「稀」。1× 时仍是 7 笔（默认外观不变），0.15 时只留 1 笔。
+              const nFan = Math.max(1, Math.round(7 * Math.min(1, boostOnly)));
+              for (let kF = 0; kF < nFan; kF++) {
+                const bF = bandCount + cIdx;
+                cIdx++;
+                const dirA = Math.atan2(syC, sxC) + (nFan > 1 ? (kF / (nFan - 1) - 0.5) * 1.8 : 0);
+                const lenF = Math.min(cell.w, cell.h) * (0.055 + weaveHash01(bF, 401, seed) * 0.045);
+                const inset = 1.5 + weaveHash01(bF, 881, seed) * 2.5;
+                const x0F = sxC * (hwC - ins) - Math.cos(dirA) * inset;
+                const y0F = syC * (hhC - ins) - Math.sin(dirA) * inset;
+                const F = [];
+                const nF = 5;
+                for (let k = 0; k <= nF; k++) {
+                  const t = k / nF;
+                  F.push({
+                    x: x0F - Math.cos(dirA) * lenF * t + (weaveHash01(bF + k, 97, seed) - 0.5) * 1.2,
+                    y: y0F - Math.sin(dirA) * lenF * t + (weaveHash01(bF + k, 53, seed) - 0.5) * 1.2,
+                  });
+                }
+                paths.push({
+                  pts: F, seed, b: bF, corner: true,
+                  a: (0.09 + weaveHash01(bF, bF + 31, seed) * 0.11) * (0.72 + covN * 0.5) * 0.95 * densK,
+                });
+              }
             }
           }
         }
@@ -10365,7 +10605,8 @@ showSplitPreview();
     const key = agent.seam + '|' + mates.map(a => a.id).join(',') + '|' + Math.round(l) + ',' + Math.round(t) + ','
       + Math.round(w) + ',' + Math.round(h) + '|' + (src.seed >>> 0) + '|' + Math.round((src.tone || 1) * 100)
       + '|' + Math.round((src.coverage || 0.55) * 100) + '|' + Math.round((src.worms || 6)) + '|' + Math.round((src.strata || 1))
-      + '|' + holesKey + '|b' + silkBalanceLevel().toFixed(2) + '|r' + Math.round(th * 1000) + ':' + mates.map(a => Math.round(weaveRotOf(a) * 180 / Math.PI)).join('.');
+      + '|' + holesKey + '|b' + unitBalanceOf(src).toFixed(2)
+      + 'p' + Math.round(unitBiasOf(src).x * 100) + ',' + Math.round(unitBiasOf(src).y * 100) + '|r' + Math.round(th * 1000) + ':' + mates.map(a => Math.round(weaveRotOf(a) * 180 / Math.PI)).join('.');
     // r49z-14：接成一片后「整体织到哪一根」是每帧从各块 u 里取最小的，
     // 以前只在建组那一刻算一次、之后命中缓存就原样返回 → 整组卡在合并时的进度不动。
     // 这里每次命中都刷新一次 u，播放/拖时间轴才真的会继续长。
@@ -11045,7 +11286,10 @@ showSplitPreview();
       + '|' + look.width.toFixed(2) + '|' + gainH.toFixed(2) + '|' + look.mode
       + '|' + (silkBezierOn() ? 'bez' : 'line') + '|s' + silkSoftLevel() + '|p' + pt
       + '|dk' + densK2.toFixed(3) + '|wk' + (content.widthK || 1).toFixed(3)
-      + '|dm' + densMode + '|cn' + weaveCornerMode() + '|cf' + weaveCornerFillMul().toFixed(2);
+      + '|dm' + densMode + '|cn' + weaveCornerMode() + '|cf' + weaveCornerFillMul().toFixed(2)
+      // r49z-56：丝向均衡 / 四方图也决定丝长什么样，必须进位图 key，否则改了丝向还在贴旧位图
+      + '|bl' + unitBalanceOf(agent).toFixed(2)
+      + 'q' + Math.round(unitBiasOf(agent).x * 100) + ',' + Math.round(unitBiasOf(agent).y * 100);
     const key = keyNoW + '|w' + W0;
     // r49z-14：位图缓存以前是「一格里只存一张」。接成一片时 25 块共用同一份并集织场、
     // 但每块的亮度/色调不一样 → 每块都自带一个 key，互相把对方那张挤掉，
@@ -13024,7 +13268,8 @@ showSplitPreview();
       habitat.showHeadDot ? 1 : 0, habitat.cornerMode || '', habitat.edgeMul, habitat.cornerMul,
       habitat.silkDefaults ? JSON.stringify(habitat.silkDefaults) : '',
       // r49z-30：以前只比全局默认，单元自己的样式 / 色调 / 覆盖 / 分层改了，缩略不重画
-      silkBalanceLevel(), silkSoftLevel(), silkCrossLevel(), silkBezierOn() ? 1 : 0, weaveCornerFillMul()];
+      silkBalanceLevel(), silkBiasState().x, silkBiasState().y,
+      silkSoftLevel(), silkCrossLevel(), silkBezierOn() ? 1 : 0, weaveCornerFillMul()];
     list.forEach(a => {
       parts.push(a.id, Math.round(ax(a) * 10), Math.round(ay(a) * 10), a.w, a.h, a.seed, weaveRotOf(a),
         habitat.join && habitat.join.on ? (habitat.join.t0 + '-' + habitat.join.t1 + '-' + habNowSec()) : 'j0',
@@ -13409,6 +13654,11 @@ showSplitPreview();
       panelVal('habUnitGainVal', (uFollow ? '跟随全局 ' : '') + uSt.silkGain.toFixed(2) + '×');
       const unitModeSel = document.getElementById('habUnitMode');
       if (unitModeSel) unitModeSel.value = uFollow ? '' : uSt.silkMode;
+      // r49z-56：这一块的丝向（跟随全局时滑条与四方图显示全局值，读数字借「跟随全局」标出来）
+      const uBal = unitBalanceOf(a);
+      panelSet('habUnitBalance', uBal);
+      panelVal('habUnitBalanceVal', (uFollow ? '跟随全局 ' : '') + uBal.toFixed(2));
+      if (SILK_PAD_PAINT.u) SILK_PAD_PAINT.u();
       // r49：出场与时长
       const orderEl = document.getElementById('habUnitOrder');
       if (orderEl) orderEl.value = String(unitOrderOf(a));
@@ -14065,6 +14315,14 @@ showSplitPreview();
         try { sig = ''; } catch (e) {}
       });
     }
+    SILK_PAD_PAINT.g = bindSilkPad({ cv: 'habSilkPad', tag: 'habSilkPadTag', reset: 'habSilkPadReset' },
+      () => silkBiasState(),
+      (b) => {
+        habitat.silkBias = { x: b.x, y: b.y };
+        invalidateWeaveSilk('content');
+        rewindSim();
+        try { sig = ''; } catch (e) {}
+      });
     const cornerSelEl = document.getElementById('habCornerMode');
     if (cornerSelEl) {
       cornerSelEl.value = weaveCornerMode();
@@ -14140,7 +14398,8 @@ showSplitPreview();
     const unitStylePrep = (a) => {
       if (unitFollowsGlobal(a)) {
         const g = silkDefaults();
-        a.style = { pathBoost: g.pathBoost, silkWidth: g.silkWidth, silkGain: g.silkGain, silkMode: g.silkMode };
+        a.style = { pathBoost: g.pathBoost, silkWidth: g.silkWidth, silkGain: g.silkGain, silkMode: g.silkMode,
+          silkBalance: silkBalanceLevel(), silkBias: silkBiasState() };
       }
     };
     const unitStyleApply = (field, value, kind) => {
@@ -14150,17 +14409,29 @@ showSplitPreview();
       else if (field === 'silkWidth') a.style.silkWidth = silkNum(value, 'silkWidth');
       else if (field === 'silkGain') a.style.silkGain = silkNum(value, 'silkGain');
       else if (field === 'silkMode') a.style.silkMode = silkModeOk(value) || 'silk';
+      else if (field === 'silkBalance') a.style.silkBalance = Math.max(0, Math.min(1, Number(value) || 0));
       invalidateWeaveSilk(kind, a);
       syncRoutePanel();
     };
     bind('habUnitBoost', () => { unitStyleApply('pathBoost', parseFloat(document.getElementById('habUnitBoost').value), 'content'); rewindSim(); });
     bind('habUnitWidth', () => unitStyleApply('silkWidth', parseFloat(document.getElementById('habUnitWidth').value), 'raster'));
     bind('habUnitGain', () => unitStyleApply('silkGain', parseFloat(document.getElementById('habUnitGain').value), 'raster'));
+    bind('habUnitBalance', () => { unitStyleApply('silkBalance', parseFloat(document.getElementById('habUnitBalance').value), 'content'); rewindSim(); });
+    SILK_PAD_PAINT.u = bindSilkPad({ cv: 'habUnitPad', tag: 'habUnitPadTag', reset: 'habUnitPadReset' },
+      () => { const a = chosen(); return (a && a.kind === 'weave') ? unitBiasOf(a) : { x: 0, y: 0 }; },
+      (b) => {
+        const a = chosen(); if (!a || a.kind !== 'weave') return;
+        unitStylePrep(a);
+        a.style.silkBias = { x: b.x, y: b.y };
+        invalidateWeaveSilk('content', a);
+        rewindSim();
+        try { sig = ''; } catch (e) {}
+      });
     const unitModeEl = document.getElementById('habUnitMode');
     if (unitModeEl) unitModeEl.addEventListener('change', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
       if (!unitModeEl.value) {   // 选回「跟随全局」
-        a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null };
+        a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null, silkBalance: null, silkBias: null };
         invalidateWeaveSilk('content', a);
         syncRoutePanel();
         return;
@@ -14171,7 +14442,7 @@ showSplitPreview();
     if (unitFollowEl) unitFollowEl.addEventListener('change', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
       if (unitFollowEl.checked) {
-        a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null };
+        a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null, silkBalance: null, silkBias: null };
       } else {
         unitStylePrep(a);   // 取消跟随：把当前全局值固化成自己的值，画面数值不变
       }
@@ -14181,7 +14452,7 @@ showSplitPreview();
     const unitRestoreEl = document.getElementById('habUnitRestore');
     if (unitRestoreEl) unitRestoreEl.addEventListener('click', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
-      a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null };
+      a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null, silkBalance: null, silkBias: null };
       invalidateWeaveSilk('content', a);
       syncRoutePanel();
       toast('「' + a.id + '」已恢复跟随全局。', 'ok');
@@ -16944,6 +17215,7 @@ showSplitPreview();
       silkSoftUser: !!habitat.silkSoftUser,
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
+      silkBias: silkBiasState(),
       cornerMode: weaveCornerMode(),
       // r49z-25g：存「用户设的值」，不存「当前档位下的生效值」——否则在自然档存档会把 0 写进去
       cornerRim: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerRim) ? habitat.cornerRim : 1))).toFixed(2),
@@ -17069,7 +17341,8 @@ showSplitPreview();
     out.push(habitat.tempC, habitat.humidity, habitat.seed,
       habitat.showGrid ? 1 : 0, habitat.dimOthersWhileEdit ? 1 : 0, habitat.hideBodies ? 1 : 0,
       habitat.hideSilkAll ? 1 : 0, habitat.wormSize, habitat.holeShape, habitat.holeRatio, habitat.densMode,
-      habitat.silkSoft, habitat.silkCross, habitat.silkBalance, silkBezierOn() ? 1 : 0,
+      habitat.silkSoft, habitat.silkCross, habitat.silkBalance,
+      silkBiasState().x + ':' + silkBiasState().y, silkBezierOn() ? 1 : 0,
       habitat.cornerMode, habitat.cornerRim, habitat.cornerFill, habitat.seamRotAll ? 1 : 0, habitat.showHeadDot ? 1 : 0,
       habitat.cam ? (Math.round(habitat.cam.x) + ':' + Math.round(habitat.cam.y) + ':' + Math.round(habitat.cam.w)) : 'auto',
       habitat.camShow ? 1 : 0, habitat.camGrab ? 1 : 0, habitat.camFollow ? 1 : 0,
@@ -17641,6 +17914,7 @@ showSplitPreview();
       silkSoftUser: !!habitat.silkSoftUser,
       silkCross: silkCrossLevel(),
       silkBalance: silkBalanceLevel(),
+      silkBias: silkBiasState(),
       cornerMode: weaveCornerMode(),
       // r49z-25g：存「用户设的值」，不存「当前档位下的生效值」——否则在自然档存档会把 0 写进去
       cornerRim: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerRim) ? habitat.cornerRim : 1))).toFixed(2),
@@ -19145,6 +19419,10 @@ showSplitPreview();
     if (!habitat.silkSoftUser && (habitat.silkSoft === 1 || habitat.silkSoft === 2)) habitat.silkSoft = 0;
     habitat.silkCross = Number.isFinite(data.silkCross) ? Math.max(0, Math.min(1, data.silkCross)) : 1;
     habitat.silkBalance = Number.isFinite(data.silkBalance) ? Math.max(0, Math.min(1, data.silkBalance)) : 0;
+    // r49z-56：老工程没有 silkBias → 回中（与旧版逐像素一致）
+    habitat.silkBias = (data.silkBias && Number.isFinite(Number(data.silkBias.x)) && Number.isFinite(Number(data.silkBias.y)))
+      ? { x: Number(data.silkBias.x), y: Number(data.silkBias.y) } : { x: 0, y: 0 };
+    habitat.silkBias = silkBiasState();
     // r49z-25：老工程没有 cornerMode 字段 → 用默认「方正」
     habitat.cornerMode = (data.cornerMode === 'natural' || data.cornerMode === 'corner' || data.cornerMode === 'crisp')
       ? data.cornerMode : 'crisp';
@@ -19197,6 +19475,7 @@ showSplitPreview();
     if (balEl2) balEl2.value = String(silkBalanceLevel());
     const balLab2 = document.getElementById('habSilkBalanceVal');
     if (balLab2) balLab2.textContent = silkBalanceLevel().toFixed(2);
+    if (SILK_PAD_PAINT.g) SILK_PAD_PAINT.g();
     const crossEl2 = document.getElementById('habSilkCross');
     if (crossEl2) crossEl2.value = String(silkCrossLevel());
     const crossLab = document.getElementById('habSilkCrossVal');
