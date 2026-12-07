@@ -1,6 +1,7 @@
 # 交接给 Cursor · silkworm-trajectory（截至 r49z-51，2026-12-07）
 
-> 接手先读**这一份**。上一份简报是 `CURSOR_HANDOFF_r49z44.md`（仍有效的发布流程、坑、验收标准）。编年史：`CURSOR_HANDOFF_r49z16.md` 的 `### 20a`…`### 20x`。
+> **已被 `CURSOR_HANDOFF_r49z52.md` 接续**：本文的仓库/三副本/发布流程/坑仍然有效，但孔洞几何已在 r49z-52 重写（椭圆孔形状不对、画面没变化、断线重复线），改孔洞前先读 r49z52。
+> `CURSOR_HANDOFF_r49z44.md` 已过期，不要再看。编年史：`CURSOR_HANDOFF_r49z16.md` 的 `### 20a`…`### 20x`。
 > 读完你就能：改代码 → 同步三副本 → `check-js` → API 推送 → `verify-live`。
 
 ## 1. 一句话现状

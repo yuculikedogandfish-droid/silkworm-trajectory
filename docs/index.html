@@ -8225,21 +8225,58 @@ showSplitPreview();
     const rx = holeRXY(h)[0], ry = holeRXY(h)[1];
     return Math.hypot((x - h.cx) / rx, (y - h.cy) / ry);
   }
-  // 到孔缘的近似距离（孔外为正、孔内为负），单位是世界单位
-  function holeDistOut(h, x, y) {
+  // 到孔缘的距离（孔外为正、孔内为负），单位是世界单位
+  // r49z-52：椭圆必须按「真距离」算。以前统一乘 min(rx, ry)，
+  // 长轴方向的距离被缩成 min/rx 倍（72x25 只剩 0.35，26.5x129 只剩 0.2），
+  // 于是丝在长轴两端提前 3–5 倍距离就停住——空洞比画的椭圆大一圈、还四向不对称。
+  // 实测（400 格，72x25 椭圆）：真距离下孔缘到丝的距离应该在 1.6 左右，
+  // 旧算法在长轴两侧是 27–29。
+  function holeSDF(h, x, y) {
     const rx = holeRXY(h)[0], ry = holeRXY(h)[1];
-    return (holeNorm(h, x, y) - 1) * Math.min(rx, ry);
+    if (Math.abs(rx - ry) <= 0.5) return Math.hypot(x - h.cx, y - h.cy) - rx;   // 圆：与旧口径逐位一致
+    const u = (x - h.cx) / rx, v = (y - h.cy) / ry;
+    const nrm = Math.hypot(u, v);
+    if (nrm < 1e-9) return -Math.min(rx, ry);
+    // 归一化场 f = |(u,v)| - 1 的一阶距离：f / |∇f|，在两条轴上都精确
+    const g = Math.hypot(u / rx, v / ry);
+    return (nrm - 1) * nrm / Math.max(1e-9, g);
   }
-  // 把点沿径向外推到孔缘之外 pad 处；已经在外就返回 null
+  function holeDistOut(h, x, y) { return holeSDF(h, x, y); }
+  // 把点沿法线外推到孔缘之外 pad 处；已经在外就返回 null
   function holePushOut(h, x, y, pad) {
     const rx = holeRXY(h)[0], ry = holeRXY(h)[1];
-    const minR = Math.min(rx, ry);
-    const need = 1 + Math.max(0, pad) / Math.max(1e-6, minR);
-    let u = (x - h.cx) / rx, v = (y - h.cy) / ry;
-    const nd = Math.hypot(u, v) || 1e-6;
-    if (nd >= need) return null;
-    const k = need / nd;
-    return { x: h.cx + u * k * rx, y: h.cy + v * k * ry, d: Math.abs((nd - 1) * minR) };
+    const need = Math.max(0, pad || 0);
+    // 圆：沿用老公式（归一化半径放大），保证老工程一像素都不变
+    if (Math.abs(rx - ry) <= 0.5) {
+      const minR = Math.min(rx, ry);
+      const needN = 1 + need / Math.max(1e-6, minR);
+      const u0 = (x - h.cx) / rx, v0 = (y - h.cy) / ry;
+      const nd = Math.hypot(u0, v0) || 1e-6;
+      if (nd >= needN) return null;
+      const k = needN / nd;
+      return { x: h.cx + u0 * k * rx, y: h.cy + v0 * k * ry, d: Math.abs((nd - 1) * minR) };
+    }
+    // 椭圆：按真距离迭代（沿法线走），pad 才是世界单位、四向一致
+    const d0 = holeSDF(h, x, y);
+    if (d0 >= need) return null;
+    let px = x, py = y;
+    for (let i = 0; i < 4; i++) {
+      const d = holeSDF(h, px, py);
+      if (d >= need - 0.05) break;
+      const u = (px - h.cx) / rx, v = (py - h.cy) / ry;
+      let nx = u / rx, ny = v / ry;
+      const L = Math.hypot(nx, ny);
+      if (L < 1e-9) { nx = 1; ny = 0; } else { nx /= L; ny /= L; }
+      const step = Math.max(0.2, need - d + 0.05);
+      px += nx * step; py += ny * step;
+    }
+    const u2 = (px - h.cx) / rx, v2 = (py - h.cy) / ry;
+    const nrm = Math.hypot(u2, v2);
+    if (nrm < 1) {                      // 保底：还在孔里就沿径向推到 1.02 倍
+      const k = 1.02 / (nrm || 1e-9);
+      px = h.cx + u2 * k * rx; py = h.cy + v2 * k * ry;
+    }
+    return { x: px, y: py, d: Math.max(0, Math.abs(d0)) };
   }
   // 孔缘外法线（椭圆的真法线 = 梯度方向）
   function holeNormalAt(h, x, y) {
@@ -8862,12 +8899,13 @@ showSplitPreview();
     for (let t = 0; t < 6; t++) {
       let bad = false;
       for (let ii = 0; ii < islands.length; ii++) {
-        if (Math.hypot(px0 - islands[ii].cx, py0 - islands[ii].cy) < islands[ii].r * 0.55) { bad = true; break; }
+        // r49z-52：椭圆没有 r，旧写法算出 NaN、判断永远为假，丝可能直接从孔心起笔
+        if (holeNorm(islands[ii], px0, py0) < 0.55) { bad = true; break; }
       }
       if (!bad && Array.isArray(cell.holes)) {
         for (let ii = 0; ii < cell.holes.length; ii++) {
           const h = cell.holes[ii];
-          if (!h.pts && Math.hypot(px0 - h.cx, py0 - h.cy) < h.r * 0.55) { bad = true; break; }
+          if (!h.pts && holeNorm(h, px0, py0) < 0.55) { bad = true; break; }
         }
       }
       if (!bad) break;
@@ -9307,13 +9345,17 @@ showSplitPreview();
     const holesSig = extraHoles
       ? '|h' + extraHoles.map(h => h.pts
         ? 'p' + h.pts.length + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.x, 0)) + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.y, 0))
-        : 'c' + Math.round(h.cx) + ':' + Math.round(h.cy) + ':' + Math.round(h.r)).join(';')
+        : 'c' + Math.round(h.cx) + ':' + Math.round(h.cy) + ':' + Math.round(h.rx != null ? h.rx : h.r) + ':' + Math.round(h.ry != null ? h.ry : h.r)).join(';')
       : '';
     const notchSig = (manual && Array.isArray(manual.notches))
       ? '|N' + manual.notches.map(n => (n.pts ? n.pts.length : 0) + 'f' + Math.round(n.feather || 0)).join(';')
       : '';
+    // r49z-52：以前这里只记 feather，孔的位置/半径变了 key 不变 →
+    // 撤销、读档、整组缩放之后可能直接吃到旧织场（画面「没变化」）。几何一起进 key。
     const featSig = (manual && Array.isArray(manual.islands))
-      ? '|F' + manual.islands.map(i => Math.round(i.feather || 0)).join(',')
+      ? '|F' + manual.islands.map(i => Math.round(i.cx) + ',' + Math.round(i.cy) + ','
+        + Math.round(i.rx != null ? i.rx : (i.r || 0)) + ',' + Math.round(i.ry != null ? i.ry : (i.r || 0))
+        + 'f' + Math.round(i.feather || 0)).join(';')
       : '';
     const key = cellKey + ',' + dens.toFixed(2) + '|b' + silkBalanceLevel().toFixed(2)
       + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig;
@@ -9490,6 +9532,21 @@ showSplitPreview();
     const resolveOutOfHoles = (x, y) => {
       if (holeFree(x, y)) return { x, y };
       let best = null, bestD = Infinity;
+      // r49z-52：先按法线把点推到最近一个孔的孔缘外 2.6（世界单位）。
+      // 旧做法只在 48 个环采样点里挑最近的，连续几十个点会吸到同一个采样位，
+      // 画出来就是一串「重复点」造成的粗线/断线。
+      holeCenters.forEach(o => {
+        const q = holePushOut(o, x, y, 2.6);
+        if (!q) return;
+        const cc = {
+          x: Math.max(-cwHalf, Math.min(cwHalf, q.x)),
+          y: Math.max(-chHalf, Math.min(chHalf, q.y)),
+        };
+        if (!holeFree(cc.x, cc.y)) return;
+        const d = Math.hypot(cc.x - x, cc.y - y);
+        if (d < bestD) { bestD = d; best = cc; }
+      });
+      if (best) return best;
       const sample = (o, grow) => {
         const rx = holeRXY(o)[0], ry = holeRXY(o)[1];
         for (let i = 0; i < 48; i++) {
@@ -9542,11 +9599,18 @@ showSplitPreview();
       if (L2 < 1e-9) return false;
       for (let k = 0; k < holeCenters.length; k++) {
         const o = holeCenters[k];
-        const rr = (o.r != null ? o.r : Math.max(o.rx || 0, o.ry || 0)) + 9;
+        const rx = holeRXY(o)[0], ry = holeRXY(o)[1];
+        const rr = Math.max(rx, ry) + 9;
         let t = ((o.cx - a.x) * ex + (o.cy - a.y) * ey) / L2;
         t = Math.max(0, Math.min(1, t));
         const dx = a.x + ex * t - o.cx, dy = a.y + ey * t - o.cy;
-        if (dx * dx + dy * dy < rr * rr) return true;
+        if (dx * dx + dy * dy > rr * rr) continue;      // 包围圆先排除，省算
+        // r49z-52：包围圆只是快速排除，真判据用椭圆距离（沿线段取 5 点）
+        for (let q = 0; q <= 4; q++) {
+          const tq = t + (q - 2) * 0.12;
+          if (tq < 0 || tq > 1) continue;
+          if (holeSDF(o, a.x + ex * tq, a.y + ey * tq) < 9) return true;
+        }
       }
       if (cell.outline || cell.notchPts || (Array.isArray(cell.holes) && cell.holes.some(h => h.pts))) {
         for (let k = 1; k <= 3; k++) {
@@ -9602,12 +9666,19 @@ showSplitPreview();
       if (L2 < 4) return false;
       for (let k = 0; k < holeCenters.length; k++) {
         const o = holeCenters[k];
-        const rr = (o.r != null ? o.r : Math.max(o.rx || 0, o.ry || 0)) - 2;
-        if (rr <= 1) continue;
+        const rx = holeRXY(o)[0], ry = holeRXY(o)[1];
+        const rr = Math.max(1, Math.max(rx, ry) + 2);
         let t = ((o.cx - A.x) * dx + (o.cy - A.y) * dy) / L2;
         t = Math.max(0, Math.min(1, t));
         const ddx = A.x + dx * t - o.cx, ddy = A.y + dy * t - o.cy;
-        if (ddx * ddx + ddy * ddy < rr * rr) return true;
+        if (ddx * ddx + ddy * ddy > rr * rr) continue;   // 包围圆排除
+        // r49z-52：以前拿 max(rx,ry) 当圆半径，长轴方向的丝只要「靠近」就被判成穿洞、
+        // 一刀切成两段（实测同格 82 条丝被切成 199/252 段）。现在只认真的进孔。
+        for (let q = 0; q <= 4; q++) {
+          const tq = t + (q - 2) * 0.12;
+          if (tq < 0 || tq > 1) continue;
+          if (holeSDF(o, A.x + dx * tq, A.y + dy * tq) < -1) return true;
+        }
       }
       if (Array.isArray(cell.holes)) {
         for (let k = 0; k < cell.holes.length; k++) {
@@ -14659,7 +14730,7 @@ showSplitPreview();
         // 形状 / 孔洞 / 缺口：不画线，只认拖手柄；点空白按工具语义加孔 / 挪缺口
         if (!e.mode) {
           if (e.tool === 'hole') {
-            addIslandAtPoint(a, p);
+            addIslandAtPoint(a, p, e.ix, e.iy);   // r49z-52：以前漏传格号，多格块里孔总是落在 (0,0)
             return;
           }
           if (e.tool === 'notch') {
@@ -15625,12 +15696,15 @@ showSplitPreview();
     const key = cx0 + ',' + cy0;
     const sh = ensureShapeOverride(a, cx0, cy0);
     if (!Array.isArray(sh.islands)) sh.islands = [];
-    const nlp = weaveLocal(a, p.x, p.y);
+    // r49z-52：必须减掉格号偏移，否则 4×4 这类多格块里，点第 3 格会把孔加到第 1 格去
+    const nlp = weaveCellLocal(a, p.x, p.y, cx0, cy0);
     const lx = Math.max(-a.w / 2, Math.min(a.w / 2, nlp.x));
     const ly = Math.max(-a.h / 2, Math.min(a.h / 2, nlp.y));
-    const near = sh.islands.find(o => Math.hypot(o.cx - lx, o.cy - ly) < Math.min(a.w, a.h) * 0.12);
+    // 只有点在「已有孔的里面」才算重复。旧判据是按 0.12×格子 的邻近圈，
+    // 自动生成的孔本来就靠中心，点中间想加孔会被直接挡掉——这就是「点了没反应」的主因。
+    const near = sh.islands.find(o => holeNorm(o, lx, ly) < 0.9);
     if (near) {
-      toast('这一点已经有一个孔：拖青圈改大小，右键可删。', 'ok');
+      toast('这一点已经在孔里了：直接拖青圈改大小/位置，右键可删。', 'ok');
       return null;
     }
     if (sh.islands.length >= 8) {
