@@ -4695,6 +4695,11 @@ if (window.parent !== window) {
         <button type="button" id="habCamReset">取消取景（自动适配）</button>
       </div>
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" id="habCamKeyAdd" title="把当前取景框记到模拟时间轴这一秒，导出视频会按关键帧插值">记下这一帧镜头</button>
+        <button type="button" id="habCamKeyDel">删最近镜头键</button>
+        <span class="hab-note" id="habCamKeyList" style="margin:0;font-size:11px">镜头轨道：无</span>
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
         <label style="flex:0 0 auto">框中心</label>
         <span style="font-size:11px;opacity:.6;flex:0 0 auto">X</span><input type="text" id="habCamX" inputmode="decimal" title="取景框中心 X（世界单位）" style="width:66px;font-variant-numeric:tabular-nums">
         <span style="font-size:11px;opacity:.6;flex:0 0 auto">Y</span><input type="text" id="habCamY" inputmode="decimal" title="取景框中心 Y（世界单位）" style="width:66px;font-variant-numeric:tabular-nums">
@@ -4957,6 +4962,7 @@ if (window.parent !== window) {
         <span style="font-size:12px;opacity:.7">px · 留空＝按场地算</span>
       </div>
       <button type="button" id="habAddMosaic">铺块群 5×5（25 块同尺寸）</button>
+      <button type="button" id="habResetGrid" title="按 wv 编号把当前批次（或所选）排回方阵，只复位位置不改尺寸">按编号重排回方阵</button>
       <button type="button" id="habDupUnit">原地复制单元（Ctrl+D）</button>
       <div class="row" style="align-items:center;gap:8px;margin:6px 0 0">
         <label style="font-size:12px;color:#cfe0d5;white-space:nowrap">整组缩放</label>
@@ -5343,11 +5349,19 @@ function onKey(e) {
     return;
   }
   if (mod && e.code === 'KeyZ' && !e.shiftKey) {
+    const worldEl = document.getElementById('habWorld');
+    const wr = worldEl && worldEl.getBoundingClientRect();
+    const habOnScreen = wr && wr.bottom > 80 && wr.top < window.innerHeight - 40;
+    if (habOnScreen) return;
     e.preventDefault();
     undoStroke();
     return;
   }
   if (mod && e.code === 'KeyZ' && e.shiftKey) {
+    const worldEl = document.getElementById('habWorld');
+    const wr = worldEl && worldEl.getBoundingClientRect();
+    const habOnScreen = wr && wr.bottom > 80 && wr.top < window.innerHeight - 40;
+    if (habOnScreen) return;
     e.preventDefault();
     undoLast();
     return;
@@ -7847,6 +7861,9 @@ showSplitPreview();
     camShow: true,
     camGrab: false,
     camFollow: true,          // r49z-13：取景框跟着块群自动适配（手动拖框会关掉它）
+    camTrack: [],             // r49z-50：镜头关键帧 {t,x,y,w}，t＝模拟秒
+    undoKinds: [],
+    redoKinds: [],
     densMode: 'swarm',
     snapDrag: true,
     snapPx: 9,               // r49z-26：吸附阈值（屏幕像素），两处吸附都用它
@@ -8071,6 +8088,35 @@ showSplitPreview();
     return out;
   }
 
+  // r49z-48/49：一格可有多条缺口；feather＝边口渐隐（世界单位，0＝硬边）
+  function allNotchPolys(cell) {
+    const out = [];
+    if (!cell) return out;
+    if (Array.isArray(cell.notches)) {
+      cell.notches.forEach(n => {
+        if (n && Array.isArray(n.pts) && n.pts.length >= 3) out.push(n);
+      });
+    }
+    if (!out.length && Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
+      out.push({ pts: cell.notchPts, _curve: cell._notchCurve, feather: cell.notchFeather || 0 });
+    }
+    return out;
+  }
+  function ensureNotches(sh) {
+    if (!sh.notches) sh.notches = [];
+    if (!sh.notches.length && Array.isArray(sh.notchPts) && sh.notchPts.length >= 3) {
+      sh.notches.push({ pts: sh.notchPts, feather: sh.notchFeather || 0 });
+    }
+    return sh.notches;
+  }
+  function featherSkip(distOut, feather, x, y, salt) {
+    const f = Math.max(0, Number(feather) || 0);
+    if (!(f > 0) || !(distOut < f)) return false;
+    if (distOut <= 0) return true;
+    const u = distOut / f;
+    return weaveHash01(Math.round(x * 4), Math.round(y * 4), salt || 11) > u;
+  }
+
   function weavePolyDist(pts, x, y) {
     let best = Infinity;
     for (let i = 0, n = pts.length; i < n; i++) {
@@ -8176,14 +8222,20 @@ showSplitPreview();
       if (Math.abs(x) > cell.w / 2 - mo + em || Math.abs(y) > cell.h / 2 - mo + em) return false;
     }
     if (cell.notch && Math.hypot(x - cell.notch.cx, y - cell.notch.cy) < cell.notch.r + m) return false;
-    // 手画的缺口：任意闭合多边形（不是圆），内侧与贴边都算不能织
-    if (Array.isArray(cell.notchPts) && cell.notchPts.length >= 3) {
-      const cv = cell._notchCurve || (cell._notchCurve = weaveNotchCurve(cell.notchPts));
+    // 手画的缺口：任意闭合多边形（不是圆），内侧与贴边都算不能织；feather 在外侧渐隐
+    const npolys = allNotchPolys(cell);
+    for (let ni = 0; ni < npolys.length; ni++) {
+      const nch = npolys[ni];
+      const cv = nch._curve || (nch._curve = weaveNotchCurve(nch.pts));
       if (weaveInPoly(cv, x, y) || weavePolyDist(cv, x, y) < m) return false;
+      const pd = weavePolyDist(cv, x, y);
+      if (featherSkip(pd, nch.feather, x, y, 31 + ni)) return false;
     }
     const islands = cell.islands || (cell.island ? [cell.island] : []);
     for (let k = 0; k < islands.length; k++) {
-      if (holeDistOut(islands[k], x, y) < m) return false;
+      const hd = holeDistOut(islands[k], x, y);
+      if (hd < m) return false;
+      if (featherSkip(hd, islands[k].feather, x, y, 71 + k)) return false;
     }
     // 并集织场里带过来的额外孔洞（接成一片：每格自己的圆孔 / 缺口）
     if (Array.isArray(cell.holes)) {
@@ -9214,8 +9266,14 @@ showSplitPreview();
         ? 'p' + h.pts.length + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.x, 0)) + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.y, 0))
         : 'c' + Math.round(h.cx) + ':' + Math.round(h.cy) + ':' + Math.round(h.r)).join(';')
       : '';
+    const notchSig = (manual && Array.isArray(manual.notches))
+      ? '|N' + manual.notches.map(n => (n.pts ? n.pts.length : 0) + 'f' + Math.round(n.feather || 0)).join(';')
+      : '';
+    const featSig = (manual && Array.isArray(manual.islands))
+      ? '|F' + manual.islands.map(i => Math.round(i.feather || 0)).join(',')
+      : '';
     const key = cellKey + ',' + dens.toFixed(2) + '|b' + silkBalanceLevel().toFixed(2)
-      + '|cn' + weaveCornerMode() + 'f1' + holesSig;
+      + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig;
     const hit = agent.cache.get(key);
     if (hit) return hit;
     const seed = (((agent.seed >>> 0) ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263)) ^ 0x9e3779b9) >>> 0;
@@ -9225,6 +9283,7 @@ showSplitPreview();
       w: cell0.w, h: cell0.h, shape: cell0.shape, ix, iy,
       notch: manual && 'notch' in manual ? manual.notch : cell0.notch,
       notchPts: manual && manual.notchPts ? manual.notchPts : cell0.notchPts,
+      notches: manual && Array.isArray(manual.notches) ? manual.notches : (cell0.notches || null),
       islands: manual && manual.islands ? manual.islands : cell0.islands,
       outline: cell0.outline,
       holes: extraHoles,
@@ -9751,6 +9810,49 @@ showSplitPreview();
       + (replaced ? '（上一批 ' + replaced + ' 块已被替换）' : '') + '。', 'ok');
     hint('已铺 ' + n + ' 块（每块花纹不同）。要接成一张：框选全部 → 「接成一片」'
       + (totalNow > 60 ? ' · 共 ' + totalNow + ' 块，块多会变慢。' : ''));
+  }
+
+  function weaveIdNum(id) {
+    const m = String(id || '').match(/(\d+)\s*$/);
+    return m ? parseInt(m[1], 10) : 1e9;
+  }
+  function resetWeaveGrid() {
+    const weaves = habitat.agents.filter(a => a.kind === 'weave');
+    if (!weaves.length) { toast('场上没有织网单元。', 'err'); return; }
+    let ids = [];
+    try { ids = (window.__layerSel && window.__layerSel.ids) ? window.__layerSel.ids() : []; } catch (e) { ids = []; }
+    let list = weaves;
+    if (ids && ids.length >= 2) {
+      const pick = weaves.filter(a => ids.indexOf(a.id) >= 0);
+      if (pick.length) list = pick;
+    } else {
+      const batches = [];
+      weaves.forEach(x => { if (x.mosaicBatch && batches.indexOf(x.mosaicBatch) < 0) batches.push(x.mosaicBatch); });
+      if (batches.length) {
+        const last = batches[batches.length - 1];
+        const grp = weaves.filter(x => x.mosaicBatch === last);
+        if (grp.length >= 2) list = grp;
+      }
+    }
+    list = list.slice().sort((a, b) => weaveIdNum(a.id) - weaveIdNum(b.id));
+    const n = list.length;
+    const cols = Math.max(1, Math.round(Math.sqrt(n)));
+    const rows = Math.ceil(n / cols);
+    pushUndo('重排方阵');
+    list.forEach((a, i) => {
+      if (a.mosaicHome && Number.isFinite(a.mosaicHome.x) && Number.isFinite(a.mosaicHome.y)) {
+        a.x = a.mosaicHome.x;
+        a.y = a.mosaicHome.y;
+        return;
+      }
+      const tile = Math.max(40, Number(a.w) || 100);
+      const gap = 8;
+      const c = i % cols, r = Math.floor(i / cols);
+      a.x = (c - (cols - 1) / 2) * (tile + gap);
+      a.y = (r - (rows - 1) / 2) * (tile + gap);
+    });
+    renderList();
+    toast(n + ' 块已按编号排回方阵（只复位位置，尺寸没动）。Ctrl+Z 可撤。', 'ok');
   }
 
   /* ===== r49u 织网单元旋转：绕自身中心转，角度存在 agent.rot 上（0 = 不转）===== */
@@ -10818,13 +10920,27 @@ showSplitPreview();
       agents: habitat.agents,
       orphans: habitat.orphans,
       layer: (window.__layerStore && window.__layerStore.dump) ? window.__layerStore.dump() : null,
+      cam: habitat.cam,
+      camFollow: habitat.camFollow,
+      camTrack: habitat.camTrack,
+      selected: habitat.selected,
+      weaveEdit: habitat.weaveEdit ? {
+        agentId: habitat.weaveEdit.agentId, ix: habitat.weaveEdit.ix, iy: habitat.weaveEdit.iy,
+        tool: habitat.weaveEdit.tool, mode: habitat.weaveEdit.mode,
+      } : null,
     });
   }
 
-  function pushUndo() {
+  function pushUndo(kind) {
     habitat.undo.push(snapshotNow());
-    if (habitat.undo.length > 60) habitat.undo.shift();
+    habitat.undoKinds = habitat.undoKinds || [];
+    habitat.undoKinds.push(kind || '改动');
+    if (habitat.undo.length > 60) {
+      habitat.undo.shift();
+      habitat.undoKinds.shift();
+    }
     habitat.redo = [];        // 新的改动把"重做"清掉
+    habitat.redoKinds = [];
     syncHistoryUI();
   }
 
@@ -10836,8 +10952,11 @@ showSplitPreview();
     if (window.__scaleReset) { try { window.__scaleReset(); } catch (e) {} }
     habitat.agents = data.agents || [];
     habitat.orphans = data.orphans || [];
-    habitat.selected = null;
-    habitat.weaveEdit = null;
+    if ('cam' in data) habitat.cam = data.cam;
+    if ('camFollow' in data) habitat.camFollow = data.camFollow;
+    if ('camTrack' in data) habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
+    habitat.selected = data.selected || null;
+    habitat.weaveEdit = data.weaveEdit || null;
     habitat.drag = null;
     habitat.newOutline = null;
     habitat.agents.forEach(a => {
@@ -10866,17 +10985,26 @@ showSplitPreview();
   function undoStep() {
     if (!habitat.undo.length) { toast('没有可撤销的改动。', 'err'); return false; }
     habitat.redo.push(snapshotNow());
-    if (habitat.redo.length > 60) habitat.redo.shift();
+    habitat.redoKinds = habitat.redoKinds || [];
+    habitat.redoKinds.push('重做');
+    if (habitat.redo.length > 60) { habitat.redo.shift(); habitat.redoKinds.shift(); }
+    const kind = (habitat.undoKinds && habitat.undoKinds.pop()) || '改动';
     restoreSnapshot(habitat.undo.pop());
-    toast('已撤销一步（还能重做 ' + habitat.redo.length + ' 步）。', 'ok');
+    try { if (typeof syncCamUI === 'function') syncCamUI(); } catch (e) {}
+    try { if (typeof syncCamTrackUI === 'function') syncCamTrackUI(); } catch (e) {}
+    toast('已撤销：' + kind + '（还能重做 ' + habitat.redo.length + ' 步）。', 'ok');
     return true;
   }
 
   function redoStep() {
     if (!habitat.redo.length) { toast('没有可重做的改动。', 'err'); return false; }
     habitat.undo.push(snapshotNow());
-    if (habitat.undo.length > 60) habitat.undo.shift();
+    habitat.undoKinds = habitat.undoKinds || [];
+    habitat.undoKinds.push((habitat.redoKinds && habitat.redoKinds.pop()) || '改动');
+    if (habitat.undo.length > 60) { habitat.undo.shift(); habitat.undoKinds.shift(); }
     restoreSnapshot(habitat.redo.pop());
+    try { if (typeof syncCamUI === 'function') syncCamUI(); } catch (e) {}
+    try { if (typeof syncCamTrackUI === 'function') syncCamTrackUI(); } catch (e) {}
     toast('已重做一步（还能撤销 ' + habitat.undo.length + ' 步）。', 'ok');
     return true;
   }
@@ -11386,14 +11514,70 @@ showSplitPreview();
     const r = ledResolve();
     return Math.max(0.05, (r.w || 4) / (r.h || 3));
   }
-  function camRect() {
-    // r49z-13：跟随模式＝永远走「自动构图」，铺块群 / 改尺寸 / 对齐 / 接成一片，框都跟着变
-    if (habitat.camFollow !== false) return null;
-    const c = habitat.cam;
+  function habNowSec() {
+    const el = document.getElementById('habTime');
+    const v = el ? Number(el.value) : 0;
+    return Number.isFinite(v) ? v : 0;
+  }
+  function camTrackSample(t, keys) {
+    const k = Array.isArray(keys) ? keys : habitat.camTrack;
+    if (!Array.isArray(k) || k.length < 1) return null;
+    const sorted = k.slice().sort((a, b) => a.t - b.t);
+    if (t <= sorted[0].t) return sorted[0];
+    const last = sorted[sorted.length - 1];
+    if (t >= last.t) return last;
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i], b = sorted[i + 1];
+      if (t >= a.t && t <= b.t) {
+        const span = (b.t - a.t) || 1e-6;
+        const u = (t - a.t) / span;
+        return { t: t, x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, w: a.w + (b.w - a.w) * u };
+      }
+    }
+    return last;
+  }
+  function camRectFromCenter(c) {
     if (!c || !(c.w > 1)) return null;
     const asp = camAspect();
     const w = c.w, h = w / asp;
     return { x: c.x - w / 2, y: c.y - h / 2, w: w, h: h };
+  }
+  function camRect(tAbs) {
+    if (habitat.drag && habitat.drag.kind === 'cam') return camRectFromCenter(habitat.cam);
+    const sm = camTrackSample(tAbs != null ? tAbs : habNowSec());
+    if (sm) return camRectFromCenter(sm);
+    // r49z-13：跟随模式＝永远走「自动构图」，铺块群 / 改尺寸 / 对齐 / 接成一片，框都跟着变
+    if (habitat.camFollow !== false) return null;
+    return camRectFromCenter(habitat.cam);
+  }
+  function syncCamTrackUI() {
+    const el = document.getElementById('habCamKeyList');
+    if (!el) return;
+    const k = habitat.camTrack || [];
+    if (!k.length) { el.textContent = '镜头轨道：无'; return; }
+    el.textContent = '镜头轨道：' + k.length + ' 键 · ' + k.map(x => Number(x.t).toFixed(1) + 's').join(' / ');
+  }
+  function camKeyAdd() {
+    const cr = camPreviewRect();
+    if (!cr) { toast('先有一块织网或锁一个取景框，再记镜头。', 'err'); return; }
+    pushUndo('镜头关键帧');
+    habitat.camTrack = habitat.camTrack || [];
+    const t = Math.round(habNowSec() * 10) / 10;
+    habitat.camTrack = habitat.camTrack.filter(x => Math.abs(x.t - t) > 0.05);
+    habitat.camTrack.push({ t: t, x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w });
+    habitat.camTrack.sort((a, b) => a.t - b.t);
+    habitat.camFollow = false;
+    habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
+    syncCamUI();
+    syncCamTrackUI();
+    toast('已记下 ' + t.toFixed(1) + ' s 的镜头（' + habitat.camTrack.length + ' 个关键帧）。导出视频会按时间插值。', 'ok');
+  }
+  function camKeyDel() {
+    if (!habitat.camTrack || !habitat.camTrack.length) { toast('没有镜头关键帧。', 'err'); return; }
+    pushUndo('删镜头键');
+    habitat.camTrack.pop();
+    syncCamTrackUI();
+    toast(habitat.camTrack.length ? ('已删最近一键，还剩 ' + habitat.camTrack.length + ' 个。') : '镜头轨道已清空。', 'ok');
   }
   // 没锁取景时的「自动构图」：块群外接框按导出比例、留 6% 余量（和导出的自动适配同一套）
   function camAutoRect() {
@@ -11477,6 +11661,11 @@ showSplitPreview();
     });
     const rs = document.getElementById('habCamReset');
     if (rs) rs.addEventListener('click', () => { habitat.cam = null; habitat.camFollow = true; syncCamUI(); toast('已取消取景：回到「自动适配块群」，并重新跟着块群走。', 'ok'); });
+    const keyAdd = document.getElementById('habCamKeyAdd');
+    if (keyAdd) keyAdd.addEventListener('click', () => camKeyAdd());
+    const keyDel = document.getElementById('habCamKeyDel');
+    if (keyDel) keyDel.addEventListener('click', () => camKeyDel());
+    try { syncCamTrackUI(); } catch (e) {}
     /* r49z-35：取景框可以直接写数字定（世界单位）。
        比例永远是导出比例：填宽推高、填高推宽，所以不会出现「填了 2000×2000 结果被拉扁」。 */
     let __camTimer = 0;
@@ -13958,8 +14147,10 @@ showSplitPreview();
   }
 
   // 返回这一下点在哪个个体上；点空返回 null
+  // r49z-45：叠块时优先「正在编辑的块」→ 点在丝上 → 画布上层；纯包围盒最低。
   function pickCanvasAgent(p) {
     let best = null;
+    const editId = (habitat.weaveEdit && habitat.weaveEdit.agentId) || habitat.selected || null;
     habitat.agents.forEach((a, idx) => {
       if (a.mode === 'bench') return;
       if (a.locked) return;                       // 锁定层不抢点
@@ -13970,6 +14161,7 @@ showSplitPreview();
         d = r.ink;
         // 丝线附近 = 真的点在这块的丝上；否则只是点进了它的包围盒
         tier = (d <= Math.max(6, Math.min(a.w, a.h) * 0.10)) ? 1 : 0;
+        if (editId && a.id === editId) tier += 4;
       } else {
         d = Math.hypot(a.x - p.x, a.y - p.y);
         if (d >= 16) return;
@@ -13980,6 +14172,62 @@ showSplitPreview();
       }
     });
     return best ? best.agent : null;
+  }
+
+  // r49z-45：取景框命中——角 / 边可抓，框内部默认让给格子（r49z-7）。
+  function camHitBand() {
+    const v = view();
+    return 12 / Math.max(0.001, v.s || 1);
+  }
+  function hitCamFrame(p) {
+    if (!habitat.camShow || habitat.finalPreview) return null;
+    const cr = typeof camPreviewRect === 'function' ? camPreviewRect() : null;
+    if (!cr || !(cr.w > 1)) return null;
+    const v = view();
+    const cornerTol = 13 / Math.max(0.001, v.s || 1);
+    const band = camHitBand();
+    const x0 = cr.x, y0 = cr.y, x1 = cr.x + cr.w, y1 = cr.y + cr.h;
+    const corners = [
+      { id: 'tl', x: x0, y: y0 }, { id: 'tr', x: x1, y: y0 },
+      { id: 'bl', x: x0, y: y1 }, { id: 'br', x: x1, y: y1 },
+    ];
+    let bestC = null, bd = cornerTol;
+    corners.forEach(c => {
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      if (d <= bd) { bd = d; bestC = c; }
+    });
+    if (bestC) return { part: 'corner', id: bestC.id, cr: cr };
+    const nearX = p.x >= x0 - band && p.x <= x1 + band;
+    const nearY = p.y >= y0 - band && p.y <= y1 + band;
+    if (!nearX || !nearY) return null;
+    const dl = Math.abs(p.x - x0), dr = Math.abs(p.x - x1);
+    const dt = Math.abs(p.y - y0), db = Math.abs(p.y - y1);
+    const onL = dl <= band && p.y >= y0 - band && p.y <= y1 + band;
+    const onR = dr <= band && p.y >= y0 - band && p.y <= y1 + band;
+    const onT = dt <= band && p.x >= x0 - band && p.x <= x1 + band;
+    const onB = db <= band && p.x >= x0 - band && p.x <= x1 + band;
+    if (onL || onR || onT || onB) {
+      const m = Math.min(onL ? dl : 1e9, onR ? dr : 1e9, onT ? dt : 1e9, onB ? db : 1e9);
+      let id = 'l';
+      if (onR && dr === m) id = 'r';
+      else if (onT && dt === m) id = 't';
+      else if (onB && db === m) id = 'b';
+      else if (onL) id = 'l';
+      return { part: 'edge', id: id, cr: cr };
+    }
+    if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) return { part: 'inside', cr: cr };
+    return null;
+  }
+  function pulseCamHit(part, id) {
+    habitat.camPulse = { part: part, id: id || '', until: (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 1400 };
+    habitat.camHover = { part: part, id: id || '' };
+  }
+  function camCursorFor(hit) {
+    if (!hit) return '';
+    if (hit.part === 'corner') return (hit.id === 'tl' || hit.id === 'br') ? 'nwse-resize' : 'nesw-resize';
+    if (hit.part === 'edge') return (hit.id === 'l' || hit.id === 'r') ? 'ew-resize' : 'ns-resize';
+    if (hit.part === 'inside') return habitat.camGrab ? 'move' : '';
+    return '';
   }
 
   // 选中并开始拖：编辑态下点另一块＝「点一下切过去编辑，按住拖就是把它挪走」
@@ -14067,14 +14315,28 @@ showSplitPreview();
   function beginAgentDrag(a, ev) {
     if (!a || a.locked) return false;
     const p0 = screenToHab(ev);
+    // r49z-45：按下只记下候选，挪过约 5 屏像素才真的拖；轻点不移位。
     habitat.drag = {
-      kind: 'agent', id: a.id, modeBefore: a.mode === 'drag' ? 'idle' : a.mode,
+      kind: 'pendingAgent', id: a.id, modeBefore: a.mode === 'drag' ? 'idle' : a.mode,
       x0: a.x, y0: a.y, px0: p0.x, py0: p0.y,
+      cx0: ev.clientX, cy0: ev.clientY,
     };
-    a.mode = 'drag';
-    window.__coincideLock(a);
     try { world.setPointerCapture(ev.pointerId); } catch (_) { /* 合成事件无 pointer id */ }
     renderList();
+    return true;
+  }
+  function promotePendingAgent(ev) {
+    const d = habitat.drag;
+    if (!d || d.kind !== 'pendingAgent') return false;
+    const dist = Math.hypot((ev.clientX || 0) - (d.cx0 || 0), (ev.clientY || 0) - (d.cy0 || 0));
+    if (dist < 5) return false;
+    const agent = habitat.agents.find(z => z.id === d.id);
+    if (!agent) { habitat.drag = null; return false; }
+    d.kind = 'agent';
+    agent.mode = 'drag';
+    window.__coincideLock(agent);
+    try { pushUndo('挪块'); } catch (_) {}
+    try { hint('正在挪「' + agent.id + '」'); } catch (_) {}
     return true;
   }
 
@@ -14122,38 +14384,32 @@ showSplitPreview();
       return;
     }
     const p = screenToHab(ev);
-    // r49z：取景框优先吃掉按下（框内=平移取景，四角=等比缩放取景）
+    // r49z-45：取景框角+边可抓；框内默认点格子（r49z-7），勾「框内拖动」或 Alt 才平移取景。
     if (habitat.camShow && !habitat.finalPreview) {
-      const cr = camPreviewRect();
-      if (cr) {
-        const v0 = view();
-        const tol = 13 / v0.s;
-        const cs2 = Math.cos(0), sn2 = Math.sin(0);
-        const corners = [
-          { id: 'tl', x: cr.x, y: cr.y }, { id: 'tr', x: cr.x + cr.w, y: cr.y },
-          { id: 'bl', x: cr.x, y: cr.y + cr.h }, { id: 'br', x: cr.x + cr.w, y: cr.y + cr.h },
-        ];
-        const hitC = corners.find(c => Math.hypot(c.x - p.x, c.y - p.y) <= tol);
-        const insideCam = p.x >= cr.x && p.x <= cr.x + cr.w && p.y >= cr.y && p.y <= cr.y + cr.h;
-        // r49z-7：框内不再无条件吃点击——取景框一默认显示，格子里的块就点不中了（选不中、进不了编辑）。
-        // 现在只有四角＝缩放；框内要平移取景，得勾「框内拖动＝平移取景」或按住 Alt。
-        const grabInside = insideCam && (habitat.camGrab || ev.altKey);
-        if (hitC || grabInside) {
-          // r49z-13：一动手就说明要自己构图 → 关掉跟随，并把现在这个框锁成 cam
-          if (habitat.camFollow !== false) {
-            habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
-            habitat.camFollow = false;
-            try { syncCamUI(); } catch (_) {}
-            try { toast('取景框已改成手动（跟随块群已关闭）；想恢复就勾回「取景框跟着块群走」。', 'ok'); } catch (_) {}
-          }
-          habitat.drag = {
-            kind: 'cam', corner: hitC ? hitC.id : '',
-            px0: p.x, py0: p.y, cam0: { x: cr.x, y: cr.y, w: cr.w, h: cr.h },
-          };
-          try { world.setPointerCapture(ev.pointerId); } catch (_) {}
-          ev.preventDefault();
-          return;
+      const camHit = hitCamFrame(p);
+      if (camHit && (camHit.part === 'corner' || camHit.part === 'edge' || ((habitat.camGrab || ev.altKey) && camHit.part === 'inside'))) {
+        const cr = camHit.cr;
+        if (habitat.camFollow !== false) {
+          habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
+          habitat.camFollow = false;
+          try { syncCamUI(); } catch (_) {}
+          try { toast('取景框已改成手动（跟随块群已关闭）；想恢复就勾回「取景框跟着块群走」。', 'ok'); } catch (_) {}
         }
+        pulseCamHit(camHit.part, camHit.id);
+        try {
+          toast(camHit.part === 'inside' ? '正在拖取景框（平移）' :
+            (camHit.part === 'corner' ? '正在拖取景框角（等比缩放）' : '正在拖取景框边（推近 / 推远）'), 'ok');
+        } catch (_) {}
+        try { pushUndo('取景框'); } catch (_) {}
+        habitat.drag = {
+          kind: 'cam',
+          corner: camHit.part === 'corner' ? camHit.id : '',
+          edge: camHit.part === 'edge' ? camHit.id : '',
+          px0: p.x, py0: p.y, cam0: { x: cr.x, y: cr.y, w: cr.w, h: cr.h },
+        };
+        try { world.setPointerCapture(ev.pointerId); } catch (_) {}
+        ev.preventDefault();
+        return;
       }
     }
     // 按轮廓新建：点几下画出外框顶点，双击封闭后建单元
@@ -14326,13 +14582,8 @@ showSplitPreview();
     if (hit.kind === 'weave' && (!habitat.weaveEdit || habitat.weaveEdit.agentId !== hit.id)) {
       if (window.__weaveHooks && window.__weaveHooks.enter) window.__weaveHooks.enter(hit.id);
     }
-    habitat.drag = {
-      kind: 'agent', id: hit.id, modeBefore: hit.mode === 'drag' ? 'idle' : hit.mode,
-      x0: hit.x, y0: hit.y, px0: p.x, py0: p.y,
-    };
-    hit.mode = 'drag';
-    renderList();
-    world.setPointerCapture(ev.pointerId);
+    beginAgentDrag(hit, ev);
+    try { hint('已选「' + hit.id + '」· 按住拖才挪位，轻点不移动'); } catch (_) {}
   });
 
   // 壁是实体：把落在壁附近的点沿法线推开，蚕就"绕"着壁走（不用改巡游数学）
@@ -14580,22 +14831,24 @@ showSplitPreview();
           addIslandAtPoint(a, { x: a.x + lx, y: a.y + ly }, e.ix, e.iy);
         } },
       { label: '添加缺口（放在这一点）', run: () => {
-          pushUndo();
+          pushUndo('加缺口');
           const sh = ensureShapeOverride(a, e.ix, e.iy);
-          // 立刻给一个看得见的缺口，再让你拖点改形（不是"点了没反应"）
+          const arr = ensureNotches(sh);
+          if (arr.length >= 8) { toast('一格最多 8 个缺口：先右键删掉一个再加。', 'err'); return; }
           const rr = Math.max(40, Math.min(a.w, a.h) * 0.2);
           const pts0 = [];
           for (let i = 0; i < 6; i++) {
             const ang = (Math.PI * 2 / 6) * i - Math.PI / 2;
             pts0.push({ x: lx + Math.cos(ang) * rr * 1.08, y: ly + Math.sin(ang) * rr });
           }
-          sh.notchPts = pts0;
+          arr.push({ pts: pts0, feather: 0 });
+          sh.notchPts = arr[0].pts;
           if (sh.notch) delete sh.notch;
           dropWeaveCellCache(a, e.ix + ',' + e.iy);
           weaveCellContent(a, e.ix, e.iy);
           setWeaveTool('notch');
           syncEditNote();
-          toast('缺口已经放在你点的地方：拖白点改形状，点线上就加锚点，右键可删。', 'ok');
+          toast('已加第 ' + arr.length + ' 个缺口：拖白点改形状，再点菜单可继续加，右键可删。', 'ok');
         } },
       { label: '重画缺口（点几下围一圈）', run: () => {
           pushUndo();
@@ -14648,27 +14901,39 @@ showSplitPreview();
     const d = habitat.drag;
     if (!d) {
       // 不在拖拽时：光标停在手柄上就高亮 + 顺手提示"拖这里改什么"
+      const pHover = screenToHab(ev);
       const e = habitat.weaveEdit;
+      let cur = '';
       if (e && e.agentId) {
         const a = habitat.agents.find(x => x.id === e.agentId);
         if (a && a.kind === 'weave') {
-          const p = screenToHab(ev);
           const v = view();
           const tol = (e.tool === 'notch') ? 18 / v.s : 12 / v.s;
           const hs = weaveHandles(a, e.ix, e.iy);
           let best = null, bd = tol;
           hs.forEach(h => {
-            const dd = Math.hypot(h.x - p.x, h.y - p.y);
+            const dd = Math.hypot(h.x - pHover.x, h.y - pHover.y);
             if (dd < bd) { bd = dd; best = h; }
           });
           habitat.hoverHandle = best;
-          world.style.cursor = best ? 'grab' : '';
+          if (best) cur = 'grab';
         }
       } else if (habitat.hoverHandle) {
         habitat.hoverHandle = null;
-        world.style.cursor = '';
       }
+      if (!cur) {
+        const ch = hitCamFrame(pHover);
+        habitat.camHover = ch;
+        cur = camCursorFor(ch);
+      } else {
+        habitat.camHover = null;
+      }
+      if (!cur && pickCanvasAgent(pHover)) cur = 'pointer';
+      world.style.cursor = cur || '';
       return;
+    }
+    if (d.kind === 'pendingAgent') {
+      if (!promotePendingAgent(ev)) return;
     }
     if (d.kind === 'pan') {
       habViewport.panX = d.panX + ev.clientX - d.x;
@@ -14680,7 +14945,19 @@ showSplitPreview();
       const dx = p2.x - d.px0, dy = p2.y - d.py0;
       const c0 = d.cam0;
       const asp = camAspect();
-      if (!d.corner) {
+      if (d.edge === 'l' || d.edge === 'r') {
+        const anchorX = d.edge === 'l' ? c0.x + c0.w : c0.x;
+        const dirX = d.edge === 'l' ? -1 : 1;
+        const w = Math.max(24, Math.abs(p2.x - anchorX));
+        const h = w / asp;
+        habitat.cam = { x: anchorX + dirX * w / 2, y: c0.y + c0.h / 2, w: w, h: h };
+      } else if (d.edge === 't' || d.edge === 'b') {
+        const anchorY = d.edge === 't' ? c0.y + c0.h : c0.y;
+        const dirY = d.edge === 't' ? -1 : 1;
+        const h = Math.max(24 / asp, Math.abs(p2.y - anchorY));
+        const w = Math.max(24, h * asp);
+        habitat.cam = { x: c0.x + c0.w / 2, y: anchorY + dirY * h / 2, w: w, h: h };
+      } else if (!d.corner) {
         habitat.cam = { x: c0.x + c0.w / 2 + dx, y: c0.y + c0.h / 2 + dy, w: c0.w, h: c0.w / asp };
       } else {
         // 对角固定，等比缩放：取拖动方向在宽/高里的较大变化
@@ -14737,6 +15014,12 @@ showSplitPreview();
     if (d.kind === 'pan') {
       habitat.drag = null;
       world.classList.remove('panning');
+      return;
+    }
+    if (d.kind === 'pendingAgent') {
+      habitat.drag = null;
+      window.__habSnapGuides = [];
+      window.__habCoincideOff = false;
       return;
     }
     if (d.kind === 'weaveHandle') {
@@ -15007,9 +15290,12 @@ showSplitPreview();
     if (e.mode === 'notch') {
       // 缺口：自己点一圈，至少 3 点才算成形（不是只能画圆）
       if (draft.length < 3) { toast('缺口至少要 3 个点，再多点几下就可成形。', 'err'); return; }
-      pushUndo();
+      pushUndo('画缺口');
       const sh = ensureShapeOverride(a, e.ix, e.iy);
-      sh.notchPts = draft.map(q => ({ x: q.x, y: q.y }));
+      const arr = ensureNotches(sh);
+      if (arr.length >= 8) { toast('一格最多 8 个缺口。', 'err'); return; }
+      arr.push({ pts: draft.map(q => ({ x: q.x, y: q.y })), feather: 0 });
+      sh.notchPts = arr[0].pts;
       if (sh.notch) delete sh.notch;
       draft.length = 0;
       dropWeaveCellCache(a, key);
@@ -15017,7 +15303,7 @@ showSplitPreview();
       a.sample = a.sample || {};
       syncRoutePanel();
       syncEditNote();
-      toast('缺口已按你点的 ' + sh.notchPts.length + ' 个点成形（想加/改点，拖边中点或点顶点）。', 'ok');
+      toast('缺口已按你点的点成形（这是第 ' + arr.length + ' 条）。想加/改点，拖边中点或点顶点。', 'ok');
       return;
     }
     if (!draft.length) { syncEditNote(); return; }
@@ -15197,6 +15483,10 @@ showSplitPreview();
     pathV: '拖：改丝路顶点（Alt+点删）',
     outlineV: '拖：改外框顶点（Alt+点删）',
     outlineMid: '拖：从这条边拉出一个新角点',
+    islandF: '拖：孔边渐隐（有→无）',
+    notchF: '拖：缺口边渐隐（有→无）',
+    notchV: '拖：改缺口顶点',
+    notchMid: '拖：缺口边上加点',
   };
 
   function weaveHandles(a, ix, iy) {
@@ -15208,8 +15498,8 @@ showSplitPreview();
       // 角点 / 边中点 / 整块挪动 是「随时都能用」的手柄，不分工具
       if (k === 'unitCorner' || k === 'unitEdge' || k === 'unitMove' || k === 'outlineMid') return true;
       if (tool === 'shape') return true;
-      if (tool === 'hole') return k === 'islandMove' || k === 'islandR' || k === 'islandRy' || k === 'unitCorner' || k === 'unitMove';
-      if (tool === 'notch') return k === 'notchMove' || k === 'notchR' || k === 'notchV' || k === 'notchMid' || k === 'unitCorner' || k === 'unitMove';
+      if (tool === 'hole') return k === 'islandMove' || k === 'islandR' || k === 'islandRy' || k === 'islandF' || k === 'unitCorner' || k === 'unitMove';
+      if (tool === 'notch') return k === 'notchMove' || k === 'notchR' || k === 'notchV' || k === 'notchMid' || k === 'notchF' || k === 'unitCorner' || k === 'unitMove';
       if (tool === 'wall') return k === 'wallV' || k === 'unitCorner' || k === 'unitMove';
       if (tool === 'path') return k === 'pathV' || k === 'unitCorner' || k === 'unitMove';
       if (tool === 'outline') return k === 'outlineV' || k === 'unitCorner' || k === 'unitMove';
@@ -15233,9 +15523,12 @@ showSplitPreview();
     add({ kind: 'unitMove', x: qM.x, y: qM.y });
     (c.cell.islands || []).forEach((isl, i) => {
       const rx = holeRXY(isl)[0], ry = holeRXY(isl)[1];
+      const f = Math.max(0, Number(isl.feather) || 0);
       const q1 = W(isl.cx, isl.cy), q2 = W(isl.cx + rx, isl.cy), q3 = W(isl.cx, isl.cy + ry);
+      const qF = W(isl.cx + rx + f, isl.cy);
       add({ kind: 'islandMove', i, x: q1.x, y: q1.y });
       add({ kind: 'islandR', i, x: q2.x, y: q2.y });
+      add({ kind: 'islandF', i, x: qF.x, y: qF.y });
       if (holeIsEllipse({ rx, ry, r: rx })) add({ kind: 'islandRy', i, x: q3.x, y: q3.y });
     });
     if (c.cell.notch) {
@@ -15243,16 +15536,22 @@ showSplitPreview();
       add({ kind: 'notchMove', x: q1.x, y: q1.y });
       add({ kind: 'notchR', x: q2.x, y: q2.y });
     }
-    // 手画的缺口：每个顶点一个点，每条边的中点可以拖出一个新顶点
-    if (Array.isArray(c.cell.notchPts) && c.cell.notchPts.length >= 3) {
-      const np = c.cell.notchPts;
-      np.forEach((pt, vi) => { const q = W(pt.x, pt.y); add({ kind: 'notchV', vi, x: q.x, y: q.y }); });
+    // 手画的缺口：每个顶点一个点，每条边的中点可以拖出一个新顶点；可多条
+    allNotchPolys(c.cell).forEach((nch, ni) => {
+      const np = nch.pts;
+      np.forEach((pt, vi) => { const q = W(pt.x, pt.y); add({ kind: 'notchV', ni, vi, x: q.x, y: q.y }); });
       for (let vi = 0; vi < np.length; vi++) {
         const p1 = np[vi], p2 = np[(vi + 1) % np.length];
         const q = W((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-        add({ kind: 'notchMid', vi, x: q.x, y: q.y });
+        add({ kind: 'notchMid', ni, vi, x: q.x, y: q.y });
       }
-    }
+      let cx = 0, cy = 0;
+      np.forEach(pt => { cx += pt.x; cy += pt.y; });
+      cx /= np.length; cy /= np.length;
+      const f = Math.max(0, Number(nch.feather) || 0);
+      const qF = W(cx + f, cy);
+      add({ kind: 'notchF', ni, x: qF.x, y: qF.y });
+    });
     const bw = (a.custom && a.custom.walls && a.custom.walls[key]) || [];
     const bp = (a.custom && a.custom.paths && a.custom.paths[key]) || [];
     bw.forEach((line, wi) => (line.pts || line).forEach((pt, vi) => {
@@ -15399,16 +15698,36 @@ showSplitPreview();
       } else {
         sh.notch.r = Math.max(6, Math.hypot(pl.x - sh.notch.cx, pl.y - sh.notch.cy));
       }
+    } else if (h.kind === 'islandF') {
+      const isl = sh.islands && sh.islands[h.i];
+      if (!isl) return;
+      const rx = holeRXY(isl)[0];
+      isl.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, Math.abs(pl.x - isl.cx) - rx));
+    } else if (h.kind === 'notchF') {
+      const arr = ensureNotches(sh);
+      const nch = arr[h.ni != null ? h.ni : 0];
+      if (!nch || !nch.pts) return;
+      let cx = 0, cy = 0;
+      nch.pts.forEach(pt => { cx += pt.x; cy += pt.y; });
+      cx /= nch.pts.length; cy /= nch.pts.length;
+      nch.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, Math.hypot(pl.x - cx, pl.y - cy)));
     } else if (h.kind === 'notchV') {
-      if (!sh.notchPts || !sh.notchPts[h.vi]) return;
-      sh.notchPts[h.vi] = { x: pl.x, y: pl.y };
+      const arr = ensureNotches(sh);
+      const nch = arr[h.ni != null ? h.ni : 0];
+      const pts = nch && nch.pts ? nch.pts : sh.notchPts;
+      if (!pts || !pts[h.vi]) return;
+      pts[h.vi] = { x: pl.x, y: pl.y };
+      if (!nch) sh.notchPts = pts;
     } else if (h.kind === 'notchMid') {
-      if (!sh.notchPts) return;
+      const arr = ensureNotches(sh);
+      const nch = arr[h.ni != null ? h.ni : 0];
+      const pts = nch && nch.pts ? nch.pts : sh.notchPts;
+      if (!pts) return;
       if (h.newIdx == null) {
-        sh.notchPts.splice(h.vi + 1, 0, { x: pl.x, y: pl.y });
+        pts.splice(h.vi + 1, 0, { x: pl.x, y: pl.y });
         h.newIdx = h.vi + 1;
       } else {
-        sh.notchPts[h.newIdx] = { x: pl.x, y: pl.y };
+        pts[h.newIdx] = { x: pl.x, y: pl.y };
       }
     } else if (h.kind === 'outlineV') {
       if (!Array.isArray(a.outline) || !a.outline[h.vi]) return;
@@ -15461,10 +15780,16 @@ showSplitPreview();
     if (h.kind === 'notchV') {
       const key2 = e.ix + ',' + e.iy;
       const sh = ensureShapeOverride(a, e.ix, e.iy);
-      if (!sh.notchPts) return false;
-      pushUndo();
-      if (sh.notchPts.length <= 3) delete sh.notchPts;
-      else sh.notchPts.splice(h.vi, 1);
+      const arr = ensureNotches(sh);
+      const nch = arr[h.ni != null ? h.ni : 0];
+      const pts = nch && nch.pts ? nch.pts : sh.notchPts;
+      if (!pts) return false;
+      pushUndo('删缺口点');
+      if (pts.length <= 3) {
+        if (nch && arr.length) arr.splice(h.ni != null ? h.ni : 0, 1);
+        else delete sh.notchPts;
+        if (arr.length) sh.notchPts = arr[0].pts; else delete sh.notchPts;
+      } else pts.splice(h.vi, 1);
       dropWeaveCellCache(a, key2);
       weaveCellContent(a, e.ix, e.iy);
       syncRoutePanel();
@@ -15754,10 +16079,10 @@ showSplitPreview();
       ctx.stroke();
       ctx.setLineDash([]);
     });
-    // 手画的缺口（闭合多边形）：编辑时用虚线把这一圈显出来
-    const npC = (sh && sh.notchPts) || (c.cell && c.cell.notchPts) || null;
-    const npCurve = weaveNotchCurve(npC);
-    if (Array.isArray(npCurve) && npCurve.length >= 3) {
+    // 手画的缺口（闭合多边形）：编辑时用虚线把这一圈显出来（可多条）
+    allNotchPolys((sh && (sh.notches || sh)) ? Object.assign({}, c.cell, sh) : c.cell).forEach(nch => {
+      const npCurve = nch._curve || weaveNotchCurve(nch.pts);
+      if (!Array.isArray(npCurve) || npCurve.length < 3) return;
       ctx.strokeStyle = 'rgba(121,203,182,0.7)';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([6, 4]);
@@ -15770,7 +16095,7 @@ showSplitPreview();
       ctx.closePath();
       ctx.stroke();
       ctx.setLineDash([]);
-    }
+    });
     // 正在画、还没收尾的点（加壁/加丝路/缺口/外框）
     const draft = (e.drafts && e.drafts[key]) || [];
     if (draft.length) {
@@ -15814,6 +16139,8 @@ showSplitPreview();
   if (addOutlineBtn) addOutlineBtn.addEventListener('click', startOutlineUnit);
   const addMosaicBtn = document.getElementById('habAddMosaic');
   if (addMosaicBtn) addMosaicBtn.addEventListener('click', addWeaveMosaic);
+  const resetGridBtn = document.getElementById('habResetGrid');
+  if (resetGridBtn) resetGridBtn.addEventListener('click', resetWeaveGrid);
   /* r49z-22：块群的行 × 列可自己填（默认 5×5）。按钮上直接写出来现在会铺多少块，
      并把这次填的值记在本机，下次打开还是这个行列。 */
   (function mosaicRC() {
@@ -16128,6 +16455,7 @@ showSplitPreview();
       camShow: !!habitat.camShow,
       camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
+      camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
       snapCoincide: window.__habSnapCoincide !== false,
@@ -16809,6 +17137,7 @@ showSplitPreview();
       camShow: !!habitat.camShow,
       camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
+      camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
       simTime: habitat.simTime,
@@ -17297,9 +17626,10 @@ showSplitPreview();
   }
 
   // 母版/网页录制共用的取景：有取景框就严格按取景框出图；否则把块群外接框按 94% 装进屏体
-  function ledFrameView(scene, W, H) {
+  function ledFrameView(scene, W, H, tAbs) {
     // r49z：取景框（世界坐标矩形，比例已等于导出比例）→ 铺满整张画布
-    const cm = (typeof camRect === 'function' && habitat.camShow !== false) ? camRect() : null;
+    // r49z-50：有镜头轨道时按这一帧的绝对秒采样
+    const cm = (typeof camRect === 'function' && habitat.camShow !== false) ? camRect(tAbs) : null;
     if (cm) {
       const sc = Math.min(W / cm.w, H / cm.h);
       const ccx = cm.x + cm.w / 2, ccy = cm.y + cm.h / 2;
@@ -17345,12 +17675,13 @@ showSplitPreview();
       g.fillStyle = '#000';
       g.fillRect(0, 0, W, H);
     }
-    const v = ledFrameView(scene, W, H);
     const nUnits = Math.max(1, scene.units.length);
     // r49：场景带 range 就走绝对秒数，与预览 / PNG 完全同一套求值；
     // 没有 range 的是旧场景 JSON，才退回历史的循环试验（黄金比相位 + uFloor）
     const rg = (scene.range && Number.isFinite(scene.range.start) && Number.isFinite(scene.range.end))
       ? scene.range : null;
+    const tAbsCam = rg ? (rg.start + T * (rg.end - rg.start)) : (Number.isFinite(T) ? T : habNowSec());
+    const v = ledFrameView(scene, W, H, tAbsCam);
     const growFrac = 0.42, holdFrac = 0.88;
     const uFloor = 0.62;
     const queue = [];
@@ -18316,6 +18647,8 @@ showSplitPreview();
     habitat.camShow = data.camShow !== false;
     habitat.camGrab = !!data.camGrab;
     habitat.camFollow = data.camFollow !== false;
+    habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
+    try { syncCamTrackUI(); } catch (e) {}
     habitat.densMode = data.densMode || 'swarm';
     window.__habSnapDrag = data.snapDrag !== false;
     habitat.snapDrag = window.__habSnapDrag;
@@ -20560,7 +20893,26 @@ showSplitPreview();
           octx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
           let resTxt = '';
           try { const rr = H().camRes(); resTxt = ' · 输出 ' + rr.w + '×' + rr.h + ' px'; } catch (e) {}
-          octx.fillText('取景框（拖角＝缩放' + (habitat.camGrab ? ' · 框内拖动＝平移' : ' · Alt+拖＝平移') + '）' + resTxt, x0 + 6, y0 - 6);
+          octx.fillText('取景框（拖角＝缩放 · 拖边＝推近推远' + (habitat.camGrab ? ' · 框内拖动＝平移' : ' · Alt+拖＝平移') + '）' + resTxt, x0 + 6, y0 - 6);
+          // r49z-45：悬停 / 刚点过的边或角加亮，让操作者知道抓的是框不是格
+          const pulse = habitat.camPulse;
+          const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+          const hi = (pulse && pulse.until > now) ? pulse : habitat.camHover;
+          if (hi && (hi.part === 'corner' || hi.part === 'edge')) {
+            octx.strokeStyle = 'rgba(255,196,92,1)';
+            octx.lineWidth = 3.2;
+            octx.beginPath();
+            if (hi.part === 'corner') {
+              const hx = (hi.id === 'tl' || hi.id === 'bl') ? x0 : x1;
+              const hy = (hi.id === 'tl' || hi.id === 'tr') ? y0 : y1;
+              octx.moveTo(hx - 10, hy); octx.lineTo(hx + 10, hy);
+              octx.moveTo(hx, hy - 10); octx.lineTo(hx, hy + 10);
+            } else if (hi.id === 't') { octx.moveTo(x0, y0); octx.lineTo(x1, y0); }
+            else if (hi.id === 'b') { octx.moveTo(x0, y1); octx.lineTo(x1, y1); }
+            else if (hi.id === 'l') { octx.moveTo(x0, y0); octx.lineTo(x0, y1); }
+            else { octx.moveTo(x1, y0); octx.lineTo(x1, y1); }
+            octx.stroke();
+          }
           octx.restore();
         }
       }
