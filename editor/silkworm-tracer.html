@@ -259,6 +259,22 @@
   .hab-time { border-width: 1px 0 0; }
   .hab-timeline { flex: 1 1 260px; min-width: 120px; display: flex; align-items: center; }
   .hab-timeline input[type="range"] { width: 100%; accent-color: #f0b45a; cursor: pointer; }
+  .hab-film-dock {
+    flex: 0 0 auto; background: #0C1113; border-top: 1px solid rgba(230,236,233,0.10);
+    color: #E6ECE9; max-height: 42vh; overflow: auto;
+  }
+  .hab-film-dock > summary {
+    list-style: none; cursor: pointer; padding: 8px 16px; font-size: 12px; color: #cfe0d5;
+    display: flex; align-items: center; gap: 10px; user-select: none;
+  }
+  .hab-film-dock > summary::-webkit-details-marker { display: none; }
+  .hab-film-dock > summary:hover { color: #f0b45a; }
+  .hab-film-sum { color: #84918D; font-size: 11px; }
+  .hab-film-body { padding: 4px 16px 14px; display: flex; flex-wrap: wrap; gap: 16px 28px; }
+  .hab-film-col { flex: 1 1 280px; min-width: 240px; }
+  .hab-film-col h3 { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #84918D; margin: 0 0 8px; }
+  header .preview-zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+  header .preview-zoom input[type="range"] { width: 88px; accent-color: var(--accent); }
   .hab-top h2 { font-size: 15px; font-weight: 560; letter-spacing: 0.04em; }
   .hab-note { color: #84918D; font-size: 11px; line-height: 1.45; max-width: 640px; }
 .hab-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
@@ -542,7 +558,7 @@
     line-height: 18px; font-size: 13px; color: #9BB0A4;
   }
   #habMiniCv {
-    display: block; width: 232px; height: 232px;
+    display: block; width: var(--hab-mini-size, 232px); height: var(--hab-mini-size, 232px);
     position: static; inset: auto;   /* 覆盖 .hab-world canvas 的 inset:0，否则缩略会铺满整个场地 */
     max-width: none; max-height: none;
     background: #000; border-radius: 4px;
@@ -555,7 +571,7 @@
   .hab-mini.collapsed .hab-mini-head .t { color: #cfe0d7; }
   .hab-mini-note {
     color: rgba(155, 176, 164, .78); font-size: 10px; line-height: 1.35;
-    max-width: 232px;
+    max-width: var(--hab-mini-size, 232px);
   }
   @media (max-width: 900px) { .hab-mini { display: none; } }
 </style>
@@ -583,6 +599,10 @@
   <button type="button" data-tip="快捷键：Ctrl+E · 含运动统计与八字范围" onclick="exportMotionModel()">运动模型</button>
   <button type="button" class="primary" data-tip="右侧运动预览面板的显示开关" id="btnPreviewToggle" onclick="toggleSplitPreview()">收起运动预览</button>
   <button type="button" id="btnPreviewExpand" data-tip="把运动预览放大到整屏查看" onclick="togglePreviewExpand()">放大运动预览</button>
+  <label class="preview-zoom" title="拖动改变右侧运动预览的宽度">预览大小
+    <input type="range" id="previewScale" min="30" max="70" step="1" value="48">
+    <span id="previewScaleVal">48%</span>
+  </label>
   <button type="button" class="primary" data-tip="滚到下方整屏蚕室，并把描好的蚕同步进去" onclick="gotoHabitat()">进入 Digital Habitat</button>
   <a href="使用说明.html?v=r49" target="_blank" rel="noopener" style="display:inline-block;background:#f0b45a;color:#241a06;font-weight:700;padding:7px 14px;border-radius:8px;text-decoration:none;white-space:nowrap;box-shadow:0 2px 10px rgba(240,180,90,.25)">使用说明（图文）</a>
 </header>
@@ -4639,7 +4659,7 @@ if (window.parent !== window) {
       <button type="button" id="habLedCmd">复制母版渲染命令</button>
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
-      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）：</p>
+      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框、镜头关键帧、编组收缝在场地<strong>下方</strong>「镜头 · 时间轴」（默认收起）。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出＝取景框（<b id="habExportFollowDims">2240×2240</b>）<span style="opacity:.55"> · 不勾＝单独选试片</span></span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
@@ -4685,40 +4705,6 @@ if (window.parent !== window) {
           <option value="0">关键帧：全片一个</option>
         </select>
       </div>
-      <div class="row" style="margin:8px 0 0;align-items:center;gap:8px;flex-wrap:wrap">
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamShow" checked style="flex:0 0 auto"> <span>显示取景框（导出就按这个框）</span></label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span title="默认关：框内直接点选块；勾上＝框内拖动平移取景（或按住 Alt 拖）">框内拖动＝平移（默认关）</span></label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span title="块一改、铺一群、接成一片，框都跟着变；拖动框或填数字＝改成手动锁定">框跟着块群走</span></label>
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap">
-        <button type="button" id="habCamFit">把块群装进框</button>
-        <button type="button" id="habCamReset">取消取景（自动适配）</button>
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-        <button type="button" id="habCamKeyAdd" title="把当前取景框记到模拟时间轴这一秒，导出视频会按关键帧插值">记下这一帧镜头</button>
-        <button type="button" id="habCamKeyDel">删最近镜头键</button>
-        <span class="hab-note" id="habCamKeyList" style="margin:0;font-size:11px">镜头轨道：无</span>
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-        <label style="flex:0 0 auto">框中心</label>
-        <span style="font-size:11px;opacity:.6;flex:0 0 auto">X</span><input type="text" id="habCamX" inputmode="decimal" title="取景框中心 X（世界单位）" style="width:66px;font-variant-numeric:tabular-nums">
-        <span style="font-size:11px;opacity:.6;flex:0 0 auto">Y</span><input type="text" id="habCamY" inputmode="decimal" title="取景框中心 Y（世界单位）" style="width:66px;font-variant-numeric:tabular-nums">
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-        <label style="flex:0 0 auto">框宽×高</label>
-        <input type="text" id="habCamW" inputmode="decimal" title="按导出像素填宽（填 2240＝出 2240 px 宽）。填了宽，高按比例自动算；取景框和导出一起动" style="width:66px;font-variant-numeric:tabular-nums">
-        <span style="opacity:.6;flex:0 0 auto">×</span>
-        <input type="text" id="habCamH" inputmode="decimal" title="按导出像素填高。填了高，宽按比例自动算" style="width:66px;font-variant-numeric:tabular-nums">
-        <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-        <label style="flex:0 0 auto">精度</label>
-        <span style="font-size:11px;opacity:.6;flex:0 0 auto">1 单位＝</span>
-        <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素：填大＝框往内收、更清楚；填小＝框拉远、看到更多" style="width:66px;font-variant-numeric:tabular-nums">
-        <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
-      </div>
-      <p class="hab-note" id="habCamConv" style="margin:2px 0 0">—</p>
-      <p class="hab-note" id="habCamInfo" style="margin:2px 0 0">—</p>
       <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span title="剪辑副本：半分辨率、关键帧 3 秒，专门拖时间线挑帧；和成片共用一次渲染">同出剪辑副本（半分辨率）</span></label>
       <p class="hab-note" style="margin:2px 0 0">成片按上面的关键帧档位出（平顺、没有亮度起伏）；剪辑副本单独一份、关键帧密，专门拖时间线挑帧。两份共用一次渲染。</p>
       <div id="habVidCustomRow" style="display:none">
@@ -4733,7 +4719,6 @@ if (window.parent !== window) {
         <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">1:1 · 2240×2240</p>
       </div>
       <p class="hab-note" id="habVidRatioNote">屏体是 4:3（约 3.14 m × 2.36 m）。按 4:3 录，上屏才不会左右加黑边。</p>
-      <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
       <p class="hab-note" id="habVidStatus">还没录制（逐帧编码，机器忙也不丢帧）。</p>
       <p class="hab-note" id="habVidAlphaHint" style="margin:4px 0 0">要透明底？这里录出来一定是黑底。<button type="button" id="habVidToAlpha" style="margin-left:4px;padding:0 2px;border:0;background:none;color:#9fd8b4;text-decoration:underline;cursor:pointer;font:inherit">走透明 PNG 序列 →</button></p>
@@ -4777,6 +4762,7 @@ if (window.parent !== window) {
             <option value="cell">当前块</option>
             <option value="all">整场</option>
           </select>
+          <input type="range" id="habMiniScale" min="160" max="420" step="8" value="232" title="缩略窗口大小" style="width:72px;accent-color:#7fe0a8">
           <button type="button" id="habMiniHide" title="收起 / 展开">×</button>
         </div>
         <canvas id="habMiniCv" width="348" height="348"></canvas>
@@ -4984,6 +4970,61 @@ if (window.parent !== window) {
       <button type="button" id="habRedo">重做（Ctrl+Shift+Z）</button>
     </aside>
   </div>
+  <details class="hab-film-dock" id="habFilmDock">
+    <summary>镜头 · 时间轴 · 衔接<span class="hab-film-sum">平时收起 · 点这里展开编辑取景、关键帧、编组收缝</span></summary>
+    <div class="hab-film-body">
+      <div class="hab-film-col">
+        <h3>编组收缝（不改丝路）</h3>
+        <p class="hab-note">每个编组里的块从「衔接开始」滑到「衔接结束」，逐渐贴成无缝。只平移，不旋转、不改尺寸、不重织。格内丝路原样跟着走；贴上以后只在边界把丝搭在一起。</p>
+        <label class="row"><input type="checkbox" id="habJoinOn"> 播放时编组逐渐贴紧</label>
+        <div class="row"><label>衔接开始</label><input type="text" id="habJoinT0" inputmode="decimal" value="0" style="width:72px;font-variant-numeric:tabular-nums"> 秒<button type="button" id="habJoinMark0">用当前时刻</button></div>
+        <div class="row"><label>衔接结束</label><input type="text" id="habJoinT1" inputmode="decimal" value="8" style="width:72px;font-variant-numeric:tabular-nums"> 秒<button type="button" id="habJoinMark1">用当前时刻</button></div>
+        <p class="hab-note" id="habJoinNote">未开启。先在右侧把要贴紧的块编成一组。</p>
+      </div>
+      <div class="hab-film-col">
+        <h3>取景框</h3>
+        <div class="row" style="margin:0;align-items:center;gap:8px;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamShow" checked style="flex:0 0 auto"> <span>显示取景框</span></label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span>框内拖动＝平移</span></label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span>框跟着块群走</span></label>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button type="button" id="habCamFit">把块群装进框</button>
+          <button type="button" id="habCamReset">取消取景（自动适配）</button>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <label style="flex:0 0 auto">框中心</label>
+          <span style="font-size:11px;opacity:.6;flex:0 0 auto">X</span><input type="text" id="habCamX" inputmode="decimal" title="取景框中心 X" style="width:66px;font-variant-numeric:tabular-nums">
+          <span style="font-size:11px;opacity:.6;flex:0 0 auto">Y</span><input type="text" id="habCamY" inputmode="decimal" title="取景框中心 Y" style="width:66px;font-variant-numeric:tabular-nums">
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <label style="flex:0 0 auto">框宽×高</label>
+          <input type="text" id="habCamW" inputmode="decimal" title="导出像素宽" style="width:66px;font-variant-numeric:tabular-nums">
+          <span style="opacity:.6;flex:0 0 auto">×</span>
+          <input type="text" id="habCamH" inputmode="decimal" title="导出像素高" style="width:66px;font-variant-numeric:tabular-nums">
+          <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <label style="flex:0 0 auto">精度</label>
+          <span style="font-size:11px;opacity:.6;flex:0 0 auto">1 单位＝</span>
+          <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素" style="width:66px;font-variant-numeric:tabular-nums">
+          <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
+        </div>
+        <p class="hab-note" id="habCamConv" style="margin:2px 0 0">—</p>
+        <p class="hab-note" id="habCamInfo" style="margin:2px 0 0">—</p>
+        <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
+      </div>
+      <div class="hab-film-col">
+        <h3>镜头关键帧</h3>
+        <p class="hab-note">轴就是场地底栏那条模拟时间。拖到某一秒，点「记下」；导出视频按这些键插值运镜。不改块、不改丝。</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <button type="button" id="habCamKeyAdd" title="把当前取景框记到模拟时间轴这一秒">记下这一帧镜头</button>
+          <button type="button" id="habCamKeyDel">删最近镜头键</button>
+        </div>
+        <span class="hab-note" id="habCamKeyList" style="margin:0;font-size:11px">镜头轨道：无</span>
+      </div>
+    </div>
+  </details>
   <div class="hab-time">
     <button type="button" id="habStart">开始</button>
     <button type="button" id="habPause">暂停</button>
@@ -7862,6 +7903,8 @@ showSplitPreview();
     camGrab: false,
     camFollow: true,          // r49z-13：取景框跟着块群自动适配（手动拖框会关掉它）
     camTrack: [],             // r49z-50：镜头关键帧 {t,x,y,w}，t＝模拟秒
+    // 编组收缝：只平移贴紧，不重织。t0→t1 之间从有缝滑到无缝
+    join: { on: false, t0: 0, t1: 8 },
     undoKinds: [],
     redoKinds: [],
     densMode: 'swarm',
@@ -9857,6 +9900,134 @@ showSplitPreview();
 
   /* ===== r49u 织网单元旋转：绕自身中心转，角度存在 agent.rot 上（0 = 不转）===== */
   const WEAVE_TAU = Math.PI * 2;
+  function ax(a) { return a && Number.isFinite(a.__jx) ? a.__jx : (a ? a.x : 0); }
+  function ay(a) { return a && Number.isFinite(a.__jy) ? a.__jy : (a ? a.y : 0); }
+  function joinUAt(t) {
+    const j = habitat.join;
+    if (!j || !j.on) return 0;
+    const t0 = Number(j.t0);
+    const t1 = Number(j.t1);
+    const a = Number.isFinite(t0) ? t0 : 0;
+    const b = Number.isFinite(t1) ? t1 : a;
+    const tt = Number.isFinite(t) ? t : 0;
+    if (tt <= a) return 0;
+    if (tt >= b || b <= a) return 1;
+    const u = (tt - a) / (b - a);
+    return u * u * (3 - 2 * u);
+  }
+  function joinClusters(list) {
+    const weaves = (list || habitat.agents).filter(a => a && a.kind === 'weave');
+    let dump = null;
+    try { dump = window.__layerStore && window.__layerStore.dump && window.__layerStore.dump(); } catch (e) {}
+    const map = {};
+    weaves.forEach(a => {
+      let k = dump && dump.member && dump.member[a.id];
+      if (k) k = 'g:' + k;
+      else if (a.mosaicBatch) k = 'm:' + a.mosaicBatch;
+      else return;
+      (map[k] = map[k] || []).push(a);
+    });
+    return Object.keys(map).map(k => map[k]).filter(g => g.length >= 2);
+  }
+  function packGroup(mates) {
+    const items = mates.map(a => ({
+      a: a, id: a.id, x: a.x, y: a.y, w: Math.max(1, a.w), h: Math.max(1, a.h)
+    }));
+    items.sort((p, q) => p.y - q.y || p.x - q.x);
+    const rows = [];
+    items.forEach(p => {
+      const last = rows[rows.length - 1];
+      const thresh = Math.min(p.h, last ? last[last.length - 1].h : p.h) * 0.5;
+      if (!last || Math.abs(p.y - last[last.length - 1].y) > thresh) rows.push([p]);
+      else last.push(p);
+    });
+    rows.forEach(row => row.sort((p, q) => p.x - q.x));
+    let cx = 0, cy = 0;
+    items.forEach(p => { cx += p.x; cy += p.y; });
+    cx /= items.length; cy /= items.length;
+    const placed = [];
+    let y0 = 0;
+    rows.forEach(row => {
+      const rh = Math.max.apply(null, row.map(p => p.h));
+      let x0 = 0;
+      row.forEach(p => {
+        placed.push({ id: p.id, x: x0 + p.w / 2, y: y0 + p.h / 2 });
+        x0 += p.w;
+      });
+      y0 += rh;
+    });
+    let pcx = 0, pcy = 0;
+    placed.forEach(p => { pcx += p.x; pcy += p.y; });
+    pcx /= placed.length; pcy /= placed.length;
+    const out = new Map();
+    placed.forEach(p => out.set(p.id, { x: p.x + (cx - pcx), y: p.y + (cy - pcy) }));
+    return out;
+  }
+  function refreshJoinPose(list, t) {
+    const arr = list || habitat.agents;
+    arr.forEach(a => { if (a) { a.__jx = undefined; a.__jy = undefined; a.__joinBlend = 0; } });
+    const u = joinUAt(t != null ? t : habNowSec());
+    if (u <= 0) return u;
+    joinClusters(arr).forEach(mates => {
+      const pack = packGroup(mates);
+      mates.forEach(a => {
+        const p = pack.get(a.id);
+        if (!p) return;
+        a.__jx = a.x + (p.x - a.x) * u;
+        a.__jy = a.y + (p.y - a.y) * u;
+        a.__joinBlend = u;
+      });
+    });
+    return u;
+  }
+  function syncJoinUI() {
+    const j = habitat.join || (habitat.join = { on: false, t0: 0, t1: 8 });
+    const on = document.getElementById('habJoinOn');
+    const a = document.getElementById('habJoinT0');
+    const b = document.getElementById('habJoinT1');
+    const note = document.getElementById('habJoinNote');
+    if (on) on.checked = !!j.on;
+    if (a) a.value = String(Number.isFinite(j.t0) ? j.t0 : 0);
+    if (b) b.value = String(Number.isFinite(j.t1) ? j.t1 : 8);
+    if (note) {
+      const n = joinClusters().length;
+      note.textContent = j.on
+        ? ('已开：' + (Number(j.t0) || 0) + 's → ' + (Number(j.t1) || 0) + 's · ' + (n ? (n + ' 个编组会贴紧') : '还没有编组（右侧先编组，或同一批铺的块群算一组）'))
+        : '未开启。先在右侧把要贴紧的块编成一组（同一批铺的块群也会收缝）。';
+    }
+  }
+  function bindJoinUI() {
+    const readNum = (id, dft) => {
+      const el = document.getElementById(id);
+      const v = el ? Number(el.value) : NaN;
+      return Number.isFinite(v) ? v : dft;
+    };
+    const pull = () => {
+      habitat.join = habitat.join || { on: false, t0: 0, t1: 8 };
+      habitat.join.on = !!(document.getElementById('habJoinOn') && document.getElementById('habJoinOn').checked);
+      habitat.join.t0 = readNum('habJoinT0', 0);
+      habitat.join.t1 = readNum('habJoinT1', 8);
+      if (habitat.join.t1 < habitat.join.t0) { const s = habitat.join.t0; habitat.join.t0 = habitat.join.t1; habitat.join.t1 = s; }
+      syncJoinUI();
+    };
+    ['habJoinOn', 'habJoinT0', 'habJoinT1'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener(id === 'habJoinOn' ? 'change' : 'input', pull);
+    });
+    const mark = (which) => {
+      const t = Math.round(habNowSec() * 10) / 10;
+      habitat.join = habitat.join || { on: false, t0: 0, t1: 8 };
+      if (which === 0) habitat.join.t0 = t; else habitat.join.t1 = t;
+      habitat.join.on = true;
+      syncJoinUI();
+      toast('衔接' + (which === 0 ? '开始' : '结束') + '＝ ' + t.toFixed(1) + ' s（格内丝路不动，只从这一刻开始贴缝）。', 'ok');
+    };
+    const m0 = document.getElementById('habJoinMark0');
+    const m1 = document.getElementById('habJoinMark1');
+    if (m0) m0.addEventListener('click', () => mark(0));
+    if (m1) m1.addEventListener('click', () => mark(1));
+    syncJoinUI();
+  }
   function weaveRotOf(a) {
     const r = Number.isFinite(a && a.rot) ? a.rot : 0;
     if (!r) return 0;
@@ -9868,7 +10039,7 @@ showSplitPreview();
   // 世界点 → 这一块的局部坐标（先把点反向绕块心转回来）
   function weaveLocal(a, x, y) {
     const r = weaveRotOf(a);
-    const dx = x - a.x, dy = y - a.y;
+    const dx = x - ax(a), dy = y - ay(a);
     if (!r) return { x: dx, y: dy };
     const cs = Math.cos(-r), sn = Math.sin(-r);
     return { x: dx * cs - dy * sn, y: dx * sn + dy * cs };
@@ -9883,9 +10054,9 @@ showSplitPreview();
      显示时再按 rot 转出去，拾取/拖拽时再转回来；不这么做就会出现「丝转过去了、框还在原位」。 */
   function weaveToWorld(a, lx, ly) {
     const r = weaveRotOf(a);
-    if (!r) return { x: a.x + lx, y: a.y + ly };
+    if (!r) return { x: ax(a) + lx, y: ay(a) + ly };
     const cs = Math.cos(r), sn = Math.sin(r);
-    return { x: a.x + lx * cs - ly * sn, y: a.y + lx * sn + ly * cs };
+    return { x: ax(a) + lx * cs - ly * sn, y: ay(a) + lx * sn + ly * cs };
   }
   // 世界点 → 这一块（某一格）的局部坐标（相对该格中心，未旋转）
   function weaveCellLocal(a, x, y, ix, iy) {
@@ -9896,7 +10067,7 @@ showSplitPreview();
   function weaveApplyRot(ctx, agent, v) {
     const r = weaveRotOf(agent);
     if (!r) return false;
-    const cx = v.px(agent.x), cy = v.py(agent.y);
+    const cx = v.px(ax(agent)), cy = v.py(ay(agent));
     ctx.translate(cx, cy); ctx.rotate(r); ctx.translate(-cx, -cy);
     return true;
   }
@@ -9910,7 +10081,7 @@ showSplitPreview();
       const bw = agent.w, bh = agent.h;
       const r0 = weaveRotOf(agent);
       agent.w = bs.w; agent.h = bs.h;
-      const pcx = v.px(agent.x), pcy = v.py(agent.y);
+      const pcx = v.px(ax(agent)), pcy = v.py(ay(agent));
       ctx.save();
       ctx.translate(pcx, pcy); ctx.scale(pv.k, pv.k); ctx.translate(-pcx, -pcy);
       ctx.save();
@@ -10093,8 +10264,10 @@ showSplitPreview();
     // 只去缝：缝距离归零后，每块自己的丝在「框边撞壁收口」会堆出一道亮边——那就是用户看到的白框。
     // 所以这一档改织法：按原来的花纹尺寸织，但丝不再被格子矩形收口，让它自然穿过边界；
     // 画的时候各自裁到自己那一块，两块就在缝上自然搭着，既没有白框也没有黑缝。
-    const edgeMode = !seam && !!agent.seam && (agent.seamMode || 'merge') === 'edge'
-      && Math.max(0, Number.isFinite(agent.gap) ? agent.gap : 6) <= 0.01;
+    const joinBlend = Math.max(0, Math.min(1, Number(agent.__joinBlend) || 0));
+    const edgeMode = (!seam && !!agent.seam && (agent.seamMode || 'merge') === 'edge'
+      && Math.max(0, Number.isFinite(agent.gap) ? agent.gap : 6) <= 0.01)
+      || (!seam && joinBlend > 0.35);
     const edgeSrc = edgeMode ? edgeFreeSrc(agent) : null;
     const cw = Math.max(60, src.w), ch = Math.max(60, src.h);
     // 一个织网单元 = 一格（手动放多少就有多少块）；只有显式开启 tileField 才整场铺格
@@ -10125,13 +10298,13 @@ showSplitPreview();
       edgeClipBox = null;
       const content = seam ? seam.content : weaveCellContent(edgeSrc || agent, i, j);
       if (!agent.tileField) content.blank = false;   // 手放的单元一定织满，不留空格
-      const ox = seam ? seam.cx : agent.x + i * cw;
-      const oy = seam ? seam.cy : agent.y + j * ch;
+      const ox = seam ? seam.cx : ax(agent) + i * cw;
+      const oy = seam ? seam.cy : ay(agent) + j * ch;
       // 这一格在「绘图坐标系」里的框：普通块是世界坐标，接成一片时是组的局部坐标
       const ub = (seam && seam.units && seam.units[agent.id])
-        ? seam.units[agent.id] : { x: agent.x, y: agent.y, hw: agent.w / 2, hh: agent.h / 2 };
+        ? seam.units[agent.id] : { x: ax(agent), y: ay(agent), hw: agent.w / 2, hh: agent.h / 2 };
       const axb = ub.x - ub.hw, ayb = ub.y - ub.hh, awb = ub.hw * 2, ahb = ub.hh * 2;
-      const gap = seam ? 0 : Math.max(0, Number.isFinite(agent.gap) ? agent.gap : 6);
+      const gap = seam ? 0 : Math.max(0, (Number.isFinite(agent.gap) ? agent.gap : 6) * (1 - joinBlend));
       // 只去缝：缝距离归零，但每块自己的丝在框边会「撞壁收口」堆出一道亮边。
       // 所以不放大裁切框（那只会把邻居的丝也拽进来），而是把这一块的丝图形整体向外放 9 个单位，
       // 让那道框边亮痕正好跑到裁切线之外被切掉，两边的丝在缝上互相搭着——看不到白框，也没有黑缝。
@@ -10163,8 +10336,8 @@ showSplitPreview();
       } else if (edgeMode) {
         // 只去缝：丝是硬边（裁回自己的矩形），柔雾则允许越过格边一两个像素——
         // 不然光晕会在缝上被切断，出现一条"有光晕 / 没光晕"的界线。
-        const ex0 = Math.round(v.px(agent.x - agent.w / 2)), ex1 = Math.round(v.px(agent.x + agent.w / 2));
-        const ey0 = Math.round(v.py(agent.y - agent.h / 2)), ey1 = Math.round(v.py(agent.y + agent.h / 2));
+        const ex0 = Math.round(v.px(ax(agent) - agent.w / 2)), ex1 = Math.round(v.px(ax(agent) + agent.w / 2));
+        const ey0 = Math.round(v.py(ay(agent) - agent.h / 2)), ey1 = Math.round(v.py(ay(agent) + agent.h / 2));
         // 光晕只在「有邻居贴着的边」上放行；组的外边界仍然按格子边硬收，
         // 这样缝里看不到光晕的分界线，最外面也不会飘出一条没有丝的光晕带
         ctx.rect(ex0, ey0, Math.max(1, ex1 - ex0), Math.max(1, ey1 - ey0));
@@ -10872,10 +11045,10 @@ showSplitPreview();
 
   function weaveVisibleCells(agent, v) {
     const cw = Math.max(60, agent.w), ch = Math.max(60, agent.h);
-    const wx0 = (0 - v.cx) / v.s - agent.x;
-    const wx1 = (v.w - v.cx) / v.s - agent.x;
-    const wy0 = (0 - v.cy) / v.s - agent.y;
-    const wy1 = (v.h - v.cy) / v.s - agent.y;
+    const wx0 = (0 - v.cx) / v.s - ax(agent);
+    const wx1 = (v.w - v.cx) / v.s - ax(agent);
+    const wy0 = (0 - v.cy) / v.s - ay(agent);
+    const wy1 = (v.h - v.cy) / v.s - ay(agent);
     let i0 = Math.floor(wx0 / cw) - 1, i1 = Math.floor(wx1 / cw) + 1;
     let j0 = Math.floor(wy0 / ch) - 1, j1 = Math.floor(wy1 / ch) + 1;
     if (i1 - i0 > 16) i1 = i0 + 16;
@@ -11587,8 +11760,8 @@ showSplitPreview();
     list.forEach(a => {
       const rr = weaveRotOf(a), cs = Math.abs(Math.cos(rr)), sn = Math.abs(Math.sin(rr));
       const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
-      l = Math.min(l, a.x - hw); r = Math.max(r, a.x + hw);
-      t = Math.min(t, a.y - hh); b = Math.max(b, a.y + hh);
+      l = Math.min(l, ax(a) - hw); r = Math.max(r, ax(a) + hw);
+      t = Math.min(t, ay(a) - hh); b = Math.max(b, ay(a) + hh);
     });
     const asp = camAspect();
     const bw = Math.max(1, r - l), bh = Math.max(1, b - t);
@@ -11666,6 +11839,7 @@ showSplitPreview();
     const keyDel = document.getElementById('habCamKeyDel');
     if (keyDel) keyDel.addEventListener('click', () => camKeyDel());
     try { syncCamTrackUI(); } catch (e) {}
+    try { bindJoinUI(); } catch (e) {}
     /* r49z-35：取景框可以直接写数字定（世界单位）。
        比例永远是导出比例：填宽推高、填高推宽，所以不会出现「填了 2000×2000 结果被拉扁」。 */
     let __camTimer = 0;
@@ -12375,6 +12549,7 @@ showSplitPreview();
   }
   function paintWorld() {
     camReadoutsTick();
+    try { refreshJoinPose(habitat.agents, habNowSec()); } catch (e) {}
     weaveRasterBudgetReset();
     fit(world, 1);
     const ctx = world.getContext('2d');
@@ -12417,8 +12592,8 @@ showSplitPreview();
         const bhw = (agent.w * rcs + agent.h * rsn) / 2 + 3;
         const bhh = (agent.w * rsn + agent.h * rcs) / 2 + 3;
         const scrPad = 52;   // 手柄、闪框、编辑预览的外扩，别把贴边的块误裁掉
-        if (v.px(agent.x + bhw) < -scrPad || v.px(agent.x - bhw) > v.w + scrPad ||
-            v.py(agent.y + bhh) < -scrPad || v.py(agent.y - bhh) > v.h + scrPad) return;
+        if (v.px(ax(agent) + bhw) < -scrPad || v.px(ax(agent) - bhw) > v.w + scrPad ||
+            v.py(ay(agent) + bhh) < -scrPad || v.py(ay(agent) - bhh) > v.h + scrPad) return;
         // r49u：转过角度的块，整块一起转（内容、选中框、闪框都在同一个坐标系里）
         if (wRot) {
           ctx.save();
@@ -12431,7 +12606,7 @@ showSplitPreview();
           ctx.strokeStyle = 'rgba(226,232,228,0.16)';
           ctx.setLineDash([6, 6]);
           ctx.strokeRect(
-            v.px(agent.x - agent.w / 2), v.py(agent.y - agent.h / 2),
+            v.px(ax(agent) - agent.w / 2), v.py(ay(agent) - agent.h / 2),
             agent.w * v.s, agent.h * v.s
           );
           ctx.restore();
@@ -12448,14 +12623,14 @@ showSplitPreview();
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = 1;
           ctx.fillStyle = 'rgba(0,0,0,0.58)';
-          ctx.fillRect(v.px(agent.x - agent.w / 2), v.py(agent.y - agent.h / 2), agent.w * v.s, agent.h * v.s);
+          ctx.fillRect(v.px(ax(agent) - agent.w / 2), v.py(ay(agent) - agent.h / 2), agent.w * v.s, agent.h * v.s);
           ctx.restore();
         }
         }
         if (!habitat.finalPreview && agent.id === habitat.selected) {
           ctx.strokeStyle = 'rgba(230,236,233,0.35)';
           ctx.strokeRect(
-            v.px(agent.x - agent.w / 2), v.py(agent.y - agent.h / 2),
+            v.px(ax(agent) - agent.w / 2), v.py(ay(agent) - agent.h / 2),
             agent.w * v.s, agent.h * v.s
           );
         }
@@ -12467,7 +12642,7 @@ showSplitPreview();
           ctx.lineWidth = 2;
           ctx.setLineDash([7, 5]);
           ctx.strokeRect(
-            v.px(agent.x - agent.w / 2) - 3, v.py(agent.y - agent.h / 2) - 3,
+            v.px(ax(agent) - agent.w / 2) - 3, v.py(ay(agent) - agent.h / 2) - 3,
             agent.w * v.s + 6, agent.h * v.s + 6
           );
           ctx.restore();
@@ -12691,8 +12866,8 @@ showSplitPreview();
       const r = weaveRotOf(a);
       const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
       const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
-      x0 = Math.min(x0, a.x - hw); y0 = Math.min(y0, a.y - hh);
-      x1 = Math.max(x1, a.x + hw); y1 = Math.max(y1, a.y + hh);
+      x0 = Math.min(x0, ax(a) - hw); y0 = Math.min(y0, ay(a) - hh);
+      x1 = Math.max(x1, ax(a) + hw); y1 = Math.max(y1, ay(a) + hh);
     });
     if (!isFinite(x0) || !(x1 > x0) || !(y1 > y0)) return null;
     return { x0, y0, x1, y1 };
@@ -12716,7 +12891,8 @@ showSplitPreview();
       // r49z-30：以前只比全局默认，单元自己的样式 / 色调 / 覆盖 / 分层改了，缩略不重画
       silkBalanceLevel(), silkSoftLevel(), silkCrossLevel(), silkBezierOn() ? 1 : 0, weaveCornerFillMul()];
     list.forEach(a => {
-      parts.push(a.id, Math.round(a.x * 10), Math.round(a.y * 10), a.w, a.h, a.seed, weaveRotOf(a),
+      parts.push(a.id, Math.round(ax(a) * 10), Math.round(ay(a) * 10), a.w, a.h, a.seed, weaveRotOf(a),
+        habitat.join && habitat.join.on ? (habitat.join.t0 + '-' + habitat.join.t1 + '-' + habNowSec()) : 'j0',
         a.seam || '', a.seamMode || '', Number.isFinite(a.gap) ? a.gap : '',
         a.tone, a.coverage, a.strata, a.worms, a.scaleK,
         a.hideSilk ? 1 : 0, a.bodyVisible === false ? 1 : 0,
@@ -12819,6 +12995,13 @@ showSplitPreview();
     const hide = document.getElementById('habMiniHide');
     const wrap = document.getElementById('habMini');
     if (sel) sel.addEventListener('change', () => { habMiniSig = ''; habMiniSchedule(0); });
+    const miniSc = document.getElementById('habMiniScale');
+    if (miniSc) miniSc.addEventListener('input', () => {
+      const n = Math.max(160, Math.min(420, Number(miniSc.value) || 232));
+      document.documentElement.style.setProperty('--hab-mini-size', n + 'px');
+      habMiniSig = '';
+      habMiniSchedule(0);
+    });
     if (hide) hide.addEventListener('click', () => {
       if (!wrap) return;
       wrap.classList.toggle('collapsed');
@@ -16456,6 +16639,7 @@ showSplitPreview();
       camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
       camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
+      join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : { on: false, t0: 0, t1: 8 },
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
       snapCoincide: window.__habSnapCoincide !== false,
@@ -16897,10 +17081,12 @@ showSplitPreview();
       const cap = Math.max(460, Math.min(1400, parseInt(canvasHeightInput.value, 10) || 1400));
       const bar = document.querySelector('.hab-top');
       const timeBar = document.querySelector('.hab-time');
+      const dock = document.getElementById('habFilmDock');
       const barH = bar ? bar.getBoundingClientRect().height : 56;
       const timeH = timeBar ? timeBar.getBoundingClientRect().height : 44;
-      // 顶部条 + 时间条 + 两条边线都算进去，剩下的正好给舞台：整块正好一屏，开始/暂停永远在屏幕里
-      const avail = Math.max(420, window.innerHeight - barH - timeH - 4);
+      const dockH = dock ? dock.getBoundingClientRect().height : 0;
+      // 顶部条 + 镜头板 + 时间条，剩下给舞台
+      const avail = Math.max(420, window.innerHeight - barH - timeH - dockH - 4);
       const h = Math.round(Math.min(cap, avail));
       document.getElementById('habitat').style.setProperty('--hab-stage-height', h + 'px');
       const valEl = document.getElementById('habCanvasHeightVal');
@@ -16909,6 +17095,8 @@ showSplitPreview();
     };
     canvasHeightInput.addEventListener('input', fitStageHeight);
     window.addEventListener('resize', fitStageHeight);
+    const dockEl = document.getElementById('habFilmDock');
+    if (dockEl) dockEl.addEventListener('toggle', fitStageHeight);
     // r49z-33：读档时把上次的「场地高度上限」放回去（滑条 + 实际高度一起）
     window.__applyStageCap = (v) => {
       const n = Math.max(460, Math.min(1400, Math.round(Number(v) || 0)));
@@ -16981,6 +17169,18 @@ showSplitPreview();
     });
   }
   bindPreviewResizer();
+  (function bindPreviewScale() {
+    const sl = document.getElementById('previewScale');
+    const lab = document.getElementById('previewScaleVal');
+    if (!sl) return;
+    const apply = () => {
+      const n = Math.max(30, Math.min(70, Number(sl.value) || 48));
+      document.documentElement.style.setProperty('--preview-width', n + '%');
+      if (lab) lab.textContent = n + '%';
+    };
+    sl.addEventListener('input', apply);
+    apply();
+  })();
   const cueEl = document.getElementById('scrollCue');
   if (cueEl) cueEl.addEventListener('click', () => {
     const h = document.getElementById('habitat');
@@ -17138,6 +17338,7 @@ showSplitPreview();
       camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
       camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
+      join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : { on: false, t0: 0, t1: 8 },
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
       simTime: habitat.simTime,
@@ -17281,6 +17482,7 @@ showSplitPreview();
       timeline: timelineSnapshot(),
       silkDefaults: silkDefaults(),
       range: timelineRange(),
+      join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : null,
       source: {
         silkPaths: 'measured',
         note: '丝迹形状来自实测样本回放；块位置/孔位/亮度梯度为假设（assumption），不进论文图为实测',
@@ -17725,6 +17927,12 @@ showSplitPreview();
       });
       queue.forEach(a => { if (a.seam && seamMin.has(a.seam)) a.u = seamMin.get(a.seam); });
     }
+    try {
+      const savedJoin = habitat.join;
+      if (scene.join && typeof scene.join === 'object') habitat.join = scene.join;
+      refreshJoinPose(queue, tAbsCam);
+      habitat.join = savedJoin;
+    } catch (e) {}
     queue.forEach(a => weaveDraw(g, a, v));
     g.restore();
     } finally {
@@ -18648,7 +18856,15 @@ showSplitPreview();
     habitat.camGrab = !!data.camGrab;
     habitat.camFollow = data.camFollow !== false;
     habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
+    if (data.join && typeof data.join === 'object') {
+      habitat.join = {
+        on: !!data.join.on,
+        t0: Number.isFinite(data.join.t0) ? data.join.t0 : 0,
+        t1: Number.isFinite(data.join.t1) ? data.join.t1 : 8
+      };
+    }
     try { syncCamTrackUI(); } catch (e) {}
+    try { syncJoinUI(); } catch (e) {}
     habitat.densMode = data.densMode || 'swarm';
     window.__habSnapDrag = data.snapDrag !== false;
     habitat.snapDrag = window.__habSnapDrag;
@@ -18872,6 +19088,7 @@ showSplitPreview();
   window.__weaveGeom = {
     rot: weaveRotOf, local: weaveLocal, hit: weaveHit,
     apply: weaveApplyRot, draw: weaveDraw, rotate: rotateWeaveAround,
+    xy: (a) => ({ x: ax(a), y: ay(a) }),
   };
   window.__studioHabitat = {
     export: exportHabitat, import: importHabitat, syncMeasured: syncMeasured,
@@ -20795,11 +21012,12 @@ showSplitPreview();
   window.addEventListener('resize', selOvInvalidate);
   window.addEventListener('pointerdown', selOvInvalidate, true);
   function unitBox(a) {
+    const xy = (window.__weaveGeom && window.__weaveGeom.xy) ? window.__weaveGeom.xy(a) : { x: a.x, y: a.y };
     const r = (window.__weaveGeom ? window.__weaveGeom.rot(a) : (a.rot || 0));
-    if (!r) return { l: a.x - a.w / 2, r: a.x + a.w / 2, t: a.y - a.h / 2, b: a.y + a.h / 2 };
+    if (!r) return { l: xy.x - a.w / 2, r: xy.x + a.w / 2, t: xy.y - a.h / 2, b: xy.y + a.h / 2 };
     const cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
     const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
-    return { l: a.x - hw, r: a.x + hw, t: a.y - hh, b: a.y + hh };
+    return { l: xy.x - hw, r: xy.x + hw, t: xy.y - hh, b: xy.y + hh };
   }
   function bboxOf(ids) {
     const list = ids.map(byId).filter(a => a && a.kind === 'weave');

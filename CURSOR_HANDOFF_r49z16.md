@@ -977,3 +977,12 @@ curl.exe -sL -C - --http1.1 -H "Accept-Encoding: identity" --max-time 120 -o $g 
 **线上核验**：`Range 0-29999` 与本地逐字节相等（`198,820 B`，`16b4473`）；四张图 HTTP 200 且字节数精确 87,472 / 120,026 / 119,228 / 51,835，Content-Type 为 `image/webp` × 3 + `image/png`；公网 gzip 后 **78,423 B**（原 1,597,570 B，约 1/20）。
 
 **踩坑**：Python `open(..., 'w')` 在 Windows 把 `\n` 写成 `\r\n`，工作区于是 199,191 B、和线上 blob（LF）比对会「假 DIFF」；用二进制读写 + `replace(b'\r\n', b'\n')` 归一，再 `git hash-object` 对齐 blob sha 才算过。
+
+### 20x. r49z-45～51 · 点选/急救/撤销/多缺口/feather/镜头轨 + 编组收缝与镜头板
+
+**45–50**（已单独提交 `601fdd9`）：点选精度、按编号重排方阵、蚕室撤销不串描图器、一格多缺口、孔/缺口 feather、`camTrack` 运镜。12 个 `docs/*.bak.html` 已 `git mv` 到 `backup/`（`34309b2`）。
+
+**51（本版）**：用户否定「编组锁死缝宽」和旋转。改成编组内块在 `habitat.join.{t0,t1}` 区间**逐渐贴无缝**（`refreshJoinPose` / `ax,ay`），不重织格内丝路；边界用 joinBlend 去缝搭丝。摄像机/关键帧收到 `#habFilmDock`（默认收起）。预览宽度 `#previewScale`、缩略 `#habMiniScale`。
+
+接手简报改读 **`CURSOR_HANDOFF_r49z51.md`**。说明书尚未同步这些 UI。
+
