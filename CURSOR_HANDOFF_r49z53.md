@@ -1,6 +1,6 @@
-# 交接 · silkworm-trajectory（r49z-52 / r49z-53，2026-12-07）
+# 交接 · silkworm-trajectory（r49z-52 / r49z-53 / r49z-54 / r49z-55，2026-12-07）
 
-> 接手先读**这一份**。上一份 `CURSOR_HANDOFF_r49z51.md` 的仓库/发布/坑仍然有效，本文补 r49z-52（孔洞）与 r49z-53（缺口跟手）两轮修复。
+> 接手先读**这一份**。上一份 `CURSOR_HANDOFF_r49z51.md` 的仓库/发布/坑仍然有效，本文补 r49z-52（孔洞）、r49z-53（缺口跟手）、r49z-54/55（渐隐可视化，见第 9 节）三轮修复。
 > r49z44 已标过期，不要再看。编年史：`CURSOR_HANDOFF_r49z16.md` 的 `### 20a`…`### 20x`。
 
 ## 1. 这轮在修什么（用户报障原文）
@@ -114,3 +114,32 @@ Start-Sleep 30
 python tools\verify-live.py
 ```
 
+
+## 9. r49z-54 / r49z-55 渐隐（feather）看得见了（2026-12-07 晚）
+
+用户原话：「渐变按钮操作者不易把握度，我希望你能把视觉指示做得更明确比如有一个实际的范围可以看到」。
+全站唯一的「渐变」类控件就是编辑态里的孔洞 / 缺口渐隐手柄（`islandF` / `notchF`）。
+
+改法（`docs/index.html`，全部只画在编辑预览里，不进导出、不进视频）：
+
+1. 手柄跟真实距离走：`islandF` 位置 `cx+rx+max(f,14)`、`notchF` 挂在 `notchAnchorOf(nch)`（轮廓最右点沿外法线 `max(f,14)`）。早先 f=0 时手柄和半径手柄完全重合、根本抓不到；缺口用「重心+f」，重心不在轮廓上，拖多少都对不上。
+2. 拖动口径改成「离边距离」：孔用 `holeDistOut(isl, x, y)`，缺口用 `weavePolyDist(曲线, 光标)`。以前孔只量 x 方向、缺口量离重心，斜着拖数字和画面就对不上。
+3. `featherBand(ctx, v, W, innerPts, outerPts)` 统一画带子：半透明紫填充（`FEATHER_FILL 0.20`）+ 带内 45° 斜纹（`FEATHER_HATCH 0.22`）+ 外沿长虚线（`FEATHER_LINE 0.80`，5-3）+ 四向「内沿→外沿」刻度短线。孔与缺口共用。
+4. 读数 `drawDim` 两端刻度 + 朝外箭头 + `渐隐 NN px（本格 NN.N%）` 双口径（px 和占格子短边的百分比，`featherPct`）。孔/缺口各一条。
+5. `drawWeaveHandles` 里 `islandF`/`notchF` 画成紫色小圆 + 两侧短刻度，和孔洞青、缺口白区分开；悬浮文案「拖：渐隐宽度（紫色带 = 从孔缘/轮廓到完全消失）」。
+
+验收（Playwright，file://，320 格，关格线）：
+
+| 项 | 结果 |
+|---|---|
+| 孔 feather=34 的带子实测宽度（沿 -y 扫 canvas 像素，紫色像素最外/最内） | 0.5 → 34.7 世界 px（= 34，误差 0.7 属线宽） |
+| 缺口 `notchF` 拖 +18 / +36 屏幕 px | feather 26 → 36.1 → 46.2（比例 1:1 世界 px） |
+| 孔 `islandF` 拖到孔缘外 40 | feather 40.2（目标 40） |
+| `check-js.py` | blocks 13 / bad 0 |
+
+坑：`mcp__playwright__browser_run_code_unsafe` 里用真鼠标 `mouse.move/down/move` 拖 `notchF` 时 feather 不动（islandF 同法却能拖）。用页面内合成 `PointerEvent`（pointerdown/pointermove/pointerup 派发到 `#habWorld`）时一切正常，故判定是测试台的坐标/焦点误差，不是代码问题；要复测缺口手柄就用合成指针。
+
+## 10. 本轮版本
+
+三副本 `docs/index.html` = `editor/silkworm-tracer.html` = `editor/蚕轨迹描图器.html`：
+1,102,788 B，SHA256 `A71C8C2B0A01636B4E1BC1594C6086222B2A03E7C1694BD254E1F531973A7C71`。

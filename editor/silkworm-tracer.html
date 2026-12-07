@@ -8172,6 +8172,24 @@ showSplitPreview();
     }
     return sh.notches;
   }
+  // r49z-54：缺口轮廓上的「最右点 + 外法线」。渐隐手柄、尺寸标注都挂这里，
+  // 位置稳定、不随重心乱跳（重心根本不在轮廓上，以前拿它当基准，拖多少都对不上）。
+  function notchAnchorOf(nch) {
+    const cv = notchCurveOf(nch);
+    if (!Array.isArray(cv) || cv.length < 3) return { x: 0, y: 0, nx: 1, ny: 0 };
+    let bi = 0;
+    for (let i = 1; i < cv.length; i++) if (cv[i].x > cv[bi].x) bi = i;
+    const p0 = cv[(bi - 1 + cv.length) % cv.length], p1 = cv[bi], p2 = cv[(bi + 1) % cv.length];
+    let nx = -(p2.y - p0.y), ny = (p2.x - p0.x);
+    const L = Math.hypot(nx, ny) || 1e-6;
+    nx /= L; ny /= L;
+    let cx = 0, cy = 0;
+    cv.forEach(q => { cx += q.x; cy += q.y; });
+    cx /= cv.length; cy /= cv.length;
+    if ((p1.x - cx) * nx + (p1.y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+    return { x: p1.x, y: p1.y, nx: nx, ny: ny };
+  }
+
   function featherSkip(distOut, feather, x, y, salt) {
     const f = Math.max(0, Number(feather) || 0);
     if (!(f > 0) || !(distOut < f)) return false;
@@ -15804,8 +15822,8 @@ showSplitPreview();
     pathV: '拖：改丝路顶点（Alt+点删）',
     outlineV: '拖：改外框顶点（Alt+点删）',
     outlineMid: '拖：从这条边拉出一个新角点',
-    islandF: '拖：孔边渐隐（有→无）',
-    notchF: '拖：缺口边渐隐（有→无）',
+    islandF: '拖：渐隐宽度（紫色带 = 从孔缘到完全消失）',
+    notchF: '拖：渐隐宽度（紫色带 = 从轮廓到完全消失）',
     notchV: '拖：改缺口顶点',
     notchMid: '拖：缺口边上加点',
   };
@@ -15846,7 +15864,9 @@ showSplitPreview();
       const rx = holeRXY(isl)[0], ry = holeRXY(isl)[1];
       const f = Math.max(0, Number(isl.feather) || 0);
       const q1 = W(isl.cx, isl.cy), q2 = W(isl.cx + rx, isl.cy), q3 = W(isl.cx, isl.cy + ry);
-      const qF = W(isl.cx + rx + f, isl.cy);
+      // r49z-54：f=0 时这个手柄正好压在「半径手柄」上，根本抓不到，也看不出渐变有多宽。
+      // 手柄改成永远离孔缘 ≥14（像个滑块），真实宽度另用半透明带 + 尺寸标注显示。
+      const qF = W(isl.cx + rx + Math.max(f, 14), isl.cy);
       add({ kind: 'islandMove', i, x: q1.x, y: q1.y });
       add({ kind: 'islandR', i, x: q2.x, y: q2.y });
       add({ kind: 'islandF', i, x: qF.x, y: qF.y });
@@ -15870,7 +15890,8 @@ showSplitPreview();
       np.forEach(pt => { cx += pt.x; cy += pt.y; });
       cx /= np.length; cy /= np.length;
       const f = Math.max(0, Number(nch.feather) || 0);
-      const qF = W(cx + f, cy);
+      const an = notchAnchorOf(nch);
+      const qF = W(an.x + an.nx * Math.max(f, 14), an.y + an.ny * Math.max(f, 14));
       add({ kind: 'notchF', ni, x: qF.x, y: qF.y });
     });
     const bw = (a.custom && a.custom.walls && a.custom.walls[key]) || [];
@@ -16023,15 +16044,17 @@ showSplitPreview();
       const isl = sh.islands && sh.islands[h.i];
       if (!isl) return;
       const rx = holeRXY(isl)[0];
-      isl.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, Math.abs(pl.x - isl.cx) - rx));
+      // r49z-54：以前只量 x 方向（斜着拖、拖椭圆时数字和画面都对不上）。现在直接量离孔缘多远。
+      isl.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, holeDistOut(isl, pl.x, pl.y)));
     } else if (h.kind === 'notchF') {
       const arr = ensureNotches(sh);
       const nch = arr[h.ni != null ? h.ni : 0];
       if (!nch || !nch.pts) return;
-      let cx = 0, cy = 0;
-      nch.pts.forEach(pt => { cx += pt.x; cy += pt.y; });
-      cx /= nch.pts.length; cy /= nch.pts.length;
-      nch.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, Math.hypot(pl.x - cx, pl.y - cy)));
+      // r49z-54：以前量的是「离重心多远」——重心不在边上，怎么拖都对不上看到的宽度。
+      // 现在量「离轮廓多远」：拖到哪，渐变带就多宽（拖到轮廓里＝0，硬边）。
+      const cvq = notchCurveOf(nch);
+      const ddF = weaveInPoly(cvq, pl.x, pl.y) ? 0 : weavePolyDist(cvq, pl.x, pl.y);
+      nch.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, ddF));
     } else if (h.kind === 'notchV') {
       const arr = ensureNotches(sh);
       const nch = arr[h.ni != null ? h.ni : 0];
@@ -16181,6 +16204,20 @@ showSplitPreview();
         ctx.arc(px, py, hov ? 6 : 4.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      } else if (h.kind === 'islandF' || h.kind === 'notchF') {
+        // 渐隐手柄（r49z-54）：紫色小圆 + 两侧刻度，跟孔洞（青）、缺口（白）分开认
+        ctx.strokeStyle = 'rgba(201,166,255,0.95)';
+        ctx.fillStyle = 'rgba(22,16,32,0.9)';
+        ctx.lineWidth = hov ? 1.8 : 1.3;
+        ctx.beginPath();
+        ctx.arc(px, py, hov ? 6.4 : 5.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(px - 8.6, py - 3.2); ctx.lineTo(px - 8.6, py + 3.2);
+        ctx.moveTo(px + 8.6, py - 3.2); ctx.lineTo(px + 8.6, py + 3.2);
+        ctx.stroke();
+        ctx.lineWidth = 1;
       } else if (h.kind === 'notchV') {
         const sz = hov ? 11 : 8.5;
         ctx.fillStyle = '#e8eee9';
@@ -16259,6 +16296,118 @@ showSplitPreview();
 
   // 编辑中的"实时预览"：虚线框、孔的圆和半径读数、正在拖的那条壁/丝路。
   // 这些只画在蚕室画布上，从不写进 agent 数据，所以导出（场景 / 曲线 / 视频）里不会出现。
+  /* r49z-54：渐隐（feather）范围可视化。
+     以前只有一个手柄，操作者只能凭手感猜「现在渐变有多宽、从哪儿到哪儿」。
+     现在画三样东西：孔/缺口外侧的半透明宽带、外沿虚线、以及带刻度的宽度标注（px）。
+     全部只画在编辑预览里，不进导出、不进视频。 */
+  const FEATHER_COLOR = 'rgba(201,166,255,1)';
+  const FEATHER_FILL = 'rgba(201,166,255,0.20)';
+  const FEATHER_LINE = 'rgba(201,166,255,0.80)';
+  const FEATHER_HATCH = 'rgba(201,166,255,0.22)';
+  // 多边形按点法线外扩（斜接），用来画缺口的渐变外沿
+  function polyOffsetPts(pts, f) {
+    const n = pts.length, out = [];
+    if (n < 3) return out;
+    let cx = 0, cy = 0;
+    pts.forEach(q => { cx += q.x; cy += q.y; });
+    cx /= n; cy /= n;
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+      let ax = p1.x - p0.x, ay = p1.y - p0.y, bx = p2.x - p1.x, by = p2.y - p1.y;
+      const la = Math.hypot(ax, ay) || 1e-6, lb = Math.hypot(bx, by) || 1e-6;
+      ax /= la; ay /= la; bx /= lb; by /= lb;
+      let nx = -ay - by, ny = ax + bx;
+      const L = Math.hypot(nx, ny);
+      if (L < 1e-6) { nx = -ay; ny = ax; } else { nx /= L; ny /= L; }
+      if ((p1.x - cx) * nx + (p1.y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      const cosT = Math.max(0.35, Math.abs(nx * -ay + ny * ax));
+      out.push({ x: p1.x + nx * f / cosT, y: p1.y + ny * f / cosT });
+    }
+    return out;
+  }
+  // 带两端刻度和一个朝外箭头的尺寸线 + 读数
+  function drawDim(ctx, v, p0, p1, text, color) {
+    const x0 = v.px(p0.x), y0 = v.py(p0.y), x1 = v.px(p1.x), y1 = v.py(p1.y);
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+    if (L < 8) return;
+    const ux = dx / L, uy = dy / L, tx = -uy, ty = ux, t2 = 4;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+    ctx.moveTo(x0 - tx * t2, y0 - ty * t2); ctx.lineTo(x0 + tx * t2, y0 + ty * t2);
+    ctx.moveTo(x1 - tx * t2, y1 - ty * t2); ctx.lineTo(x1 + tx * t2, y1 + ty * t2);
+    ctx.moveTo(x1, y1); ctx.lineTo(x1 - ux * 7 - tx * 3.2, y1 - uy * 7 - ty * 3.2);
+    ctx.moveTo(x1, y1); ctx.lineTo(x1 - ux * 7 + tx * 3.2, y1 - uy * 7 + ty * 3.2);
+    ctx.stroke();
+    ctx.restore();
+    drawChip(ctx, (x0 + x1) / 2, (y0 + y1) / 2 - 8, text, color);
+  }
+  // r49z-55：一层淡紫压不住满屏丝线，读数也还是"数"不是"看"。
+  // 现在带子里加 45° 斜纹、外沿实虚线、四个方向从内沿到外沿的刻度短线——
+  // 宽度就是眼睛能直接量的那一段。
+  const featherPct = (f, ag) => Math.round(f / Math.max(1, Math.min(ag.w, ag.h)) * 1000) / 10;
+  function featherBand(ctx, v, W, innerPts, outerPts) {
+    if (!Array.isArray(innerPts) || !Array.isArray(outerPts)) return;
+    const n = Math.min(innerPts.length, outerPts.length);
+    if (n < 3) return;
+    const toScr = (arr) => arr.map(q => { const w0 = W(q.x, q.y); return { x: v.px(w0.x), y: v.py(w0.y) }; });
+    const O = toScr(outerPts.slice(0, n)), I = toScr(innerPts.slice(0, n));
+    const bandPath = () => {
+      ctx.beginPath();
+      O.forEach((q, k) => { if (k === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+      ctx.closePath();
+      for (let k = n - 1; k >= 0; k--) ctx.lineTo(I[k].x, I[k].y);
+      ctx.closePath();
+    };
+    ctx.save();
+    bandPath();
+    ctx.fillStyle = FEATHER_FILL;
+    ctx.fill('evenodd');
+    bandPath();
+    ctx.clip('evenodd');
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    O.forEach(q => { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; });
+    ctx.strokeStyle = FEATHER_HATCH;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const span = (y1 - y0) + 12;
+    for (let x = x0 - span; x < x1 + 6; x += 7) { ctx.moveTo(x, y0 - 6); ctx.lineTo(x + span, y1 + 6); }
+    ctx.stroke();
+    ctx.restore();
+    // 外沿：实一点的长虚线（和内沿的孔/缺口虚线区分开）
+    ctx.save();
+    ctx.beginPath();
+    O.forEach((q, k) => { if (k === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+    ctx.closePath();
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = FEATHER_LINE;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+    // 四向刻度：内沿到外沿的短线 + 末端小横杠，像尺子上的刻度
+    ctx.save();
+    ctx.strokeStyle = FEATHER_COLOR;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    const stepK = Math.max(1, Math.round(n / 4));
+    for (let k = 0; k < n; k += stepK) {
+      const p0 = I[k], p1 = O[k];
+      const dx = p1.x - p0.x, dy = p1.y - p0.y, L = Math.hypot(dx, dy);
+      if (L < 3) continue;
+      const ux = dx / L, uy = dy / L, t = Math.min(5, L * 0.45), s2 = 3.6;
+      ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+      ctx.moveTo(p1.x - uy * s2, p1.y + ux * s2);
+      ctx.lineTo(p1.x + uy * s2, p1.y - ux * s2);
+      ctx.moveTo(p1.x - ux * t, p1.y - uy * t);
+      ctx.lineTo(p1.x - ux * t - uy * s2, p1.y - uy * t + ux * s2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawEditLivePreview(ctx, a, v) {
     const e = habitat.weaveEdit;
     if (!e || e.agentId !== a.id) return;
@@ -16349,6 +16498,23 @@ showSplitPreview();
       ctx.fillStyle = 'rgba(185,230,218,0.9)';
       ctx.fillRect(v.px(qr.x) - 3, v.py(qr.y) - 3, 6, 6);
       if (holeIsEllipse(isl)) ctx.fillRect(v.px(qd.x) - 3, v.py(qd.y) - 3, 6, 6);
+      // r49z-54：这一圈到底是多宽——把「孔缘 → 渐变外沿」整段画出来
+      const fI = Math.max(0, Number(isl.feather) || 0);
+      if (fI > 0.5) {
+        const N = 72, innerP = [], outerP = [];
+        for (let t = 0; t < N; t++) {
+          const a0 = t / N * Math.PI * 2;
+          const u = Math.cos(a0), vv = Math.sin(a0);
+          const ex = isl.cx + u * rx, ey = isl.cy + vv * ry;
+          innerP.push({ x: ex, y: ey });
+          let nx = u / Math.max(1e-6, rx), ny = vv / Math.max(1e-6, ry);
+          const L = Math.hypot(nx, ny) || 1e-6;
+          outerP.push({ x: ex + nx / L * fI, y: ey + ny / L * fI });
+        }
+        featherBand(ctx, v, W, innerP, outerP);
+        drawDim(ctx, v, W(isl.cx + rx, isl.cy), W(isl.cx + rx + fI, isl.cy),
+          '渐隐 ' + Math.round(fI) + ' px（本格 ' + featherPct(fI, a) + '%）', FEATHER_COLOR);
+      }
       if (dragging || i === 0) {
         drawChip(ctx, cx, cy - rr,
           holeIsEllipse(isl) ? '椭圆 ' + Math.round(rx * 2) + '×' + Math.round(ry * 2) + ' px'
@@ -16416,6 +16582,17 @@ showSplitPreview();
       ctx.closePath();
       ctx.stroke();
       ctx.setLineDash([]);
+      // r49z-54：缺口同样把渐隐带画出来（沿轮廓外扩 feather）
+      const fN = Math.max(0, Number(nch.feather) || 0);
+      if (fN > 0.5) {
+        const outerP = polyOffsetPts(npCurve, fN);
+        if (outerP.length >= 3) {
+          featherBand(ctx, v, W, npCurve, outerP);
+          const an = notchAnchorOf(nch);
+          drawDim(ctx, v, W(an.x, an.y), W(an.x + an.nx * fN, an.y + an.ny * fN),
+            '渐隐 ' + Math.round(fN) + ' px（本格 ' + featherPct(fN, a) + '%）', FEATHER_COLOR);
+        }
+      }
     });
     // 正在画、还没收尾的点（加壁/加丝路/缺口/外框）
     const draft = (e.drafts && e.drafts[key]) || [];
