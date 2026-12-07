@@ -31,10 +31,12 @@ def main():
 
     head = git('rev-parse', 'HEAD', cwd=cwd).decode().strip()
     parent = git('rev-parse', 'HEAD^', cwd=cwd).decode().strip()
-    files = [l.split('\t')[-1] for l in
-             git('-c', 'core.quotepath=false', 'diff', '--name-only', parent, head,
-                 cwd=cwd).decode().splitlines() if l.strip()]
-    if not files:
+    # name-status：A/M 上传；D 在树上 sha=null 删除；R 删旧路径再加新路径
+    # （只传新增 blob、不删旧路径时，tree sha 对不上，rename 提交推不上去）
+    rows = [l.split('\t') for l in
+            git('-c', 'core.quotepath=false', 'diff', '--name-status', parent, head,
+                cwd=cwd).decode().splitlines() if l.strip()]
+    if not rows:
         raise SystemExit('HEAD 相对父提交没有文件变化，不用推。')
     msg = git('log', '-1', '--format=%B', head, cwd=cwd).decode().rstrip('\n')
     tree_local = git('rev-parse', 'HEAD^{tree}', cwd=cwd).decode().strip()
@@ -56,12 +58,27 @@ def main():
             return json.loads(r.read().decode())
 
     items = []
-    for f in files:
-        blob = git('cat-file', 'blob', 'HEAD:' + f, cwd=cwd)
+
+    def blob_for(path):
+        raw = git('cat-file', 'blob', 'HEAD:' + path, cwd=cwd)
         r = api('POST', '/repos/%s/git/blobs' % a.repo,
-                {'content': base64.b64encode(blob).decode(), 'encoding': 'base64'})
-        print('blob', f, len(blob), r['sha'][:7])
-        items.append({'path': f, 'mode': '100644', 'type': 'blob', 'sha': r['sha']})
+                {'content': base64.b64encode(raw).decode(), 'encoding': 'base64'})
+        print('blob', path, len(raw), r['sha'][:7])
+        items.append({'path': path, 'mode': '100644', 'type': 'blob', 'sha': r['sha']})
+
+    def delete_path(path):
+        print('delete', path)
+        items.append({'path': path, 'mode': '100644', 'type': 'blob', 'sha': None})
+
+    for cols in rows:
+        st = cols[0]
+        if st.startswith('R'):
+            delete_path(cols[1])
+            blob_for(cols[2])
+        elif st.startswith('D'):
+            delete_path(cols[1])
+        else:
+            blob_for(cols[1])
 
     tree = api('POST', '/repos/%s/git/trees' % a.repo,
                {'base_tree': git('rev-parse', parent + '^{tree}', cwd=cwd).decode().strip(), 'tree': items})
