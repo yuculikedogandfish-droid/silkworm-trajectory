@@ -11217,14 +11217,17 @@ showSplitPreview();
         gctx.globalCompositeOperation = look.comp;
         gctx.globalAlpha = 1;
         // ① 柔雾：每条丝「刚起步」的那一帧铺一遍（以前每帧都重铺同一层，效果一样，纯白烧 CPU）
-        gctx.lineWidth = baseW * (1.6 + 1.9 * softK);
-        const mistCol = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, gainH).toFixed(2) + ')';
-        const mistFrom = weaveRangeByStart(cum.acc, t0);
-        for (let idx = mistFrom; idx < content.paths.length; idx++) {
-          const start = cum.acc[idx];
-          if (start >= t1) break;
-          const p = content.paths[idx];
-          strokeRun(p, 0, p.pts.length, 0, 0, mistCol);
+        // r49z-64：柔度 = 0 → 不铺柔雾（与离屏位图那一路保持同一口径）
+        if (softK > 0) {
+          gctx.lineWidth = baseW * (1.6 + 1.9 * softK);
+          const mistCol = 'rgba(' + look.rgb + ',' + silkAlpha(light * (0.03 + 0.035 * softK), 0.02, 0.16, gainH).toFixed(2) + ')';
+          const mistFrom = weaveRangeByStart(cum.acc, t0);
+          for (let idx = mistFrom; idx < content.paths.length; idx++) {
+            const start = cum.acc[idx];
+            if (start >= t1) break;
+            const p = content.paths[idx];
+            strokeRun(p, 0, p.pts.length, 0, 0, mistCol);
+          }
         }
         // ② 一根一根的丝：分层，每层只补 [t0,t1] 这一小段
         const headAt = new Array(Math.max(1, swarmK)).fill(null);
@@ -11605,14 +11608,15 @@ showSplitPreview();
     // 与 drawWeave 同一口径：世界单位线宽 × 该分辨率下每世界单位像素数
     const baseW = Math.max(0.35, 1.15 * look.width * kx * (content.widthK || 1));
     // 柔雾一遍（全量，不位移）：柔度越高，雾越宽越厚
+    // r49z-64：柔度 = 0 就是「干净硬线」——不再留一层 1.6 倍宽 / α0.03 的底雾（用户要求）
     const softK = silkSoftLevel();
     g.lineWidth = baseW * (1.6 + 1.9 * softK);
-    const mistA = (0.03 + 0.035 * softK) * densK2;
+    const mistA = softK > 0 ? (0.03 + 0.035 * softK) * densK2 : 0;
     // r49z-25c/e：角上那几笔按强度乘（其余丝原样）；0.85 = 让 100% 等于 r49z-25b
     const cfMul = weaveCornerFillMul();
     const cfGain = 0.85 * cfMul;
     const cfWK = 1 + 0.17 * (cfMul - 1);
-    if (pt !== 'strand') content.paths.forEach(p => {
+    if (softK > 0 && pt !== 'strand') content.paths.forEach(p => {
       g.strokeStyle = 'rgba(' + look.rgb + ',' + silkAlpha(light * mistA, 0.02, 0.16, gainH).toFixed(2) + ')';
       g.beginPath();
       weaveStrokePts(g, p.pts, q => ({ x: (q.x + cwX / 2) * kx, y: (q.y + chX / 2) * ky }), silkBezierOn());
