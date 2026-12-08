@@ -4692,7 +4692,9 @@ if (window.parent !== window) {
       <div class="row" id="habSilkCrossRow"><label>交叉处亮度</label><input type="range" id="habSilkCross" min="0" max="1" step="0.05" value="1"><span class="hab-note" id="habSilkCrossVal" style="margin:0">1.00</span></div>
       <p class="hab-note"><b>1.00 = 不干预</b>（丝照原来那样叠）。往左拉＝把「几根丝叠在一起才亮出来的白斑」压下去：<b>0.50</b> 只削最亮的那四分之一，<b>0.00</b> 压到中灰（交叉不再比丝亮）。只压亮点、不动一根根的丝，所以丝亮度滑条怎么调它都有效。</p>
       <p class="hab-note">和描线器里的「平滑强度」是同一个数：上面改，这里跟着改；这里改，上面也回写。</p>
-      <label class="row"><input type="checkbox" id="habHeadDot"> 显示吐丝头白点（只是编辑提示，不进成品）</label>
+      <label class="row" style="align-items:flex-start"><input type="checkbox" id="habHeadDot" style="margin-top:3px;flex:0 0 auto"><span style="flex:1;min-width:0;line-height:1.55">显示吐丝头白点（只是编辑提示，不进成品）</span></label>
+      <label class="row" style="align-items:flex-start"><input type="checkbox" id="habPreviewRedraw" style="margin-top:3px;flex:0 0 auto"><span style="flex:1;min-width:0;line-height:1.55">成品预览也整格重绘（预览里同样没有「一串点」，块多时更慢）</span></label>
+      <p class="hab-note"><b>默认不勾</b>：成品预览为了跟手，走的是「每帧只补画新长出来的一小段」，段端圆头会叠一次 alpha——帧帧在动看不出来，导出成片后就是<b>线里一串点</b>。导出已经一律整格重绘（不受这个开关影响），所以片子是对的；想让<b>预览里也先看准</b>就勾上。代价：每帧把整格从头画一遍，1 块约 1 ms、25 块约 25 ms/帧（预览会从满帧掉到 40 fps 左右）。这个勾随工程存。</p>
       <h3>模拟编排</h3>
       <p class="hab-note">整场怎么开始：同时起织 / 按顺序每隔 N 秒起一块 / 逐块手填开始秒。</p>
       <div class="row"><label>出场方式</label><select id="habTlMode">
@@ -8084,6 +8086,9 @@ showSplitPreview();
     snapPx: 9,               // r49z-26：吸附阈值（屏幕像素），两处吸附都用它
     // r49：成品预览。为真时只画会出现在导出里的东西
     finalPreview: false,
+    // r49z-66：成品预览也走「整格重绘」（和导出同一口径，预览里同样没有一串点）。
+    // 默认关：整格重绘是每帧把整格从头画一遍，块多时预览会变慢（25 块约 25 ms/帧）。
+    previewRedraw: false,
   };
 
   const habViewport = {
@@ -11169,7 +11174,12 @@ showSplitPreview();
       const cvW = Math.max(1, Math.round(visW * v.s)), cvH = Math.max(1, Math.round(visH * v.s));
       // 生长缓冲封顶 1400px：导出或把取景框拉近时，一块可能被画到几千像素，
       // 25 张全尺寸离屏会吃光内存；生长阶段用稍低的缓冲、织满后仍换成全分辨率位图，肉眼几乎看不出。
-      const gk = Math.min(1, 1400 / Math.max(cvW, cvH));
+      /* r49z-65：导出（composing）时把生长缓冲放到 1:1。以前 2240 的成片是「1400 缓冲放大 1.6 倍」贴回去的：
+       丝被撑粗 1.6 倍、边缘发虚（实测丝宽 3.2px 变成 5.2px），导出比预览糊一档。
+       块少（≤6 块）才放开到 4096，块多仍旧 1400，否则 25 块 × 4096² 会吃掉上 GB 内存。 */
+    const gBlk = Math.max(1, habitat.agents.filter(x => x.kind === 'weave').length);
+    const gCap = (habitat.composing && gBlk <= 6) ? 4096 : 1400;
+    const gk = Math.min(1, gCap / Math.max(cvW, cvH));
       const bw = Math.max(1, Math.round(cvW * gk)), bh = Math.max(1, Math.round(cvH * gk));
       const gsx = bw / Math.max(0.001, visW), gsy = bh / Math.max(0.001, visH);
       const gkey = [agent.id, content.__gid, cw, ch, Math.round(visW * 100), Math.round(visH * 100), seed, strata, light, tone,
@@ -11185,8 +11195,19 @@ showSplitPreview();
         gc0.lineCap = 'round'; gc0.lineJoin = 'round';
         grow = agent.__growMap[gcell] = { key: gkey, cv: cv, g: gc0, t: 0 };
       }
+      /* r49z-66：导出（composing）时每帧整格重绘，不再逐帧补画。
+         逐帧补画是给预览省 CPU 的：每帧只 stroke 新长出来的那一小段，段两端的 round cap 会压到
+         上一帧已画的部分上，alpha 叠了第二次 → 沿丝方向每隔一小段就亮一颗。预览里看不出（帧帧不同、
+         又动得快），导出成片后是同一张图被看 90 秒，就变成用户说的「线里面一串连续的点」，而且不在
+         交叉处。导出是一次性的离线活，整格重绘每帧只多十几毫秒（单块实测 20ms/帧 vs 补画 4ms/帧），
+         换掉这串点很值。清屏复用同一张缓冲，不新建画布。 */
+      const gRedrawAll = !!habitat.composing || (!!habitat.finalPreview && !!habitat.previewRedraw);
+      if (gRedrawAll && grow.t > 0) {
+        grow.g.clearRect(0, 0, bw, bh);
+        grow.t = 0;
+      }
       const gctx = grow.g;
-      const t0 = grow.t, t1 = Math.max(t0, target);
+      const t0 = gRedrawAll ? 0 : grow.t, t1 = Math.max(t0, target);
       const bez = silkBezierOn();
       const toG = (x, y) => ({ x: (x - visX0) * gsx, y: (y - visY0) * gsy });
       const strokeRun = (p, n0, n1, offX, offY, color) => {
@@ -14774,6 +14795,17 @@ showSplitPreview();
       headDotEl.checked = !!habitat.showHeadDot;
       headDotEl.addEventListener('change', () => { habitat.showHeadDot = !!headDotEl.checked; });
     }
+    // r49z-66：成品预览要不要也整格重绘（默认关：省 CPU；开了预览里也不会有一串点）
+    const pvRedrawEl = document.getElementById('habPreviewRedraw');
+    if (pvRedrawEl) {
+      pvRedrawEl.checked = !!habitat.previewRedraw;
+      pvRedrawEl.addEventListener('change', () => {
+        habitat.previewRedraw = !!pvRedrawEl.checked;
+        // 每格缓存的生长图还是「补画」那一版，切档后要让它们从头重画
+        habitat.agents.forEach(a => { if (a.__growMap) a.__growMap = Object.create(null); });
+        try { paintWorld(); } catch (e) {}
+      });
+    }
     // 两边共用一个数：页面起来后把蚕室的档位写回描线器，避免「上面 2、下面 3」两套值
     var seedSmooth = () => {
       var lv = silkDefaults().silkSmooth;
@@ -17739,6 +17771,7 @@ showSplitPreview();
       // r49：全局丝线默认值随工程走；单元未覆盖的项由它兜底
       silkDefaults: silkDefaults(),
       showHeadDot: !!habitat.showHeadDot,
+      previewRedraw: !!habitat.previewRedraw,   // r49z-66：成品预览整格重绘（跟随工程）
       silkBezier: silkBezierOn(),
       silkSoft: silkSoftLevel(),
       silkSoftUser: !!habitat.silkSoftUser,
@@ -18848,6 +18881,7 @@ showSplitPreview();
       // r49：全局丝线默认值随工程走；单元未覆盖的项由它兜底
       silkDefaults: silkDefaults(),
       showHeadDot: !!habitat.showHeadDot,
+      previewRedraw: !!habitat.previewRedraw,   // r49z-66：成品预览整格重绘（跟随工程）
       silkBezier: silkBezierOn(),
       silkSoft: silkSoftLevel(),
       silkSoftUser: !!habitat.silkSoftUser,
@@ -21453,6 +21487,14 @@ showSplitPreview();
     const bitSel = document.getElementById('habVidBit');
     const mbps = Math.max(4, Math.min(160, parseFloat(bitSel ? bitSel.value : '16') || 16));
     const bit = Math.round(mbps * 1e6);
+    /* r49z-65：码率不够时，细丝会被编码器压成「线里一串点」——先提醒，不拦人（选不选高的由你定）。
+       0.12 bit/像素 是实测分界：2240² @60fps 用 16 Mbps 只有 0.05，细线必糊；30fps 或 120 Mbps 以上就干净。 */
+    const bitsPerPx = bit / Math.max(1, W * H * fps);
+    if (bitsPerPx < 0.12) {
+      toast('码率偏低：' + mbps + ' Mbps ÷ (' + W + '×' + H + ' @' + fps + ' fps) ≈ ' + bitsPerPx.toFixed(3) +
+        ' bit/像素。细丝在这个码率下会发糊、深色网格里丢淡丝（实测 16 Mbps 时亮度只保住 98%，细节明显掉一档）。' +
+        '要母版级清晰度就选 120–160 Mbps，或把帧率降到 30 fps。', 'err');
+    }
     // 关键帧档位：平顺 20 秒 / 跟手 3 秒 / 全片只一个（0）
     const kfSel = document.getElementById('habVidKf');
     const kfSec = kfSel ? parseFloat(kfSel.value) : 20;
@@ -21659,6 +21701,10 @@ showSplitPreview();
     habitat.showHeadDot = !!data.showHeadDot;
     const headDotBox = document.getElementById('habHeadDot');
     if (headDotBox) headDotBox.checked = !!habitat.showHeadDot;
+    // r49z-66：成品预览整格重绘的开关跟着工程走（老工程没有这一项 → 关）
+    habitat.previewRedraw = !!data.previewRedraw;
+    const pvRedrawBox = document.getElementById('habPreviewRedraw');
+    if (pvRedrawBox) pvRedrawBox.checked = !!habitat.previewRedraw;
     habitat.silkBezier = data.silkBezier !== false;
     const curveSel = document.getElementById('habSilkCurve');
     if (curveSel) curveSel.value = silkBezierOn() ? 'bez' : 'line';
