@@ -282,6 +282,11 @@
   .hab-seq-hint { padding: 0 14px 6px; font-size: 11px; color: #6b7973; line-height: 1.55; }
   .hab-seq-hint b { color: #98a5a0; font-weight: 600; }
   .hab-seq-body { display: flex; align-items: flex-start; gap: 10px; padding: 0 12px; }
+  /* r49z-62：时间轴可折叠（左栏说明早就写「默认收起」，实际一直摊着） */
+  .hab-seq-fold { height: 22px; padding: 0 8px; font-size: 11px; color: #cfe0d7; margin-left: auto; }
+  .hab-seq.folded .hab-seq-hint,
+  .hab-seq.folded .hab-seq-body { display: none; }
+  .hab-seq.folded .hab-seq-head { padding-bottom: 8px; }
   .hab-seq-rows { flex: 0 0 150px; padding-top: 26px; }
   .hab-seq-rowhead { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 7px;
     cursor: pointer; border: 1px solid transparent; }
@@ -645,6 +650,15 @@
     color: rgba(155, 176, 164, .78); font-size: 10px; line-height: 1.35;
     max-width: var(--hab-mini-size, 232px);
   }
+  /* r49z-62：缩略图要标出它是哪个时间点的样子 */
+  .hab-mini-time {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    color: #9BB0A4; font-size: 10px; line-height: 1.3; max-width: var(--hab-mini-size, 232px);
+  }
+  .hab-mini-time #habMiniT { color: #e8a04c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hab-mini-time label { display: flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+  .hab-mini-time input { margin: 0; }
+  .hab-mini.collapsed .hab-mini-time { display: none; }
   @media (max-width: 900px) { .hab-mini { display: none; } }
 </style>
 </head>
@@ -1196,7 +1210,7 @@
         <select id=&quot;expFps&quot;><option value=&quot;24&quot;>24 fps</option><option value=&quot;30&quot; selected>30 fps</option><option value=&quot;60&quot;>60 fps</option></select>
       </div>
       <div class=&quot;row&quot;><label>码率</label>
-        <select id=&quot;expBit&quot;><option value=&quot;8&quot;>标准 8 Mbps</option><option value=&quot;16&quot; selected>高 16 Mbps</option><option value=&quot;28&quot;>很高 28 Mbps</option></select>
+        <select id=&quot;expBit&quot;><option value=&quot;8&quot;>标准 8 Mbps</option><option value=&quot;16&quot; selected>高 16 Mbps</option><option value=&quot;28&quot;>很高 28 Mbps</option><option value=&quot;40&quot;>母版级 40 Mbps</option><option value=&quot;60&quot;>母版+ 60 Mbps</option><option value=&quot;80&quot;>母版++ 80 Mbps</option><option value=&quot;120&quot;>丝线特写 120 Mbps</option></select>
       </div>
       <div class=&quot;row&quot;><label>圈数</label><input type=&quot;number&quot; id=&quot;expLoops&quot; value=&quot;1&quot; min=&quot;1&quot; max=&quot;20&quot;></div>
       <div class=&quot;row&quot;><label>背景色</label>
@@ -4697,9 +4711,27 @@ if (window.parent !== window) {
       <h3>实测轨迹入室</h3>
       <p class="hab-note">描图器里描好的蚕会自动进场地；拖进某一格，它就只在这一格里爬。</p>
       <button type="button" id="habImportTraj">重新同步实测轨迹</button>
+      <h3>工程库（多标签）</h3>
+      <p class="hab-note">一个标签页编一份工程，各存各的、互不覆盖。地址里带着 <b>?p=…</b> 就知道这个标签页是谁；同一份工程被第二个标签页打开时先<b>只读</b>，点「接管编辑」才可写。</p>
+      <select id="habLibSel" style="width:100%;margin:2px 0 4px"></select>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" id="habLibOpen" title="把选中的工程载进这个标签页；它之后的自动保存只写这一份">开在本标签</button>
+        <button type="button" id="habLibNewTab" title="新开一个标签页编辑选中的工程（两个标签页就能并排编两份）">新标签页打开</button>
+        <button type="button" id="habLibNew" title="在库里新建一份空工程，并把它开在这个标签页">新建并开在这里</button>
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" id="habLibDup" title="把当前这份复制成新的一份（原工程留在库里）">另存副本</button>
+        <button type="button" id="habLibRename">重命名</button>
+        <button type="button" id="habLibDel" title="从浏览器存档里删掉这份工程">删除</button>
+        <button type="button" id="habLibAdopt" hidden style="color:#ffd27a" title="强行取得这份工程的写权限；另一个标签页会随即转成只读">接管编辑</button>
+      </div>
+      <p class="hab-note" id="habLibWho">当前标签页：—</p>
       <h3>记录</h3>
       <button type="button" id="habSave">保存工程（.json）</button>
-      <button type="button" id="habLoad">载入工程（.json）</button>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" id="habNew" title="把当前这份工程清空（块、蚕、镜头键、块缝键都删掉），工程名保持不变；要一份独立的新工程请用上面的「新建并开在这里」">清空当前工程</button>
+        <button type="button" id="habLoad">载入工程（.json）</button>
+      </div>
       <input type="file" id="habSceneFile" accept=".json" hidden>
       <p class="hab-note" id="habAutoStat">自动保存：有改动就存到本机浏览器（3 秒内），关掉网页下次自动接着。</p>
       <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap">
@@ -4739,7 +4771,7 @@ if (window.parent !== window) {
       <button type="button" id="habLedCmd">复制母版渲染命令</button>
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
-      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框、镜头关键帧、编组收缝在场地<strong>下方</strong>「镜头 · 时间轴」（默认收起）。</p>
+      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框、镜头关键帧、编组收缝在场地<strong>下方</strong>「镜头 · 时间轴」（标题栏右端可「收起时间轴」，收没收起会记住）。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出＝取景框（<b id="habExportFollowDims">2240×2240</b>）<span style="opacity:.55"> · 不勾＝单独选试片</span></span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
@@ -4778,6 +4810,7 @@ if (window.parent !== window) {
           <option value="40">画质：母版级（40 Mbps）</option>
           <option value="80">画质：母版+（80 Mbps）</option>
           <option value="120">画质：丝线特写（120 Mbps）</option>
+          <option value="160">画质：母版++（160 Mbps，网页端上限）</option>
         </select>
         <select id="habVidKf" title="关键帧越稀：画面越平顺（没有亮度起伏），拖进度条越慢；越密：拖时间线立刻出画，但每个关键帧会有一次极轻的亮度台阶">
           <option value="20" selected>关键帧：平顺（20 秒）</option>
@@ -4845,6 +4878,10 @@ if (window.parent !== window) {
           <input type="range" id="habMiniScale" min="160" max="420" step="8" value="232" title="缩略窗口大小" style="width:72px;accent-color:#7fe0a8">
           <button type="button" id="habMiniHide" title="收起 / 展开">×</button>
         </div>
+        <div class="hab-mini-time" id="habMiniTime">
+          <span id="habMiniT" title="这张预览对应的时间点：默认画「织满」（模拟区间末帧）；勾上「跟当前时刻」就按播放头的时间画">—</span>
+          <label title="勾上：预览按播放头/时间滑条的那一刻画（没织满的地方会看到孔洞没长满）"><input type="checkbox" id="habMiniNow"> 跟当前时刻</label>
+        </div>
         <canvas id="habMiniCv" width="348" height="348"></canvas>
         <div class="hab-mini-note" id="habMiniNote">按织满的样子画，能看到孔洞、缺口与轮廓；不进导出。</div>
       </div>
@@ -4852,7 +4889,7 @@ if (window.parent !== window) {
     <aside class="hab-side right" id="habRight">
       <h3>个体与图层</h3>
       <p class="hab-note">每块织网单元、每只蚕就是一层（像 PS）。点层名＝在场地里选中并画高亮框；勾多层可编组，组内拖动会一起走。</p>
-      <div class="row"><button type="button" id="habLayerGroup">编组所选</button><button type="button" id="habLayerUngroup">解散组</button><button type="button" id="habLayerMerge">并入同组</button><button type="button" id="habLayerClear">全展开</button></div>
+      <div class="row"><button type="button" id="habLayerGroup">编组所选</button><button type="button" id="habLayerUngroup">解散组</button><button type="button" id="habLayerMerge">并入同组</button><button type="button" id="habLayerClear">全展开</button><button type="button" id="habDupCheck" title="查出被「复制 / 完全重叠吸附 / 阵列」放到同一位置的块。叠在一起的块会同时画，看着就是「叠影」；丝线一层层压上去就会显出细密的「点阵」">查叠块</button></div>
       <div class="row">
         <span class="hab-note" style="margin:0">按编号</span>
         <input type="text" id="habPickNums" placeholder="1-6, 9, 12-15" style="flex:1;min-width:92px" spellcheck="false">
@@ -5138,6 +5175,7 @@ if (window.parent !== window) {
       <label class="hab-seq-tog"><input type="checkbox" id="habSeqGhost" checked> 相邻残影</label>
       <span class="ssp"></span>
       <span class="hab-seq-sum" id="habSeqSum">—</span>
+      <button type="button" class="hab-seq-fold" id="habSeqFold" title="收起 / 展开时间轴：标题栏和按钮留着，画布折起来给场地腾地方（记住你的选择）">收起</button>
     </div>
     <div class="hab-seq-hint">
       <b>打帧</b>：拖好取景框 → 点「＋ 打帧」或双击镜头轨空白　·　<b>改时刻</b>：拖菱形，或选中后按 ← →（Shift 一次 1 s）　·　<b>删键</b>：右键菱形或 Delete　·　<b>看动画</b>：拖标尺 / 播放头，画面按轨道实时插值
@@ -13506,7 +13544,10 @@ showSplitPreview();
     return { mode: 'cell', list: (a && !a._pendingBuild) ? [a] : [] };
   }
   function habMiniSigOf(mode, list) {
+    const folEl = document.getElementById('habMiniNow');
     const parts = [mode, list.length,
+      // r49z-62：跟当前时刻时，时间变了要重画（0.1 s 一档，够跟手又不至于每帧重画）
+      (folEl && folEl.checked) ? 'f' + Math.round((Number(habitat.simTime) || 0) * 10) : 'full',
       habitat.holeShape, habitat.holeRatio, habitat.densMode, habitat.wormSize,
       habitat.showHeadDot ? 1 : 0, habitat.cornerMode || '', habitat.edgeMul, habitat.cornerMul,
       habitat.silkDefaults ? JSON.stringify(habitat.silkDefaults) : '',
@@ -13539,6 +13580,8 @@ showSplitPreview();
     const b = habMiniBounds(list);
     if (!b) {
       setNote(mode === 'all' ? '场地里还没有织网单元。' : '先点一块（或进块编辑），这里出效果图。');
+      const tEmpty = document.getElementById('habMiniT');
+      if (tEmpty) tEmpty.textContent = '—';
       return;
     }
     const span = Math.max(b.x1 - b.x0, b.y1 - b.y0);
@@ -13550,6 +13593,10 @@ showSplitPreview();
       px: x => W / 2 + (x - mx) * s,
       py: y => H / 2 + (y - my) * s,
     };
+    // r49z-62：默认仍然画「织满」（末帧）——用户说这个比主画布好看，保留；但下面必须把
+    // 它对应的时间点写出来。勾了「跟当前时刻」才按 simTime 画（会看到没长满的孔洞）。
+    const followEl = document.getElementById('habMiniNow');
+    const follow = !!(followEl && followEl.checked);
     // 按「织满」画：临时把 u 顶到 1，画完一定还原（无缝组画的是 master，也要顶）
     const saved = [];
     const bump = a => {
@@ -13558,13 +13605,15 @@ showSplitPreview();
       saved.push({ a: a, u: a.u });
       a.u = 1;
     };
-    list.forEach(a => { bump(a); try { const sm = seamGroupFor(a); if (sm && sm.master) bump(sm.master); } catch (e) {} });
-    // r49z-30：接成一片的进度是「全组最小」。只把自己这一块顶到 1，缩略就停在半织，
-    // 和「当前块」该看到的样子不符——组内每一块都要顶。
-    list.forEach(a => {
-      if (!a.seam) return;
-      habitat.agents.forEach(m => { if (m && m.kind === 'weave' && m.seam === a.seam) bump(m); });
-    });
+    if (!follow) {
+      list.forEach(a => { bump(a); try { const sm = seamGroupFor(a); if (sm && sm.master) bump(sm.master); } catch (e) {} });
+      // r49z-30：接成一片的进度是「全组最小」。只把自己这一块顶到 1，缩略就停在半织，
+      // 和「当前块」该看到的样子不符——组内每一块都要顶。
+      list.forEach(a => {
+        if (!a.seam) return;
+        habitat.agents.forEach(m => { if (m && m.kind === 'weave' && m.seam === a.seam) bump(m); });
+      });
+    }
     habitat.__miniPass = true;
     habitat.__miniStarved = false;
     try {
@@ -13582,9 +13631,19 @@ showSplitPreview();
     habitat.__miniStarved = false;
     if (starved && miniRetry < 8) { miniRetry++; habMiniSchedule(80, true); }
     else if (!starved) miniRetry = 0;
+    // r49z-62：把「这张图是哪个时间点」写在图上方
+    const tEnd = timelineRange().end;
+    const tNow = Math.max(0, Math.min(tEnd, Number(habitat.simTime) || 0));
+    const tEl = document.getElementById('habMiniT');
+    if (tEl) {
+      const txt = follow
+        ? ('当前时刻 ' + tNow.toFixed(1) + ' s · 未织满')
+        : ('织满 · 末帧 ' + tEnd.toFixed(1) + ' s');
+      if (tEl.textContent !== txt) tEl.textContent = txt;
+    }
     setNote(mode === 'all'
-      ? ('整场 ' + list.length + ' 块 · 和导出用的是同一套织法')
-      : '当前块 · 孔洞/缺口/轮廓按织满显示');
+      ? ('整场 ' + list.length + ' 块 · 和导出用的是同一套织法' + (follow ? ' · 按 ' + tNow.toFixed(1) + ' s 这一帧画' : ' · 按末帧织满画'))
+      : ('当前块 · ' + (follow ? '按当前时刻画（会看到还没长满的孔洞）' : '孔洞/缺口/轮廓按织满显示')));
   }
   function habMiniTick(force) {
     const wrap = document.getElementById('habMini');
@@ -13618,6 +13677,8 @@ showSplitPreview();
     const hide = document.getElementById('habMiniHide');
     const wrap = document.getElementById('habMini');
     if (sel) sel.addEventListener('change', () => { habMiniSig = ''; habMiniSchedule(0); });
+    const nowBox = document.getElementById('habMiniNow');
+    if (nowBox) nowBox.addEventListener('change', () => { habMiniSig = ''; habMiniSchedule(0, true); });
     const miniSc = document.getElementById('habMiniScale');
     if (miniSc) miniSc.addEventListener('input', () => {
       const n = Math.max(160, Math.min(420, Number(miniSc.value) || 232));
@@ -16071,16 +16132,23 @@ showSplitPreview();
     const agent = habitat.agents.find(a => a.id === card.dataset.id);
     if (!agent) return;
     selectAgent(agent.id);
-    habitat.drag = { kind: 'card', id: agent.id };
-    hint('按住拖动到场地内松手，即可把这一个体放到该处。');
-    updateGhost(ev, agent);
-    if (world.setPointerCapture) world.setPointerCapture(ev.pointerId);
+    // r49z-62：点一下图层＝只选中。以前 pointerdown 立刻进「拖到场地」状态：弹出「松手放到『w…』处」
+    // 的幽灵条、把底部提示改成拖拽说明，松手时落点不在画布里还要再报一次「没有放到场地里」。
+    // 正常点选被这两条噪音打断。现在只记起点，指针真的移出 6px 才当成拖动。
+    habitat.drag = { kind: 'card', id: agent.id, x0: ev.clientX, y0: ev.clientY, moved: false, pid: ev.pointerId };
   });
 
   window.addEventListener('pointermove', (ev) => {
     const d = habitat.drag;
     if (!d || d.kind !== 'card') return;
     const agent = habitat.agents.find(a => a.id === d.id);
+    if (!agent) return;
+    if (!d.moved) {
+      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 6) return;
+      d.moved = true;
+      hint('按住拖动到场地内松手，即可把这一个体放到该处。');
+      if (world.setPointerCapture) { try { world.setPointerCapture(d.pid); } catch (e) {} }
+    }
     updateGhost(ev, agent);
   });
 
@@ -16089,6 +16157,8 @@ showSplitPreview();
     if (!d || d.kind !== 'card') return;
     habitat.drag = null;
     clearGhost();
+    // r49z-62：只是点了一下图层（没拖动）——选中已经生效，不往场地里放，也不报「没放到场地里」
+    if (!d.moved) return;
     const agent = habitat.agents.find(a => a.id === d.id);
     if (!agent) return;
     const label = agent.kind === 'route' ? '蚕 ' + agent.wormId : agent.id;
@@ -16128,6 +16198,11 @@ showSplitPreview();
     }
     renderList();
     syncRoutePanel();
+  });
+
+  // r49z-62：拖动中被系统打断（切窗、触控取消）时把幽灵收掉，别留一条挂在画面上
+  window.addEventListener('pointercancel', () => {
+    if (habitat.drag && habitat.drag.kind === 'card') { habitat.drag = null; clearGhost(); }
   });
 
   document.getElementById('habTemp').addEventListener('input', (e) => { habitat.tempC = parseFloat(e.target.value); });
@@ -17765,14 +17840,18 @@ showSplitPreview();
     const el = document.getElementById('habAutoStat');
     if (!el) return;
     if (msg) { el.textContent = msg; return; }
+    if (habitat && habitat.__ro) {
+      el.textContent = '只读：这个工程正在另一个标签页里编辑，改动不会保存。要写盘点「接管编辑」。';
+      return;
+    }
     if (!autoSavedAt) {
-      el.textContent = '自动保存：有改动就存到本机浏览器（' + prefs.autoSec + ' 秒内），关掉网页下次自动接着。';
+      el.textContent = '自动保存：有改动就存到本机浏览器（' + prefs.autoSec + ' 秒内）· 工程「' + libNameOf(libPid) + '」。';
       return;
     }
     const d = new Date(autoSavedAt);
     const kb = lastSaveBytes ? '（' + Math.round(lastSaveBytes / 1024) + ' KB）' : '';
     el.textContent = '自动保存：' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) +
-      ':' + ('0' + d.getSeconds()).slice(-2) + ' 已存' + kb + '（关掉网页下次自动接着）。';
+      ':' + ('0' + d.getSeconds()).slice(-2) + ' 已存' + kb + ' · 工程「' + libNameOf(libPid) + '」（关掉网页下次自动接着这份）。';
   }
   // 场地指纹：块的位置/尺寸/隐藏/锁定/内部几何 + 所有设定。没变就完全跳过序列化与写盘
   function autoFingerprint() {
@@ -17838,22 +17917,26 @@ showSplitPreview();
   function autoSaveNow(force) {
     try {
       if (!autoReady) return;
+      if (!libPid) return;                        // r49z-63：还没绑到某份工程，不写
+      if (habitat.__ro) return;                   // 只读：另一个标签页在编这份，绝不写盘
       const fp = autoFingerprint();
       if (!force && fp === lastSaveFp) return;   // 没变：不序列化、不写盘
       const doc = exportHabitat();
       if (!doc) return;
-      // 空场地（一个单元都没有）不许覆盖已有的非空存档
+      // 空场地（一个单元都没有）不许覆盖这一份工程里已有的非空存档
       if (!(doc.agents || []).length) {
-        const old = localStorage.getItem(AUTO_KEY);
+        const old = localStorage.getItem(LIB.doc(libPid));
         if (old) {
           try {
             const p = JSON.parse(old);
             if (p && p.doc && (p.doc.agents || []).length) return;
-          } catch (err) { /* 旧存档坏了才允许写 */ }
+          } catch (err) { /* 存档坏了才允许写 */ }
         }
       }
       const payload = JSON.stringify({ t: Date.now(), doc });
-      localStorage.setItem(AUTO_KEY, payload);
+      localStorage.setItem(LIB.doc(libPid), payload);
+      libDocT = Date.now();
+      try { libSaveMeta(libPid, doc, payload.length); } catch (err2) {}
       lastSaveFp = fp;
       lastSaveBytes = payload.length;
       autoSavedAt = Date.now();
@@ -17907,6 +17990,68 @@ showSplitPreview();
       });
     }
   }
+  /* r49z-62：镜头时间轴收起 / 展开，状态记在本机 */
+  (function bindSeqFold() {
+    const box = document.getElementById('habSeq');
+    const btn = document.getElementById('habSeqFold');
+    if (!box || !btn) return;
+    const KEY = 'habSeqFolded';
+    const apply = (on, quiet) => {
+      box.classList.toggle('folded', !!on);
+      btn.textContent = on ? '展开时间轴' : '收起时间轴';
+      btn.setAttribute('aria-expanded', on ? 'false' : 'true');
+      try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
+      if (!on && !quiet) { try { refreshTimeline(); } catch (e) {} }
+    };
+    let saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) {}
+    apply(saved === '1', true);
+    btn.addEventListener('click', () => apply(!box.classList.contains('folded')));
+  })();
+
+  /* r49z-62：查叠块。用户看到的「叠影」「点阵」最常见的原因是两块（或一整个阵列副本）
+     被复制/吸附到同一位置：每块各画一遍丝，轮廓重合处颜色加深＝叠影；两套采样点错开一点点，
+     就成了疏密相间的点阵。这里把同一处的块揪出来，好让他删掉多余的。 */
+  function dupWeaveGroups() {
+    const tol = 1.5;      // 世界单位：1 px 级，肉眼上就是「同一处」
+    const groups = [];
+    habitat.agents.forEach(a => {
+      if (a.kind !== 'weave') return;
+      const g = groups.find(k => Math.abs(k.x - a.x) <= tol && Math.abs(k.y - a.y) <= tol
+        && Math.abs((k.w || 0) - (a.w || 0)) <= 1 && Math.abs((k.h || 0) - (a.h || 0)) <= 1);
+      if (g) g.ids.push(a.id); else groups.push({ x: a.x, y: a.y, w: a.w, h: a.h, ids: [a.id] });
+    });
+    return groups.filter(g => g.ids.length > 1);
+  }
+  document.getElementById('habDupCheck').addEventListener('click', () => {
+    const gs = dupWeaveGroups();
+    const total = habitat.agents.filter(a => a.kind === 'weave').length;
+    if (!gs.length) {
+      toast('查了 ' + total + ' 块：没有两块叠在同一处。要是还看到「点阵」，那是丝线的采样点（吐丝头走过的点），不是重复的块。', 'ok');
+      return;
+    }
+    const extra = gs.reduce((n, g) => n + g.ids.length - 1, 0);
+    toast('有 ' + gs.length + ' 处叠块，多出 ' + extra + ' 块：' + gs.slice(0, 4).map(g => g.ids.join('=')).join('；')
+      + (gs.length > 4 ? '…' : '') + '。叠在一起的块会同时画，看着就是「叠影」。', 'err');
+    try { console.table(gs.map(g => ({ 位置: Math.round(g.x) + ',' + Math.round(g.y), 块: g.ids.join(' = '), 张数: g.ids.length }))); } catch (e) {}
+  });
+
+  /* r49z-62：清空当前工程（r49z-63 起不再叫「新建」——新工程在「工程库」里建，
+     这样多标签页才能各编各的）。清的是内容：块 / 蚕 / 镜头键 / 块缝键 / 外圈丝 / 参考图 / 编组 / 时间；
+     温湿度、丝线外观、孔形、导出档这些设定留着。 */
+  document.getElementById('habNew').addEventListener('click', () => {
+    if (habitat.__ro) { toast('这个标签页是只读的：先点「接管编辑」，再清空。', 'err'); return; }
+    if (!confirm('清空当前工程：删掉场地里的所有块、蚕、镜头键与块缝键，从空场地重新开始？\n\n'
+      + '温湿度、丝线外观、孔形、导出设置会保留，工程名也不变。\n'
+      + '想留底稿请先点「保存工程（.json）」。')) return;
+    try {
+      loadDocIntoThisTab(blankHabitatDoc());
+      toast('已清空「' + libNameOf(libPid) + '」。想要一份独立的新工程，用上面「新建并开在这里」。', 'ok');
+    } catch (err) {
+      toast('清空失败：' + (err && err.message ? err.message : String(err)), 'err');
+    }
+  });
+
   document.getElementById('habLoad').addEventListener('click', () => {
     const inp = document.getElementById('habSceneFile');
     if (inp) { inp.value = ''; inp.click(); }
@@ -17914,6 +18059,7 @@ showSplitPreview();
   document.getElementById('habSceneFile').addEventListener('change', (ev) => {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
+    if (habitat.__ro) { toast('这个标签页是只读的，载入会被吞掉：先点「接管编辑」，或用「新建并开在这里」。', 'err'); return; }
     const rd = new FileReader();
     rd.onload = () => {
       let doc = null;
@@ -17938,12 +18084,346 @@ showSplitPreview();
     };
     rd.readAsText(f, 'utf-8');
   });
+  /* ===== r49z-63 工程库：一个标签页一份工程 =====
+     以前全站只有一个自动保存格（AUTO_KEY），同一浏览器开两个标签页会互相覆盖。
+     现在每份工程一条存档位，标签页 URL 带 ?p=<id>，自动保存只写自己那格；
+     同一份工程被第二个标签页打开时先只读，点「接管编辑」才可写。 */
+  const LIB = {
+    index: 'silkworm-habitat-lib/v1/index',
+    last: 'silkworm-habitat-lib/v1/last',
+    doc: id => 'silkworm-habitat-lib/v1/p/' + id,
+    lock: id => 'silkworm-habitat-lib/v1/lock/' + id,
+  };
+  const LIB_LOCK_MS = 60000;
+  const TAB_ID = (function () {
+    try {
+      let t = sessionStorage.getItem('silkworm-tab-id');
+      if (!t) { t = 'tab-' + Math.random().toString(36).slice(2, 9); sessionStorage.setItem('silkworm-tab-id', t); }
+      return t;
+    } catch (e) { return 'tab-' + Math.random().toString(36).slice(2, 9); }
+  })();
+  let libPid = null;
+  let libDocT = 0;          // 本页内存里的内容对应哪次存档（接管前用来判断会不会盖掉更新的版本）
+  habitat.__ro = false;
+
+  function libReadIndex() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LIB.index) || 'null');
+      if (o && Array.isArray(o.entries)) return o;
+    } catch (e) {}
+    return { v: 1, entries: [] };
+  }
+  function libWriteIndex(o) { try { localStorage.setItem(LIB.index, JSON.stringify(o)); return true; } catch (e) { return false; } }
+  function libEntry(id) { return libReadIndex().entries.find(e => e.id === id) || null; }
+  function libNameOf(id) { const e = libEntry(id); return (e && e.name) || id || '—'; }
+  function libDocRec(id) {
+    try { const p = JSON.parse(localStorage.getItem(LIB.doc(id)) || 'null'); return (p && p.doc) ? p : null; } catch (e) { return null; }
+  }
+  function libNextName(idx) {
+    idx = idx || libReadIndex();
+    let n = idx.entries.length + 1;
+    const used = {};
+    idx.entries.forEach(e => { used[e.name] = 1; });
+    while (used['工程 ' + n]) n++;
+    return '工程 ' + n;
+  }
+  function libNewId() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function libCreateProject(name, id) {
+    const idx = libReadIndex();
+    const entry = { id: id || libNewId(), name: name || libNextName(idx), at: 0, blocks: 0, bytes: 0 };
+    idx.entries.unshift(entry);
+    libWriteIndex(idx);
+    return entry;
+  }
+  function libSaveMeta(id, doc, bytes) {
+    const idx = libReadIndex();
+    const e = idx.entries.find(x => x.id === id);
+    if (!e) return;
+    e.at = Date.now();
+    e.blocks = (doc.agents || []).filter(a => a.kind === 'weave').length;
+    if (bytes) e.bytes = bytes;
+    libWriteIndex(idx);
+  }
+  function libSetCurrent(id) {
+    libPid = id;
+    try { localStorage.setItem(LIB.last, id); } catch (e) {}
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('p', id);
+      history.replaceState(null, '', u.href);
+    } catch (e) {}
+  }
+  function libReadLock(id) { try { return JSON.parse(localStorage.getItem(LIB.lock(id)) || 'null'); } catch (e) { return null; } }
+  function libWriteLock(id) { try { localStorage.setItem(LIB.lock(id), JSON.stringify({ tab: TAB_ID, ts: Date.now() })); } catch (e) {} }
+  function libLockAlive(id) {
+    const lk = libReadLock(id);
+    if (!lk) return null;
+    if (Date.now() - (lk.ts || 0) >= LIB_LOCK_MS) return null;
+    return lk;
+  }
+  function libClaim(id) {
+    const lk = libLockAlive(id);
+    if (lk && lk.tab !== TAB_ID) return false;
+    libWriteLock(id);
+    return true;
+  }
+  function libTimeStr(ts) {
+    if (!ts) return '空';
+    const d = new Date(ts);
+    const p = n => ('0' + n).slice(-2);
+    return (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function libEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function refreshLibWho() {
+    const el = document.getElementById('habLibWho');
+    if (!el) return;
+    const name = libPid ? libNameOf(libPid) : '—';
+    el.innerHTML = '当前标签页：<b>' + libEsc(name) + '</b>　' +
+      (habitat.__ro ? '<span style="color:#ff8f80">只读（改动不保存）</span>' : '<span style="color:#7fe0a8">可写</span>');
+  }
+  function refreshLib() {
+    const sel = document.getElementById('habLibSel');
+    const idx = libReadIndex();
+    if (sel) {
+      const keep = (sel.value && idx.entries.some(e => e.id === sel.value)) ? sel.value : (libPid || '');
+      sel.innerHTML = idx.entries.length
+        ? idx.entries.map(e => '<option value="' + e.id + '">' + (e.id === libPid ? '● ' : '') + libEsc(e.name) +
+          ' · ' + (e.blocks || 0) + ' 块 · ' + libTimeStr(e.at) + '</option>').join('')
+        : '<option value="">（还没有工程）</option>';
+      if (keep && idx.entries.some(e => e.id === keep)) sel.value = keep;
+    }
+    refreshLibWho();
+    const ad = document.getElementById('habLibAdopt');
+    if (ad) ad.hidden = !habitat.__ro;
+  }
+  function setRo(on, why) {
+    habitat.__ro = !!on;
+    refreshLibWho();
+    const ad = document.getElementById('habLibAdopt');
+    if (ad) ad.hidden = !on;
+    if (on) {
+      syncAutoStat('只读：这个工程正在另一个标签页里编辑，改动不会保存。' + (why ? '（' + why + '）' : '') + ' 要写盘请点「接管编辑」。');
+    } else {
+      syncAutoStat('可写：本标签页的改动只存进「' + libNameOf(libPid) + '」。');
+    }
+  }
+  function libAdoptLegacy() {
+    let pack = null;
+    try { pack = JSON.parse(localStorage.getItem(AUTO_KEY) || 'null'); } catch (e) { pack = null; }
+    if (!pack || !pack.doc) return null;
+    const e = libCreateProject('上次的场地');
+    try { localStorage.setItem(LIB.doc(e.id), JSON.stringify({ t: pack.t || Date.now(), doc: pack.doc })); } catch (err) {}
+    libSaveMeta(e.id, pack.doc, 0);
+    return e.id;
+  }
+  function libBootTab() {
+    const idx = libReadIndex();
+    let want = null;
+    try { want = new URL(location.href).searchParams.get('p'); } catch (e) {}
+    if (want && idx.entries.some(e => e.id === want)) return want;
+    if (want) return libCreateProject('工程（' + String(want).slice(-4) + '）', want).id;
+    let last = null;
+    try { last = localStorage.getItem(LIB.last); } catch (e) {}
+    if (last && idx.entries.some(e => e.id === last)) {
+      const lk = libLockAlive(last);
+      if (lk && lk.tab !== TAB_ID) {
+        // 上一份正被别的标签页编辑：这里直接给一份新的空的，别让它一开就只读
+        const e = libCreateProject(libNextName(idx));
+        setTimeout(function () {
+          try {
+            toast('另一个标签页正在编辑「' + libNameOf(last) + '」，这个标签页给你新开了一份空工程「' + e.name + '」。要改那份，到「工程库」里选它（先只读打开，再点「接管编辑」）。', 'ok');
+          } catch (err) {}
+        }, 600);
+        return e.id;
+      }
+      return last;
+    }
+    const legacy = libAdoptLegacy();
+    if (legacy) return legacy;
+    return libCreateProject('工程 1').id;
+  }
+  function blankHabitatDoc() {
+    const d = exportHabitat();
+    d.agents = [];
+    d.orphanSilk = [];
+    d.camTrack = [];
+    d.cam = null;
+    d.camShow = false;
+    d.reference = null;
+    d.layerGroups = null;
+    d.simTime = 0;
+    d.selected = null;
+    d.join = { on: false, t0: 0, t1: 8 };
+    if (d.timeline) { d.timeline.rangeStart = 0; d.timeline.rangeEnd = null; }
+    return d;
+  }
+  function loadDocIntoThisTab(doc) {
+    habitat.selected = null;
+    try { habitat.selection = []; } catch (e) {}
+    importHabitat(doc || blankHabitatDoc(), { silent: true });
+    try { if (window.__layerStore && window.__layerStore.load) window.__layerStore.load((doc && doc.layerGroups) || null); } catch (e) {}
+    try { renderList(); } catch (e) {}
+    try { syncEditNote(); } catch (e) {}
+    try { refreshTimeline(); } catch (e) {}
+    try { habMiniSig = ''; habMiniSchedule(0, true); } catch (e) {}
+    lastSaveFp = '';        // 让下一次自动保存把新内容写进这份工程
+  }
+  function libOpenHere(id) {
+    if (!id) return;
+    if (libPid === id) { toast('这个标签页编辑的就是「' + libNameOf(id) + '」。', 'ok'); return; }
+    try { autoSaveNow(true); } catch (e) {}
+    const okClaim = libClaim(id);
+    libSetCurrent(id);
+    setRo(!okClaim, '另一个标签页正在编辑');
+    const rec = libDocRec(id);
+    loadDocIntoThisTab(rec && rec.doc ? rec.doc : blankHabitatDoc());
+    autoSavedAt = rec ? (rec.t || 0) : 0;
+    libDocT = rec ? (rec.t || 0) : 0;
+    lastSaveBytes = 0;
+    syncAutoStat(okClaim
+      ? ('已切到「' + libNameOf(id) + '」：这个标签页之后的自动保存只写这一份。')
+      : ('只读：这个工程正在另一个标签页里编辑，改动不会保存。要写盘点「接管编辑」。'));
+    refreshLib();
+    toast(okClaim ? ('已切到「' + libNameOf(id) + '」。') : ('「' + libNameOf(id) + '」正在另一个标签页里编辑，这里先只读打开。'), okClaim ? 'ok' : 'err');
+  }
+  function libOn(id, fn) { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); }
+  libOn('habLibOpen', () => {
+    const sel = document.getElementById('habLibSel');
+    libOpenHere(sel && sel.value);
+  });
+  libOn('habLibNewTab', () => {
+    const sel = document.getElementById('habLibSel');
+    const id = sel && sel.value;
+    if (!id) { toast('先在上面选一份工程。', 'err'); return; }
+    const url = location.pathname + '?p=' + encodeURIComponent(id);
+    const w = window.open(url, '_blank');
+    if (!w) toast('浏览器拦了新标签页。允许弹窗，或手动打开：' + location.origin + url, 'err');
+  });
+  libOn('habLibNew', () => {
+    if (habitat.__ro) { toast('这个标签页是只读的：先点「接管编辑」，或用「新标签页打开」。', 'err'); return; }
+    try { autoSaveNow(true); } catch (e) {}
+    const e = libCreateProject(libNextName());
+    libSetCurrent(e.id);
+    libClaim(e.id);
+    setRo(false);
+    loadDocIntoThisTab(blankHabitatDoc());
+    autoSavedAt = 0;
+    lastSaveBytes = 0;
+    libDocT = 0;
+    refreshLib();
+    toast('新工程「' + e.name + '」已开在这个标签页（地址带 ?p=' + e.id + '，刷新还在这份）。另开一个标签页就能并排编另一份。', 'ok');
+  });
+  libOn('habLibDup', () => {
+    try { autoSaveNow(true); } catch (e) {}
+    const doc = exportHabitat();
+    const e = libCreateProject((libPid ? libNameOf(libPid) : '工程') + ' 副本');
+    try { localStorage.setItem(LIB.doc(e.id), JSON.stringify({ t: Date.now(), doc: doc })); } catch (err) {
+      toast('副本没写进去（浏览器存储满了）：先「保存工程（.json）」存一份到硬盘。', 'err'); return;
+    }
+    libSaveMeta(e.id, doc, 0);
+    libSetCurrent(e.id);
+    libClaim(e.id);
+    setRo(false);
+    refreshLib();
+    toast('已另存为「' + e.name + '」，这个标签页现在编辑副本；原工程还在库里。', 'ok');
+  });
+  libOn('habLibRename', () => {
+    const sel = document.getElementById('habLibSel');
+    const id = (sel && sel.value) || libPid;
+    if (!id) return;
+    const cur = libNameOf(id);
+    const nv = prompt('给「' + cur + '」起个新名字：', cur);
+    if (nv == null) return;
+    const name = String(nv).trim().slice(0, 40);
+    if (!name) return;
+    const idx = libReadIndex();
+    const e = idx.entries.find(x => x.id === id);
+    if (!e) return;
+    e.name = name;
+    libWriteIndex(idx);
+    refreshLib();
+    toast('已改名为「' + name + '」。', 'ok');
+  });
+  libOn('habLibDel', () => {
+    const sel = document.getElementById('habLibSel');
+    const id = sel && sel.value;
+    if (!id) return;
+    const name = libNameOf(id);
+    if (!confirm('从工程库里删掉「' + name + '」？\n\n删的是浏览器里的存档；已经导出成 .json 的副本不受影响。')) return;
+    const idx = libReadIndex();
+    idx.entries = idx.entries.filter(e => e.id !== id);
+    libWriteIndex(idx);
+    try { localStorage.removeItem(LIB.doc(id)); localStorage.removeItem(LIB.lock(id)); } catch (e) {}
+    if (libPid === id) {
+      const nid = idx.entries.length ? idx.entries[0].id : libCreateProject('工程 1').id;
+      const okClaim = libClaim(nid);
+      libSetCurrent(nid);
+      setRo(!okClaim, '另一个标签页正在编辑');
+      const rec = libDocRec(nid);
+      loadDocIntoThisTab(rec && rec.doc ? rec.doc : blankHabitatDoc());
+      autoSavedAt = rec ? (rec.t || 0) : 0;
+    }
+    refreshLib();
+    toast('已删除「' + name + '」。', 'ok');
+  });
+  libOn('habLibAdopt', () => {
+    if (!libPid) return;
+    // 只读期间别的标签页可能存过更新的版本：接管＝用本页内容覆盖存档，得先让人知道
+    const rec = libDocRec(libPid);
+    const newer = rec && (rec.t || 0) > (libDocT || 0) + 500;
+    if (newer) {
+      const d = new Date(rec.t);
+      const p2 = n => ('0' + n).slice(-2);
+      if (!confirm('这份工程在 ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) +
+        ' 被另一个标签页保存过，比这个标签页里的内容新。\n\n'
+        + '点「确定」＝用本页的内容覆盖它（那边的改动会丢）；\n'
+        + '点「取消」＝什么都不做，你可以先「另存副本」把本页存成新的一份。')) return;
+    }
+    libWriteLock(libPid);
+    libSetCurrent(libPid);
+    setRo(false);
+    lastSaveFp = '';
+    try { autoSaveNow(true); } catch (e) {}
+    libDocT = Date.now();
+    refreshLib();
+    toast('已接管「' + libNameOf(libPid) + '」：现在可以写盘了，另一个标签页会在一两秒内转成只读。', 'ok');
+  });
+  // 心跳：续锁；发现锁被别的标签页拿走就自己转只读
+  function libBeat() {
+    if (!libPid) return;
+    const lk = libLockAlive(libPid);
+    if (habitat.__ro) return;                       // 只读就一直只读，等用户点接管
+    if (lk && lk.tab !== TAB_ID) {
+      setRo(true, '已被另一个标签页接管');
+      try { toast('「' + libNameOf(libPid) + '」已被另一个标签页接管，这个标签页转为只读（改动不会保存）。', 'err'); } catch (e) {}
+      return;
+    }
+    libWriteLock(libPid);
+  }
+  setInterval(function () { if (!document.hidden) libBeat(); }, 4000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) libBeat(); });
+  // 关标签页就立刻让出这份工程（否则要等锁过期，另一个标签页会白等一分钟）
+  window.addEventListener('pagehide', function () {
+    if (!libPid) return;
+    const lk = libReadLock(libPid);
+    if (lk && lk.tab === TAB_ID) { try { localStorage.removeItem(LIB.lock(libPid)); } catch (e) {} }
+  });
+  window.addEventListener('storage', (ev) => {
+    if (!ev || !ev.key) return;
+    if (ev.key === LIB.index) { try { refreshLib(); } catch (e) {} }
+  });
+
   setTimeout(() => {
     // r49z-26：以前「没有旧存档」或「旧存档超 7 天」时这里直接 return，
     // autoReady 永远不置位 → 整个会话一次都不自动保存（关掉网页全丢）。
     // 现在不管恢复成功与否，最后一定打开自动保存。
     try {
-      const raw = localStorage.getItem(AUTO_KEY);
+      // r49z-63：本标签页编辑哪一份工程（带 ?p= 就照它；否则接上次的；都没有就迁移老单格存档）
+      const bootPid = libBootTab();
+      libSetCurrent(bootPid);
+      if (libClaim(bootPid)) setRo(false); else setRo(true, '另一个标签页正在编辑');
+      refreshLib();
+      const raw = bootPid ? localStorage.getItem(LIB.doc(bootPid)) : null;
       if (raw) {
         const pack = JSON.parse(raw);
         const ageH = (Date.now() - ((pack && pack.t) || 0)) / 3600000;
@@ -17963,9 +18443,10 @@ showSplitPreview();
           renderList();
           __rmark('renderList', __t);
           autoSavedAt = pack.t;
+        libDocT = pack.t || 0;
           const d = new Date(pack.t);
           const wvN = habitat.agents.filter(a => a.kind === 'weave').length;
-          toast('已恢复上次编辑的场地与全部设定（' + wvN + ' 块 · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+          toast('已恢复「' + libNameOf(bootPid) + '」的场地与全部设定（' + wvN + ' 块 · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
             ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '）。' +
             (ageH > 24 * 30 ? '（这是一个月前的存档）' : ''), 'ok');
           syncAutoStat();
@@ -20511,11 +20992,12 @@ showSplitPreview();
   }
 
   /* 逐帧编码一段成品；返回 { frames, bytes, codec }。机器慢只会更久，不会少帧。 */
-  async function ledEncodeAllFrames(scene, W, H, fps, total, bit, onProgress, plan) {
-    // VP9 的 level 必须跟分辨率匹配：1080p 以下用 3.0/4.0，2K/3K 用 5.0/5.1，4K 用 6.0，
-    // 否则 isConfigSupported 可能直接拒，或者编码到一半报错，只能退回 VP8（更慢更糊）
-    const vp9Levels = (function (w, h) {
-      const px = w * h;
+  /* r49z-62：VP9 的 level 同时管「分辨率上限」和「码率上限」（5.0≈40、5.1≈80、6.0≈180、6.1≈240 Mbps）。
+     以前只按分辨率挑档，1080p 选 60–200 Mbps 时把 5.1/6.0 排除在外，isConfigSupported 一路失败，
+     最后悄悄退到 VP8（更慢更糊）——高码率档等于白选。现在先按码率挑够用的档，再按分辨率补。 */
+  function vp9LevelsFor(w, h, bit) {
+    const px = w * h, mbps = Math.max(0, Number(bit) || 0) / 1e6;
+    const byRes = (function () {
       if (px <= 640 * 480) return ['10', '20'];
       if (px <= 1280 * 720) return ['30', '31', '40'];
       if (px <= 1920 * 1080) return ['40', '41', '50'];
@@ -20523,7 +21005,17 @@ showSplitPreview();
       if (px <= 3200 * 2400) return ['51', '50'];
       if (px <= 3840 * 2160) return ['51', '60'];
       return ['60', '61', '62', '51'];
-    })(W, H);
+    })();
+    const byBit = mbps > 180 ? ['62', '61', '60'] : mbps > 80 ? ['61', '60'] : mbps > 40 ? ['60', '51'] : mbps > 20 ? ['51'] : [];
+    const out = [];
+    byBit.concat(byRes).forEach(lv => { if (out.indexOf(lv) < 0) out.push(lv); });
+    return out;
+  }
+
+  async function ledEncodeAllFrames(scene, W, H, fps, total, bit, onProgress, plan) {
+    // VP9 的 level 必须同时跟分辨率、码率匹配（见 vp9LevelsFor），
+    // 否则 isConfigSupported 会直接拒，只能退回 VP8（更慢更糊）
+    const vp9Levels = vp9LevelsFor(W, H, bit);
     let cfgList = vp9Levels.map(function (lv) { return { codec: 'vp09.00.' + lv + '.08', webm: 'V_VP9' }; });
     cfgList.push({ codec: 'vp8', webm: 'V_VP8' });
     let cfg = null, info = null;
@@ -20614,16 +21106,8 @@ showSplitPreview();
      子窗口（srcdoc iframe）把 drawFrame 回调递进来，这里负责建画布、编码、封装 WebM。
      与蚕室导出同一套编码选择，所以画质/帧数口径一致。 */
   async function encodeCanvasFrames(drawFn, W, H, fps, total, bit, onProgress) {
-    const vp9Levels = (function (w, h) {
-      const px = w * h;
-      if (px <= 640 * 480) return ['10', '20'];
-      if (px <= 1280 * 720) return ['30', '31', '40'];
-      if (px <= 1920 * 1080) return ['40', '41', '50'];
-      if (px <= 2560 * 1440) return ['50', '51'];
-      if (px <= 3200 * 2400) return ['51', '50'];
-      if (px <= 3840 * 2160) return ['51', '60'];
-      return ['60', '61', '62', '51'];
-    })(W, H);
+    // r49z-62：与蚕室导出一致——等级同时按分辨率和码率挑
+    const vp9Levels = vp9LevelsFor(W, H, bit);
     let cfgList = vp9Levels.map(function (lv) { return { codec: 'vp09.00.' + lv + '.08', webm: 'V_VP9' }; });
     cfgList.push({ codec: 'vp8', webm: 'V_VP8' });
     let cfg = null, info = null;
