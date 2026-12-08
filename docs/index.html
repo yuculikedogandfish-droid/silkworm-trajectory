@@ -12420,6 +12420,7 @@ showSplitPreview();
     try { SEQ.sel = { track: 'cam', k: rec }; SEQ.track = 'cam'; } catch (e0) {}
     habitat.camFollow = false;
     habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
+    habitat.camDirty = false;          // r49z-68：这一刻已经进轨道了，预览跟着轨道走（拖动时间轴才看得见动画）
     syncCamUI();
     syncCamTrackUI();
     toast('已记下 ' + t.toFixed(1) + ' s 的镜头（' + habitat.camTrack.length + ' 个关键帧）。导出视频会按时间插值。', 'ok');
@@ -12430,6 +12431,48 @@ showSplitPreview();
     habitat.camTrack.pop();
     syncCamTrackUI();
     toast(habitat.camTrack.length ? ('已删最近一键，还剩 ' + habitat.camTrack.length + ' 个。') : '镜头轨道已清空。', 'ok');
+  }
+  // r49z-68：拖完取景框 → 有镜头轨道就当场记到这一刻（Blender 的 auto-key 习惯）。
+  // 没有这一步，松手后 camDirty 一清、框就弹回轨道原来的值，用户看到的是「怎么拖都白拖」。
+  function camCommitDragToTrack() {
+    const track = habitat.camTrack || [];
+    if (!track.length || !habitat.cam) return;
+    const c = habitat.cam;
+    const t = Math.round(habNowSec() * 10) / 10;
+    const same = track.filter(x => Math.abs(Number(x.t) - t) <= 0.05)[0] || null;
+    if (same) {
+      if (Math.abs(same.x - c.x) < 0.01 && Math.abs(same.y - c.y) < 0.01 && Math.abs(same.w - c.w) < 0.01) {
+        habitat.camDirty = false;
+        return;                                   // 一像素没动：不记步、不脏
+      }
+      same.x = c.x; same.y = c.y; same.w = c.w;
+      // 撤销快照在按下时已经压过一次（pushUndo('取景框')），这里不再压第二下，一次拖动＝一步撤销
+      syncCamTrackUI();
+      try {
+        toast('已更新 ' + t.toFixed(1) + ' s 的镜头键（框宽 ' + Math.round(c.w) + ' 单位）。', 'ok');
+      } catch (_) {}
+    } else {
+      // r49z-68：这一刻本来没有键。勾着「拖框自动打帧」就新建一帧；
+      // 没勾就当场不记（框回到轨道上的值），并说清楚怎么记——否则会出现「画面是我的、导出却是旧的」。
+      let autoOn = true;
+      try { autoOn = (SEQ.autoKey !== false); } catch (_) { autoOn = true; }
+      if (!autoOn) {
+        habitat.camDirty = false;
+        try { syncCamUI(); } catch (_) {}
+        try { toast('此刻没有镜头键，' + t.toFixed(1) + ' s 这一框没记下来：勾「拖框自动打帧」，或点「打帧」。', 'err'); } catch (_) {}
+        return;
+      }
+      const rec = { t: t, x: c.x, y: c.y, w: c.w, e: 'inout' };
+      habitat.camTrack.push(rec);
+      habitat.camTrack.sort((a, b) => a.t - b.t);
+      try { SEQ.sel = { track: 'cam', k: rec }; SEQ.track = 'cam'; } catch (_) {}
+      syncCamTrackUI();
+      try {
+        toast('已在 ' + t.toFixed(1) + ' s 记下新镜头键（共 ' + habitat.camTrack.length + ' 个）。', 'ok');
+      } catch (_) {}
+    }
+    habitat.camDirty = false;                     // 轨道里已经有这一刻了，往后拖动时间轴照样按轨道走
+    try { if (typeof seqDraw === 'function') { seqDraw(); seqInspector(); seqSyncSum && seqSyncSum(); } } catch (_) {}
   }
   // 没锁取景时的「自动构图」：块群外接框按导出比例、留 6% 余量（和导出的自动适配同一套）
   function camAutoRect() {
@@ -12467,6 +12510,9 @@ showSplitPreview();
     const w = Math.max(bw, bh * asp) * 1.08;
     habitat.cam = { x: (l + r) / 2, y: (t + b) / 2, w: w, h: w / asp };
     habitat.camFollow = false;      // 手动装一次框 = 锁定，不再跟着块群走
+    // r49z-68：这一框是手上这一框。不置脏的话，已经有镜头轨道时「装进框」会被轨道的旧值盖掉，
+    // 接着点「打帧」记下的还是上一个键（＝永远拉不远）。
+    habitat.camDirty = true;
     syncCamUI();
   }
   function bindHoleUI() {
@@ -15433,11 +15479,16 @@ showSplitPreview();
       const preIsFA = !!(preHandle && (preHandle.kind === 'islandFA' || preHandle.kind === 'notchFA'));
       if (camGrabIntent && !preIsFA && camPx <= preHandlePx + 2) {
         const cr = camHit.cr;
-        if (habitat.camFollow !== false) {
-          habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
-          habitat.camFollow = false;
-          habitat.camDirty = true;
-          try { syncCamUI(); } catch (_) {}
+        const wasFollow = habitat.camFollow !== false;
+        if (wasFollow) habitat.camFollow = false;
+        // r49z-68：手上这一框永远从「屏幕上画出来的那一框」接手。
+        // 以前只有「跟随块群」时才这么写：一旦有了镜头轨道、又把跟随关了，
+        // habitat.cam 还停在上次手填的旧框上——一按下画面就跳到那个旧框，
+        // 松手 camDirty 一清，框又弹回轨道 → 表现就是「打了关键帧以后再也拉不动取景框」。
+        habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.w / camAspect() };
+        habitat.camDirty = true;
+        try { syncCamUI(); } catch (_) {}
+        if (wasFollow) {
           try { toast('取景框已改成手动（跟随块群已关闭）；想恢复就勾回「取景框跟着块群走」。', 'ok'); } catch (_) {}
         }
         pulseCamHit(camHit.part, camHit.id);
@@ -16124,7 +16175,12 @@ showSplitPreview();
       syncRoutePanel();
       return;
     }
-    if (d.kind === 'cam') { habitat.drag = null; syncCamUI(); return; }
+    if (d.kind === 'cam') {
+      habitat.drag = null;
+      try { camCommitDragToTrack(); } catch (_) {}
+      syncCamUI();
+      return;
+    }
     if (d.kind !== 'agent') return;
     window.__habSnapGuides = [];
     window.__habCoincideOff = false;
@@ -19350,7 +19406,8 @@ showSplitPreview();
     rowH: 34, rulerH: 26, padL: 12, padR: 18,
     w: 320, h: 124, dpr: 1,
     track: 'cam', sel: null, hover: null, drag: null,
-    snap: true, autoKey: false, ghost: true,
+    // r49z-68：autoKey 默认开——拖完松手就在这一刻记一帧（不记的话，框会在下一次换时刻时弹回轨道旧值）
+    snap: true, autoKey: true, ghost: true,
     lastDrawT: -1, lastEnd: -1, scrubTimer: 0, autoView: true,
   };
   const SEQ_ROWS = [
