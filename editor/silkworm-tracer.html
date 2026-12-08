@@ -4890,7 +4890,7 @@ if (window.parent !== window) {
     </div>
     <aside class="hab-side right" id="habRight">
       <h3>个体与图层</h3>
-      <p class="hab-note">每块织网单元、每只蚕就是一层（像 PS）。点层名＝在场地里选中并画高亮框；勾多层可编组，组内拖动会一起走。</p>
+      <p class="hab-note">每块织网单元、每只蚕就是一层（像 PS）。点层名＝在场地里选中并画高亮框；勾多层可编组，组内拖动会一起走。组行上的「<b>锁</b>」＝整组锁定（那一组里每一层都不能拖、不能缩、不能改），再点一下解开。</p>
       <div class="row"><button type="button" id="habLayerGroup">编组所选</button><button type="button" id="habLayerUngroup">解散组</button><button type="button" id="habLayerMerge">并入同组</button><button type="button" id="habLayerClear">全展开</button><button type="button" id="habDupCheck" title="查出被「复制 / 完全重叠吸附 / 阵列」放到同一位置的块。叠在一起的块会同时画，看着就是「叠影」；丝线一层层压上去就会显出细密的「点阵」">查叠块</button></div>
       <div class="row">
         <span class="hab-note" style="margin:0">按编号</span>
@@ -15401,19 +15401,37 @@ showSplitPreview();
     const p = screenToHab(ev);
     // r49z-59：渐隐方向锚点常常比块框还靠外，正好压在取景框的边角上。
     // 取景框分支在手柄之前，会把「拖锚点」抢成「拖取景框」。所以先认编辑手柄。
-    let preHandle = null;
+    let preHandle = null, preHandlePx = Infinity;
     if (habitat.weaveEdit && habitat.weaveEdit.agentId) {
       const pa = habitat.agents.find(x => x.id === habitat.weaveEdit.agentId);
       if (pa && pa.kind === 'weave') {
         const pv = view();
         const ptol = 14 / pv.s;
         preHandle = pickWeaveHandle(weaveHandles(pa, habitat.weaveEdit.ix, habitat.weaveEdit.iy), p, ptol) || null;
+        if (preHandle) preHandlePx = Math.hypot(preHandle.x - p.x, preHandle.y - p.y) * (pv.s || 1);
       }
     }
     // r49z-45：取景框角+边可抓；框内默认点格子（r49z-7），勾「框内拖动」或 Alt 才平移取景。
-    if (habitat.camShow && !habitat.finalPreview && !preHandle) {
+    // r49z-67：以前「光标附近有块手柄」就无条件把取景框让出去，于是框角离块角只剩几个像素时
+    // 永远抓不到框、反倒把块缩掉。现在两边都算屏幕距离，谁更贴光标给谁；渐隐方向锚点例外，
+    // 因为它常常比块框还靠外、正好压在框的边角上（r49z-59 的教训）。
+    if (habitat.camShow && !habitat.finalPreview) {
       const camHit = hitCamFrame(p);
-      if (camHit && (camHit.part === 'corner' || camHit.part === 'edge' || ((habitat.camGrab || ev.altKey) && camHit.part === 'inside'))) {
+      const camGrabIntent = !!camHit && (camHit.part === 'corner' || camHit.part === 'edge'
+        || ((habitat.camGrab || ev.altKey) && camHit.part === 'inside'));
+      let camPx = Infinity;
+      if (camGrabIntent) {
+        if (camHit.part === 'corner') {
+          const cr0 = camHit.cr;
+          const kx = (camHit.id === 'tl' || camHit.id === 'bl') ? cr0.x : cr0.x + cr0.w;
+          const ky = (camHit.id === 'tl' || camHit.id === 'tr') ? cr0.y : cr0.y + cr0.h;
+          camPx = Math.hypot(kx - p.x, ky - p.y) * (view().s || 1);
+        } else {
+          camPx = 0;
+        }
+      }
+      const preIsFA = !!(preHandle && (preHandle.kind === 'islandFA' || preHandle.kind === 'notchFA'));
+      if (camGrabIntent && !preIsFA && camPx <= preHandlePx + 2) {
         const cr = camHit.cr;
         if (habitat.camFollow !== false) {
           habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
@@ -22011,6 +22029,9 @@ showSplitPreview();
     seqState: () => ({ track: SEQ.track, sel: SEQ.sel ? { track: SEQ.sel.track, t: SEQ.sel.k ? SEQ.sel.k.t : null, side: SEQ.sel.side || null } : null, snap: SEQ.snap, autoKey: SEQ.autoKey, ghost: SEQ.ghost }),
     camShow: () => !!habitat.camShow,
     camAspect: () => camAspect(),
+    // r49z-67：给「整组拖动」那一层用——碰到取景框的角/边就别抢（返回 {part:'corner'|'edge'|'inside'|null}）
+    camHit: (p) => hitCamFrame(p),
+    camGrabMode: () => !!habitat.camGrab,
     camRes: () => { const r = ledResolve(); return { w: r.w, h: r.h }; },
     camApplyDims: () => applyCamDims(),
     camSyncUI: () => syncCamUI(),
@@ -24245,6 +24266,18 @@ showSplitPreview();
   if (worldEl) {
     worldEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      // r49z-67：光标压在取景框的手柄 / 边上＝在调框，这一层绝不接管。
+      // 以前这里照样接管：main 那边开始拖框（或框选），这边同时把块/整组按指针位移拖走——
+      // 用户看到的就是「调一下取景框，我的单元格被拖跑了」。
+      {
+        let ch = null;
+        try { ch = H().camHit ? H().camHit(toWorld(e)) : null; } catch (err) { ch = null; }
+        const insideGrab = !!ch && ch.part === 'inside' && (e.altKey || !!(H().camGrabMode && H().camGrabMode()));
+        if (ch && (ch.part === 'corner' || ch.part === 'edge' || insideGrab)) {
+          pending = null; drag = null; own = null;
+          return;
+        }
+      }
       // 进入单块编辑时不记吸附快照：不然拖手柄改尺寸会被这一层的「对齐到别人的边」
       // 在下一帧偷偷补一个位移，缩放出来的框就跟手不一样的（r49y）
       pending = inEditMode() ? null : { snap: baseOf(agents().map(a => a.id)), t: Date.now() };
@@ -24411,12 +24444,14 @@ showSplitPreview();
       if (!members.length) return;
       members.forEach(a => groupedIds.add(a.id));
       const allOff = members.every(hiddenOf);
+      const allLock = members.every(a => a.locked);
       out.push('<div class="lay-group' + (sel.size && members.every(a => sel.has(a.id)) ? ' on' : '') + '" data-group="' + g.id + '">' +
         '<button type="button" class="lay-caret" data-open="' + g.id + '">' + (g.open ? '▾' : '▸') + '</button>' +
         '<span class="lay-gicon">组</span>' +
         '<button type="button" class="lay-gname" data-gsel="' + g.id + '">' + g.name + '</button>' +
         '<span class="lay-count">' + members.length + '</span>' +
         '<button type="button" class="lay-mini" data-geye="' + g.id + '">' + (allOff ? '隐' : '显') + '</button>' +
+        '<button type="button" class="lay-mini' + (allLock ? ' on' : '') + '" data-glock="' + g.id + '" title="整组锁定／解锁：锁住后组里每一层都不能拖、不能缩、不能改（丝路和组内排列都不动）。再点一下解锁">锁</button>' +
         '<button type="button" class="lay-mini" data-gren="' + g.id + '">改</button>' +
         '<button type="button" class="lay-mini" data-gmenu="' + g.id + '" style="margin-left:6px" title="这一组的组内间隙 / 和另一组贴边对齐">⋯</button>' +
         '<button type="button" class="lay-mini" data-gdel="' + g.id + '" style="margin-left:8px" title="解散这一组（层都留着）">✕</button>' +
@@ -24479,6 +24514,12 @@ showSplitPreview();
     menuEl.className = 'lay-menu';
     const items = [];
     items.push(['选中这一组（' + mem.length + ' 层）', () => { sel.clear(); mem.forEach(a => sel.add(a.id)); }]);
+    // r49z-67：整组锁定（也可以直接点组行那个「锁」）
+    const allLock0 = mem.length && mem.every(a => a.locked);
+    items.push([allLock0 ? '解锁整组（' + mem.length + ' 层）' : '锁定整组（' + mem.length + ' 层）', () => {
+      mem.forEach(a => { a.locked = !allLock0; });
+      say(allLock0 ? '「' + g.name + '」已解锁。' : '「' + g.name + '」整组已锁定：不能拖、不能缩、不能改。', 'ok');
+    }]);
     if (ws.length >= 2) {
       items.push(['按 ' + spec.val.toFixed(2) + ' ' + spec.unit + ' 只排这一组', () => {
         if (H().pushUndo) H().pushUndo();
@@ -24590,6 +24631,24 @@ showSplitPreview();
       const anyOn = mem.some(a => !hiddenOf(a));
       mem.forEach(a => setHidden(a, anyOn));
       sig = ''; render(); return;
+    }
+    if (at('data-glock')) {
+      // r49z-67：整组锁定——一次把组里每一层都锁上（或全解开）。
+      // 组里只要还有一层没锁，按下去就是「全锁」；全锁着再按一次＝全解。
+      const gid = at('data-glock');
+      const mem = agents().filter(a => store.member[a.id] === gid);
+      if (!mem.length) return;
+      const unlock = mem.every(a => a.locked);
+      mem.forEach(a => { a.locked = !unlock; });
+      sig = ''; render();
+      try {
+        if (window.__studioHabitat && window.__studioHabitat.toast) {
+          window.__studioHabitat.toast(unlock
+            ? '整组已解锁：' + mem.length + ' 层可以拖了。'
+            : '整组已锁定：' + mem.length + ' 层都不能拖、不能缩、不能改。再点那个「锁」就解开。', 'ok');
+        }
+      } catch (e) {}
+      return;
     }
     if (at('data-eye')) { const a = byId(at('data-eye')); if (a) { setHidden(a, !hiddenOf(a)); sig = ''; render(); } return; }
     if (at('data-lock')) { const a = byId(at('data-lock')); if (a) { a.locked = !a.locked; sig = ''; render(); } return; }
