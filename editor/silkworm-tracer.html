@@ -4928,7 +4928,8 @@ if (window.parent !== window) {
         <div class="row"><label>块亮度</label><input type="range" id="habWeaveTone" min="0.15" max="1.2" step="0.01" value="0.85"><span class="hab-adj-val" id="habWeaveToneVal">0.85</span></div>
         <div class="row"><label>块缝</label><input type="range" id="habWeaveGap" min="0" max="40" step="2" value="6"><span class="hab-adj-val" id="habWeaveGapVal">6</span></div>
         <div class="row"><label title="所有孔洞 / 缺口的渐隐宽度一起放大或收小；之后单个孔的方向锚点仍是在这个倍数上做比例">渐隐总控</label><input type="range" id="habFeatherGain" min="0.1" max="3" step="0.05" value="1"><span class="hab-adj-val" id="habFeatherGainVal">1.00×</span></div>
-        <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现 8 个方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄"><input type="checkbox" id="habFeatherEdit"> 渐隐方向锚点（8 个点）</label>
+        <div class="row"><label title="方向锚点的个数：4 个好抓、16 个更细；改数量时会按原来宽窄重采样">渐隐锚点</label><select id="habFeatherDirs"><option value="4">4 个方向</option><option value="8">8 个方向</option><option value="16">16 个方向</option></select><button type="button" class="mini" id="habFeatherReset" title="把这一格所有孔洞 / 缺口的方向倍率全归 1（「渐隐总控」不动）">方向归 1</button></div>
+        <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄；双击某个锚点＝这个方向归 1"><input type="checkbox" id="habFeatherEdit"> <span id="habFeatherEditTxt">渐隐方向锚点（8 个点）</span></label>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
@@ -8034,6 +8035,7 @@ showSplitPreview();
     // r49z-59：渐隐精细化。featherGain＝全局总控倍数；featherEdit＝显示 8 向权重锚点
     featherGain: 1,
     featherEdit: false,
+  featherDirs: 8,          // r49z-60：方向锚点个数，4 / 8 / 16
     // 编组收缝：只平移贴紧，不重织。t0→t1 之间从有缝滑到无缝
     join: { on: false, t0: 0, t1: 8 },
     undoKinds: [],
@@ -8327,13 +8329,45 @@ showSplitPreview();
     const g = Number(habitat.featherGain);
     return (Number.isFinite(g) && g > 0) ? g : 1;
   }
+  function featherDirs() {
+    const n = Number(habitat.featherDirs);
+    return (n === 4 || n === 16) ? n : 8;
+  }
   function featherFP(obj, make) {
     if (!obj) return null;
     if (!Array.isArray(obj.fp) || obj.fp.length < 4) {
       if (!make) return null;
-      obj.fp = [1, 1, 1, 1, 1, 1, 1, 1];
+      obj.fp = new Array(featherDirs()).fill(1);
     }
     return obj.fp;
+  }
+  function syncFeatherDirsUI() {
+    const dsel = document.getElementById('habFeatherDirs');
+    const feTxt = document.getElementById('habFeatherEditTxt');
+    const n = featherDirs();
+    if (dsel) dsel.value = String(n);
+    if (feTxt) feTxt.textContent = '渐隐方向锚点（' + n + ' 个点）';
+  }
+  // r49z-60：改锚点数时，把已调过的形状按原宽窄重采样到新分辨率，不丢手感
+  function resampleAllFP(n) {
+    const nn = (n === 4 || n === 16) ? n : 8;
+    const map = (o) => {
+      if (!o || !Array.isArray(o.fp) || !o.fp.length) return;
+      const out = [];
+      for (let i = 0; i < nn; i++) {
+        out.push(Math.round(featherWAt(o, i * Math.PI * 2 / nn) * 100) / 100);
+      }
+      o.fp = out;
+    };
+    (habitat.agents || []).forEach(a => {
+      if (!a || a.kind !== 'weave' || !a.custom || !a.custom.shapes) return;
+      Object.keys(a.custom.shapes).forEach(k => {
+        const sh = a.custom.shapes[k]; if (!sh) return;
+        (sh.islands || []).forEach(map);
+        const arr = sh.notches || (sh.notch ? [sh.notch] : []);
+        arr.forEach(map);
+      });
+    });
   }
   function featherWAt(obj, ang) {
     const fp = featherFP(obj, false);
@@ -11658,6 +11692,7 @@ showSplitPreview();
       camFollow: habitat.camFollow,
       camTrack: habitat.camTrack,
     featherGain: Number(habitat.featherGain) || 1,
+    featherDirs: featherDirs(),
       join: habitat.join ? { on: !!habitat.join.on, t0: habitat.join.t0, t1: habitat.join.t1 } : null,
       selected: habitat.selected,
       weaveEdit: habitat.weaveEdit ? {
@@ -11692,6 +11727,8 @@ showSplitPreview();
     if ('camFollow' in data) habitat.camFollow = data.camFollow;
     if ('camTrack' in data) habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
     if (Number.isFinite(data.featherGain) && data.featherGain > 0) habitat.featherGain = Math.max(0.1, Math.min(3, data.featherGain));
+    if (Number.isFinite(data.featherDirs)) habitat.featherDirs = (data.featherDirs === 4 || data.featherDirs === 16) ? data.featherDirs : 8;
+    try { syncFeatherDirsUI(); } catch (e) {}
     if (data.join) habitat.join = { on: !!data.join.on, t0: Number(data.join.t0) || 0, t1: Number(data.join.t1) || 8 };
     habitat.selected = data.selected || null;
     habitat.weaveEdit = data.weaveEdit || null;
@@ -14205,12 +14242,46 @@ showSplitPreview();
         syncFG();
       }
       const fe = document.getElementById('habFeatherEdit');
+      const feTxt = document.getElementById('habFeatherEditTxt');
+      const dsel = document.getElementById('habFeatherDirs');
+      const syncDirsUI = () => syncFeatherDirsUI();
+      syncDirsUI();
+      if (dsel) {
+        dsel.addEventListener('change', () => {
+          const n = parseInt(dsel.value, 10);
+          habitat.featherDirs = (n === 4 || n === 16) ? n : 8;
+          pushUndo('渐隐锚点数');
+          resampleAllFP(habitat.featherDirs);
+          syncDirsUI();
+          try { toast('渐隐锚点改成 ' + habitat.featherDirs + ' 个方向，已按原来的宽窄重采样。', 'ok'); } catch (e) {}
+        });
+      }
       if (fe) {
         fe.checked = !!habitat.featherEdit;
         fe.addEventListener('change', () => {
           habitat.featherEdit = !!fe.checked;
           if (!fe.checked) { try { toast('已收起渐隐锚点。再勾上可继续调方向。', 'ok'); } catch (e) {} }
-          else { try { toast('拖动孔边那 8 个紫点：往外＝这个方向渐隐更宽。', 'ok'); } catch (e) {} }
+          else { try { toast('拖动孔边那些紫点：往外＝这个方向渐隐更宽；双击某个点＝这个方向归 1。', 'ok'); } catch (e) {} }
+        });
+      }
+      const rst = document.getElementById('habFeatherReset');
+      if (rst) {
+        rst.addEventListener('click', () => {
+          const e2 = habitat.weaveEdit;
+          if (!e2 || !e2.agentId) { try { toast('先点一格进编辑，再点「方向归 1」。', 'err'); } catch (x) {} return; }
+          const a2 = (habitat.agents || []).filter(z => z.id === e2.agentId)[0];
+          if (!a2 || a2.kind !== 'weave') return;
+          const key = e2.ix + ',' + e2.iy;
+          const sh = a2.custom && a2.custom.shapes && a2.custom.shapes[key];
+          if (!sh) { try { toast('这一格没有自定义孔洞 / 缺口。', 'err'); } catch (x) {} return; }
+          const list = [];
+          (sh.islands || []).forEach(o => { if (Array.isArray(o.fp)) list.push(o); });
+          (sh.notches || (sh.notch ? [sh.notch] : [])).forEach(o => { if (Array.isArray(o.fp)) list.push(o); });
+          if (!list.length) { try { toast('这些孔 / 缺口本来就是各向同宽。', 'ok'); } catch (x) {} return; }
+          pushUndo('渐隐方向归 1');
+          list.forEach(o => { delete o.fp; });
+          try { dropWeaveCellCache(a2, key); } catch (x) {}
+          try { toast('这一格 ' + list.length + ' 个孔 / 缺口的方向倍率都归 1 了。', 'ok'); } catch (x) {}
         });
       }
     })();
@@ -15290,6 +15361,30 @@ showSplitPreview();
           return;
         }
         if (hit) {
+          // r49z-60：同一锚点 420ms 内连按两次＝这个方向归 1（不动尺寸、不动总控）
+          if ((hit.kind === 'islandFA' || hit.kind === 'notchFA') && habitat.featherEdit) {
+            const nowT = (window.performance && performance.now) ? performance.now() : Date.now();
+            const sig = hit.kind + ':' + (hit.i != null ? hit.i : hit.ni) + ':' + (hit.bi || 0);
+            const tap = habitat.__faTap;
+            if (tap && tap.sig === sig && (nowT - tap.t) < 420) {
+              habitat.__faTap = null;
+              habitat.__faResetAt = Date.now();
+              const sh = ensureShapeOverride(a, e.ix, e.iy);
+              const obj = hit.kind === 'islandFA'
+                ? (sh.islands || [])[hit.i]
+                : (sh.notches || [])[hit.ni != null ? hit.ni : 0];
+              if (obj) {
+                pushUndo('渐隐方向归 1');
+                const fp2 = featherFP(obj, true);
+                fp2[hit.bi % fp2.length] = 1;
+                try { dropWeaveCellCache(a, e.ix + ',' + e.iy); } catch (x) {}
+                try { toast('这个方向已归 1。', 'ok'); } catch (x) {}
+              }
+              ev.preventDefault();
+              return;
+            }
+            habitat.__faTap = { sig, t: nowT };
+          }
           if (ev.altKey && deleteWeaveHandleVertex(hit)) return;
           hit.__p0 = { x: p.x, y: p.y };   // 拖动基准：按下时的指针（旋转/抓偏了都能跟手）
           if (hit.kind === 'unitMove') window.__coincideLock(a);
@@ -15851,6 +15946,11 @@ showSplitPreview();
     }
   });
 
+  window.addEventListener('dblclick', (ev) => {
+    if (habitat.__faResetAt && Date.now() - habitat.__faResetAt < 700) {
+      ev.preventDefault(); ev.stopPropagation();
+    }
+  }, true);
   world.addEventListener('dblclick', () => {
     if (habitat.newOutline) { finishOutlineUnit(); return; }
     if (habitat.weaveEdit && habitat.weaveEdit.agentId) finishWeaveEditLine();
@@ -16402,8 +16502,9 @@ showSplitPreview();
       // r49z-59：渐隐方向锚点（8 个方位各一个，勾了「渐隐方向锚点」才出现）
       if (habitat.featherEdit && f > 0.5) {
         const gain = featherGain();
-        for (let bi = 0; bi < 8; bi++) {
-          const ang = bi * Math.PI / 4;
+        const fpn = (featherFP(isl, true) || []).length || featherDirs();
+        for (let bi = 0; bi < fpn; bi++) {
+          const ang = bi * Math.PI * 2 / fpn;
           // 多挪 8 像素：0° 那个锚点本来正好压在「整孔渐隐」的滑手柄上，两个点叠一起谁也抓不住
           const rr2 = f * gain * Math.max(0.12, featherWAt(isl, ang)) + 8;
           const qa = W(isl.cx + Math.cos(ang) * (rx + rr2), isl.cy + Math.sin(ang) * (ry + rr2));
@@ -16437,8 +16538,9 @@ showSplitPreview();
       if (habitat.featherEdit && f > 0.5) {
         const gain = featherGain();
         const cvA = notchCurveOf(nch);
-        for (let bi = 0; bi < 8; bi++) {
-          const ang = bi * Math.PI / 4;
+        const npn = (featherFP(nch, true) || []).length || featherDirs();
+        for (let bi = 0; bi < npn; bi++) {
+          const ang = bi * Math.PI * 2 / npn;
           const hit = polyRayHit(cvA, cx, cy, ang);
           const rr2 = f * gain * Math.max(0.12, featherWAt(nch, ang)) + 8;
           const qa = W(hit.x + Math.cos(ang) * rr2, hit.y + Math.sin(ang) * rr2);
@@ -17543,6 +17645,7 @@ showSplitPreview();
       camFollow: habitat.camFollow !== false,
       camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
     featherGain: Number(habitat.featherGain) || 1,
+    featherDirs: featherDirs(),
       join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : { on: false, t0: 0, t1: 8 },
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
@@ -18247,6 +18350,7 @@ showSplitPreview();
       camFollow: habitat.camFollow !== false,
       camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
     featherGain: Number(habitat.featherGain) || 1,
+    featherDirs: featherDirs(),
       join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : { on: false, t0: 0, t1: 8 },
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
@@ -21079,6 +21183,8 @@ showSplitPreview();
       const fgEl = document.getElementById('habFeatherGain');
       if (fgEl) { fgEl.value = String(habitat.featherGain); }
     }
+    habitat.featherDirs = (data.featherDirs === 4 || data.featherDirs === 16) ? data.featherDirs : 8;
+    try { syncFeatherDirsUI(); } catch (e) {}
     if (data.join && typeof data.join === 'object') {
       habitat.join = {
         on: !!data.join.on,
