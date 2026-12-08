@@ -11152,7 +11152,7 @@ showSplitPreview();
         return;
       }
       // 线宽用「世界单位 × 屏幕缩放」，与织满位图完全同一口径（否则完成瞬间会变暗）
-      const baseW = Math.max(0.35, 1.15 * look.width * v.s * (content.widthK || 1));
+      let baseW = Math.max(0.35, 1.15 * look.width * v.s * (content.widthK || 1));
       // r49z-25c/e：生长阶段角上补丝也按强度乘；0.85 是让「100%」回到 r49z-25b 的老观感
       const cfMulGrow = weaveCornerFillMul();
       const cfGain = 0.85 * cfMulGrow;
@@ -11179,22 +11179,55 @@ showSplitPreview();
        块少（≤6 块）才放开到 4096，块多仍旧 1400，否则 25 块 × 4096² 会吃掉上 GB 内存。 */
     const gBlk = Math.max(1, habitat.agents.filter(x => x.kind === 'weave').length);
     const gCap = (habitat.composing && gBlk <= 6) ? 4096 : 1400;
-    const gk = Math.min(1, gCap / Math.max(cvW, cvH));
-      const bw = Math.max(1, Math.round(cvW * gk)), bh = Math.max(1, Math.round(cvH * gk));
-      const gsx = bw / Math.max(0.001, visW), gsy = bh / Math.max(0.001, visH);
+    /* r49z-69：生长缓冲的尺寸以前跟着 v.s 连续变 —— 滚轮每动一格 bw/bh 就变，gkey 一变，
+       242 块全部重建缓冲并重画 0→target（实测往外缩一档 195～692ms，这是缩放卡顿的真凶）。
+       现在预览把「每世界单位几像素」量化到 2 的 1/2 次幂档：同一档内缩放不再重烤，只是把缓冲
+       拉伸贴回去（最多 1.41 倍，肉眼几乎看不出来）；导出（composing）不量化，仍旧 1:1 精画。 */
+    let gPx = Math.min(v.s, gCap / Math.max(visW, visH, 0.001));
+    if (!habitat.composing) {
+      const capPx = gPx;
+      gPx = Math.min(Math.pow(2, Math.round(Math.log2(Math.max(1e-3, gPx)) * 2) / 2), capPx);
+    }
+      const bw = Math.max(1, Math.round(visW * gPx)), bh = Math.max(1, Math.round(visH * gPx));
+      // r49z-69：gkey 里不再带 bw/bh（尺寸会随缩放变），改成只认「外观」；分辨率单独判。
       const gkey = [agent.id, content.__gid, cw, ch, Math.round(visW * 100), Math.round(visH * 100), seed, strata, light, tone,
-        look.width, look.gain, look.rgb, look.comp, softK, silkBezierOn(), swarmK, bw, bh,
+        look.width, look.gain, look.rgb, look.comp, softK, silkBezierOn(), swarmK,
         edgeMode ? 'e' : '', seam ? ('s' + agent.seam) : ''].join('|');
       const gcell = i + ',' + j;
       if (!agent.__growMap) agent.__growMap = Object.create(null);
       let grow = agent.__growMap[gcell];
-      if (!grow || grow.key !== gkey || target < grow.t - 1e-9) {
+      /* r49z-69：只在「现有缓冲比这次需要的更糊」时才重烤。往外缩（需要更少像素）就直接拿旧的大图
+         缩着贴——同一时刻、同一外观，只是分辨率富余；缩放这条路从此基本不再重描全场。
+         往里放大跨了自己那一档才重建一次，重建后仍是这张缓冲，之后一直复用。 */
+      if (grow && grow.key === gkey) {
+        const ppu = grow.ppu || 0;
+        if (gPx > ppu * 1.06) {
+          const cv = document.createElement('canvas');
+          cv.width = bw; cv.height = bh;
+          const gc0 = cv.getContext('2d');
+          gc0.lineCap = 'round'; gc0.lineJoin = 'round';
+          grow = agent.__growMap[gcell] = { key: gkey, cv: cv, g: gc0, t: 0, ppu: gPx };
+        } else {
+          grow.ppu = Math.max(ppu, gPx);   // 记下这张缓冲实际有多少像素/世界单位
+        }
+      } else {
         const cv = document.createElement('canvas');
         cv.width = bw; cv.height = bh;
         const gc0 = cv.getContext('2d');
         gc0.lineCap = 'round'; gc0.lineJoin = 'round';
-        grow = agent.__growMap[gcell] = { key: gkey, cv: cv, g: gc0, t: 0 };
+        grow = agent.__growMap[gcell] = { key: gkey, cv: cv, g: gc0, t: 0, ppu: gPx };
       }
+      // 缓冲可能比屏幕大（缩小时复用了大图）：几何与线宽都得按「缓冲自己的」像素密度算
+      const gw = grow.cv.width, gh = grow.cv.height;
+      const gsx = gw / Math.max(0.001, visW), gsy = gh / Math.max(0.001, visH);
+      const gppu = gsx;
+      if (target < grow.t - 1e-9) {
+        // r49z-69：往回跳时间时不再新建画布，只是把同一张缓冲清掉（省掉 242 张画布的分配）。
+        grow.g.clearRect(0, 0, gw, gh);
+        grow.t = 0;
+      }
+      // 缓冲比屏幕密时，线宽也要按同一比例放大，否则贴回去的丝会变细
+      if (gppu > 0) baseW = baseW * (gppu / Math.max(1e-6, v.s));
       /* r49z-66：导出（composing）时每帧整格重绘，不再逐帧补画。
          逐帧补画是给预览省 CPU 的：每帧只 stroke 新长出来的那一小段，段两端的 round cap 会压到
          上一帧已画的部分上，alpha 叠了第二次 → 沿丝方向每隔一小段就亮一颗。预览里看不出（帧帧不同、
@@ -11203,7 +11236,7 @@ showSplitPreview();
          换掉这串点很值。清屏复用同一张缓冲，不新建画布。 */
       const gRedrawAll = !!habitat.composing || (!!habitat.finalPreview && !!habitat.previewRedraw);
       if (gRedrawAll && grow.t > 0) {
-        grow.g.clearRect(0, 0, bw, bh);
+        grow.g.clearRect(0, 0, gw, gh);
         grow.t = 0;
       }
       const gctx = grow.g;
@@ -11595,7 +11628,9 @@ showSplitPreview();
       rmap.forEach((img2, k2) => {
         if (k2.slice(0, pre.length) !== pre) return;
         const w2 = img2.width;
-        if (w2 < W0 * 0.78 || w2 > W0 * 3) return;
+        // r49z-69：上限从 3 倍放到 8 倍。往外缩的时候需求尺寸变小，旧的大图以前会被判「不可用」，
+        // 于是整场按新小档重烤（242 格实测最后几档 204/692ms）。大图缩着贴只是多花贴图采样，肉眼不变。
+        if (w2 < W0 * 0.78 || w2 > W0 * 8) return;
         const d = Math.abs(w2 - W0);
         if (d < bestD) { bestD = d; best = img2; }
       });
@@ -14186,10 +14221,11 @@ showSplitPreview();
       toast('已把 ' + odd.length + ' 块的单块速度清成 1.00×，现在全部跟全场 ' + tl().speed.toFixed(3) + '× 走。', 'ok');
     });
     bind('habTlTail', () => { tl().tail = parseFloat(document.getElementById('habTlTail').value); timelineChanged(); });
-    /* r49z-34：模拟区间起止框。
-       以前：点进去光标停在旧数字最前面，接着敲就变成「200113」→ 超 600 被截成 600，
-       看起来就是「填了不变，还多出一截前缀」。现在：点进去自动全选，回车/失焦才提交，
-       中间停手 0.45 秒也会提交；认 113 / 113.5 / 1:53 三种写法。 */
+    /* r49z-34：模拟区间起止框。点进去自动全选，回车/失焦才提交，认 113 / 113.5 / 1:53 三种写法。
+       r49z-69：不再「停手 0.45 秒就提交」。以前打字稍慢，停一下就提交一次，而提交时校验又把
+       输入框改写成别的数（终点 ≤ 起点 → 回填 起点+0.5；超 600 → 回填 600），
+       接着敲的字就接在被改写的数字后面：2 → 101 → 1014 → 600，看起来就是「数字乱跳、必须打得飞快」。
+       现在打字期间一个字符都不动输入框；只有回车 / 失焦 / 浏览器 change 才提交一次。 */
     function parseTlSec(raw) {
       let s2 = String(raw == null ? '' : raw).trim().replace(/：/g, ':').replace(/[sS秒]$/, '').trim();
       if (!s2) return NaN;
@@ -14203,12 +14239,12 @@ showSplitPreview();
       const v = parseFloat(s2);
       return Number.isFinite(v) ? v : NaN;
     }
-    let __tlCommitTimer = 0;
-    function tlCommit(which, force) {
+    // 提交（只在回车 / 失焦 / change 时调用）。非法值不再「改成另一个数」，而是退回提交前的值并说清楚原因。
+    function tlCommit(which) {
       const el = document.getElementById(which === 'start' ? 'habTlStart' : 'habTlEnd');
       if (!el) return;
-      if (!force && document.activeElement !== el) return;
       const v = parseTlSec(el.value);
+      const prevEnd = tl().rangeEnd;
       if (which === 'start') {
         if (Number.isFinite(v)) tl().rangeStart = Math.round(Math.max(0, Math.min(599.5, v)) * 10) / 10;
         else el.value = String(tl().rangeStart);
@@ -14217,18 +14253,22 @@ showSplitPreview();
         if (!Number.isFinite(v)) {
           tl().rangeEnd = null;
         } else if (v <= tl().rangeStart) {
-          toast('终点要比起点大（起点 ' + tl().rangeStart.toFixed(1) + ' s）。', 'err');
-          el.value = String(tl().rangeStart + 0.5);
-          tl().rangeEnd = Math.round((tl().rangeStart + 0.5) * 10) / 10;
+          toast('终点要比起点大（起点 ' + tl().rangeStart.toFixed(1) + ' s），这次没改。', 'err');
+          tl().rangeEnd = prevEnd;
         } else if (v > 600) {
           toast('终点上限 600 秒，已按 600 记。', 'err');
-          el.value = '600';
           tl().rangeEnd = 600;
         } else {
           tl().rangeEnd = Math.round(v * 10) / 10;
         }
       }
       timelineChanged();
+      // 合法值照旧显示成最终锁定的数（113.46 → 113.5）；非法值退回上一个数，不留半截输入
+      if (el.value !== '') {
+        const shown = which === 'start' ? tl().rangeStart
+          : (Number.isFinite(tl().rangeEnd) ? tl().rangeEnd : '');
+        el.value = String(shown);
+      }
     }
     ['habTlStart', 'habTlEnd'].forEach((id) => {
       const el = document.getElementById(id);
@@ -14242,13 +14282,30 @@ showSplitPreview();
         }
       });
       el.addEventListener('input', () => {
-        clearTimeout(__tlCommitTimer);
-        __tlCommitTimer = setTimeout(() => tlCommit(which, true), 450);
+        // 只做「能填到哪」的温和提示，绝不改输入框里的字（r49z-69）
+        const note = document.getElementById('habTlNote');
+        const v = parseTlSec(el.value);
+        if (!note || !el.value.trim()) return;
+        if (!Number.isFinite(v)) note.textContent = '终点写法：113 / 113.5 / 1:53　回车或点别处生效';
+        else if (v <= tl().rangeStart) note.textContent = '终点要比起点 ' + tl().rangeStart.toFixed(1) + ' s 大';
+        else if (v > 600) note.textContent = '终点上限 600 秒';
+        else note.textContent = '回车生效：终点 ' + (Math.round(v * 10) / 10).toFixed(1) + ' s';
       });
-      el.addEventListener('change', () => { clearTimeout(__tlCommitTimer); tlCommit(which, true); });
-      el.addEventListener('blur', () => { clearTimeout(__tlCommitTimer); tlCommit(which, true); });
+      el.addEventListener('change', () => tlCommit(which));
+      el.addEventListener('blur', () => {
+        if (el.dataset.tlSkip) { delete el.dataset.tlSkip; return; }
+        tlCommit(which);
+      });
       el.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(__tlCommitTimer); tlCommit(which, true); el.blur(); }
+        if (ev.key === 'Enter') { ev.preventDefault(); tlCommit(which); el.blur(); }
+        else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          el.dataset.tlSkip = '1';          // 取消：不动数据，输入框退回刚才生效的那个数
+          const back = which === 'start' ? tl().rangeStart
+            : (Number.isFinite(tl().rangeEnd) ? tl().rangeEnd : '');
+          el.value = String(back);
+          el.blur();
+        }
       });
     });
     const tlMinus = document.getElementById('habTlEndMinus');
@@ -17676,22 +17733,91 @@ showSplitPreview();
     });
     return m + 1;
   }
-  const weaveClip = { units: [], unit: null };
+  const weaveClip = { units: [], unit: null, at: 0, from: '' };
+  /* r49z-69：剪贴板跨标签页。
+     以前 weaveClip 只活在当前页面里，另开一个标签页打开另一份工程，Ctrl+V 什么都贴不出来。
+     现在复制时同时写一份到 localStorage（同源共享、所有标签页都能读到），粘贴时比较两边的
+     「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
+     存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
+  const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
+  window.__habBuild = 'r49z-69';
+  /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
+     用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
+  const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
+  (function habPtrInit() {
+    const el = document.getElementById('habWorld');
+    if (!el) return;
+    window.addEventListener('pointermove', (ev) => {
+      const r = el.getBoundingClientRect();
+      habPtr.cx = ev.clientX; habPtr.cy = ev.clientY;
+      habPtr.ok = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom
+        && r.width > 0;
+      habPtr.at = Date.now();
+    }, true);
+  })();
+  // 指针处的世界坐标；指针不在画布上（或十分钟没动）就用视野中心
+  function ptrWorldPoint() {
+    const v = view();
+    if (habPtr.ok && (Date.now() - habPtr.at) < 6e5) {
+      const el = document.getElementById('habWorld');
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const sx = (habPtr.cx - r.left) * (el.width / r.width);
+          const sy = (habPtr.cy - r.top) * (el.height / r.height);
+          return { x: (sx - v.cx) / v.s, y: (sy - v.cy) / v.s, atPtr: true };
+        }
+      }
+    }
+    return { x: v.cx, y: v.cy, atPtr: false };
+  }
+  function clipStripUnit(u) {
+    const o = JSON.parse(JSON.stringify(u));
+    o.silk = []; o.cache = null; o.sample = null;
+    delete o.id; delete o.__growMap; delete o.flashUntil; delete o.__joinBlend;
+    return o;
+  }
+  function clipProjectName() {
+    try { return (typeof libNameOf === 'function' && libPid) ? libNameOf(libPid) : '未命名工程'; } catch (e) { return '未命名工程'; }
+  }
+  // 写进 localStorage；失败（满 / 太大）只影响跨页，本页照样能贴
+  function clipSave(list) {
+    const at = Date.now();
+    const from = clipProjectName();
+    weaveClip.at = at; weaveClip.from = from;
+    let txt = '';
+    try {
+      txt = JSON.stringify({ at: at, from: from, units: list.map(clipStripUnit) });
+    } catch (e) { return { ok: false, why: 'serialize' }; }
+    if (txt.length > 3.2e6) return { ok: false, why: 'big', size: txt.length };
+    try { localStorage.setItem(WEAVE_CLIP_KEY, txt); return { ok: true, size: txt.length }; }
+    catch (e) { return { ok: false, why: 'quota' }; }
+  }
+  function clipLoad() {
+    try {
+      const p = JSON.parse(localStorage.getItem(WEAVE_CLIP_KEY) || 'null');
+      if (p && Array.isArray(p.units) && p.units.length) return p;
+    } catch (e) {}
+    return null;
+  }
   // 剪贴板里存的是「数据快照 + 当时的位置」，所以贴回来还是原地（原块挪走了也仍贴回原处）
   // 现在一次可以装多块：框选/多选后 Ctrl+C 会把整批按原相对位置记下来
   function captureWeaveClip(src) {
     const list = Array.isArray(src) ? src : [src];
     weaveClip.units = list.filter(u => u && u.kind === 'weave').map(u => JSON.parse(JSON.stringify(u)));
     weaveClip.unit = weaveClip.units[0] || null;
+    weaveClip.shared = clipSave(weaveClip.units);
     return weaveClip.unit;
   }
-  // 一批快照 → 逐个原地克隆，贴完自动选中这一批
-  function placeWeaveCopies(srcs, label) {
+  // 一批快照 → 逐个克隆，贴完自动选中这一批。opts.offset = {dx,dy}：跨工程粘贴时整批挪到视野中央用
+  function placeWeaveCopies(srcs, label, opts) {
     if (!srcs || !srcs.length) return [];
+    const dx = opts && Number.isFinite(opts.offset && opts.offset.dx) ? opts.offset.dx : 0;
+    const dy = opts && Number.isFinite(opts.offset && opts.offset.dy) ? opts.offset.dy : 0;
     pushUndo();
     const out = [];
     srcs.forEach(src => {
-      const agent = cloneWeaveFrom(src, src.x, src.y);
+      const agent = cloneWeaveFrom(src, src.x + dx, src.y + dy);
       habitat.agents.push(agent);
       agent.flashUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 1600;
       out.push(agent);
@@ -17701,8 +17827,10 @@ showSplitPreview();
     habitat.selected = out[out.length - 1].id;
     renderList();
     const n = out.length;
-    toast('已' + label + ' ' + n + ' 块织网单元（' + out[0].id + (n > 1 ? ' 等 ' + n + ' 块' : '') + '），和原块完全重合、排在最上层。', 'ok');
-    hint(n > 1
+    const moved = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
+    toast('已' + label + ' ' + n + ' 块织网单元（' + out[0].id + (n > 1 ? ' 等 ' + n + ' 块' : '') + '），'
+      + (moved ? '按原来的相对位置摆到鼠标所在的位置（指针不在画布上时摆在视野中央）。' : '和原块完全重合、排在最上层。'), 'ok');
+    if (!moved) hint(n > 1
       ? '复制件整批压在原位：拖其中一块，整批会跟着走（已经在同一组选区里）。'
       : '复制件压在 ' + srcs[0].id + ' 正上方：直接拖它就能分开，或在右侧图层列表选它改参数。');
     return out;
@@ -17747,12 +17875,43 @@ showSplitPreview();
     return out[out.length - 1] || null;
   }
   function pasteWeaveClip() {
-    const list = weaveClip.units && weaveClip.units.length ? weaveClip.units : [];
+    // r49z-69：先看 localStorage 里那份是不是更新的（另一个标签页 / 另一个工程刚复制的）
+    const disk = clipLoad();
+    let list = weaveClip.units && weaveClip.units.length ? weaveClip.units : [];
+    let from = weaveClip.from || '';
+    if (disk && (disk.at || 0) > (weaveClip.at || 0)) {
+      list = disk.units;
+      from = disk.from || '';
+      weaveClip.units = disk.units;
+      weaveClip.unit = disk.units[0] || null;
+      weaveClip.at = disk.at || 0;
+      weaveClip.from = from;
+    }
     if (!list.length) {
-      toast('还没有复制过单元：先按 Ctrl+C 复制（支持多选整批）。', 'err');
+      // 空着粘贴最常见的原因：这一页还是旧版（没写剪贴板），或两边来源不同（file:// 与 https:// 不共享）
+      toast('没找到可粘贴的单元。若另一个标签页里已经 Ctrl+C 过：①把这两页都刷新一次（本页版本 r49z-69，改动刷新后才生效）；②两页要用同一种方式打开（都用本地文件，或都用线上地址）——浏览器不许 file:// 和 https:// 共用一份剪贴板。', 'err');
       return null;
     }
-    const out = placeWeaveCopies(list, '原地粘贴');
+    const here = clipProjectName();
+    const crossTab = !!from && from !== here;
+    // 跨工程：原来那批的坐标在这份工程里没有意义（很可能整批落在视野外，贴了也看不见），
+    // 所以保持整批的相对位置，把它挪到「鼠标所在的地方」；指针不在画布上就退到视野中央。
+    let offset = null;
+    if (crossTab) {
+      let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
+      list.forEach(u => {
+        const x = Number(u.x) || 0, y = Number(u.y) || 0;
+        const hw = (Number(u.w) || 60) / 2, hh = (Number(u.h) || 60) / 2;
+        l = Math.min(l, x - hw); r = Math.max(r, x + hw);
+        t = Math.min(t, y - hh); b = Math.max(b, y + hh);
+      });
+      const pt = ptrWorldPoint();
+      offset = { dx: pt.x - (l + r) / 2, dy: pt.y - (t + b) / 2 };
+      weaveClip.atPtr = pt.atPtr;
+    }
+    const out = placeWeaveCopies(list, crossTab ? ('从「' + from + '」粘贴') : '原地粘贴', offset ? { offset: offset } : null);
+    if (crossTab && out.length) hint('这 ' + out.length + ' 块是从「' + from + '」带过来的：相对位置保持不变，'
+      + (weaveClip.atPtr ? '整批落在你鼠标所在的位置。' : '指针不在画布上，整批先落在视野中央。') + ' 可直接拖走。');
     return out[out.length - 1] || null;
   }
   window.addEventListener('keydown', (ev) => {
@@ -17771,16 +17930,28 @@ showSplitPreview();
     }
     if (k === 'c') {
       const list = selectedWeaveUnits();
-      if (!list.length) return;
+      if (!list.length) {
+        // 以前这里静默返回，用户会以为「复制了，只是粘不出来」
+        toast('还没有选中单元格：先点一块，或框选 / Ctrl+A 全选，再按 Ctrl+C。', 'err');
+        return;
+      }
       const picked = (window.getSelection && String(window.getSelection())) || '';
       if (picked.trim()) return;    // 页面上选了文字时，让浏览器照常复制
       captureWeaveClip(list);
       ev.preventDefault();
-      toast('已复制 ' + list.length + ' 块织网单元' + (list.length > 1 ? '（整批）' : '（' + list[0].id + '）') + '，按 Ctrl+V 可在原地贴一份。', 'ok');
+      const sc = weaveClip.shared || {};
+      const tail = sc.ok
+        ? ('已存进本机剪贴板（' + Math.round((sc.size || 0) / 1024) + ' KB）：换到另一个标签页、另一个工程里按 Ctrl+V 也能贴进来。')
+        : (sc.why === 'big' ? '这批太大，只在本页可贴；要跨页请分两批复制。'
+          : sc.why === 'quota' ? '本机存储满了，只在本页可贴。' : '写法异常，只在本页可贴。');
+      toast('已复制 ' + list.length + ' 块织网单元' + (list.length > 1 ? '（整批）' : '（' + list[0].id + '）') + '。' + tail, 'ok');
       return;
     }
     if (k === 'v') {
-      if (!weaveClip.units.length) return;
+      // r49z-69：不能只看本页内存里的 weaveClip —— 刚打开的新标签页里它是空的，
+      // 剪贴板可能躺在本机 storage 里（另一页 / 另一份工程复制的），交给 pasteWeaveClip 自己去取。
+      const diskClip = weaveClip.units.length ? null : clipLoad();
+      if (!weaveClip.units.length && !diskClip) return;
       ev.preventDefault();
       pasteWeaveClip();
     }
