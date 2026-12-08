@@ -259,6 +259,70 @@
   .hab-time { border-width: 1px 0 0; }
   .hab-timeline { flex: 1 1 260px; min-width: 120px; display: flex; align-items: center; }
   .hab-timeline input[type="range"] { width: 100%; accent-color: #f0b45a; cursor: pointer; }
+  /* r49z-58：镜头时间轴 v2 —— 分组工具栏 + 快捷键提示 + 三条色轨 + 键属性卡 */
+  .hab-seq { border-top: 1px solid rgba(230,236,233,0.10); background: #0A1013; padding: 0 0 8px; }
+  .hab-seq-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px 4px; }
+  .hab-seq-title { display: inline-flex; align-items: center; gap: 8px; }
+  .hab-seq-title strong { font-size: 13px; letter-spacing: .06em; color: #f0b45a; }
+  .hab-seq-clock { font: 600 13px/1 ui-monospace, Consolas, monospace; color: #FFE7C2; background: rgba(240,180,90,0.12);
+    border: 1px solid rgba(240,180,90,0.30); border-radius: 6px; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+  .hab-seq-grp { display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: 8px;
+    background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); }
+  .hab-seq-grp button { font-size: 11px; padding: 4px 9px; border-radius: 6px; border: 1px solid transparent;
+    background: transparent; color: #cfe0d5; cursor: pointer; white-space: nowrap; }
+  .hab-seq-grp button:hover { background: rgba(255,255,255,0.10); }
+  .hab-seq-grp button.hs-primary { background: rgba(240,180,90,0.16); border-color: rgba(240,180,90,0.45); color: #FFD9A8; font-weight: 600; }
+  .hab-seq-grp button.hs-primary:hover { background: rgba(240,180,90,0.30); }
+  .hab-seq-grp button.hs-danger { color: #d9a79c; }
+  .hab-seq-grp button.hs-danger:hover { background: rgba(217,107,90,0.22); color: #FFB3A6; }
+  .hab-seq-tag { font-size: 11px; font-variant-numeric: tabular-nums; color: #8fa099; white-space: nowrap; }
+  .hab-seq-tog { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #8fa099; cursor: pointer; white-space: nowrap; }
+  .hab-seq-tog input { accent-color: #f0b45a; margin: 0; }
+  .hab-seq-sum { font-size: 11px; color: #7d8b86; white-space: nowrap; }
+  .hab-seq-hint { padding: 0 14px 6px; font-size: 11px; color: #6b7973; line-height: 1.55; }
+  .hab-seq-hint b { color: #98a5a0; font-weight: 600; }
+  .hab-seq-body { display: flex; align-items: flex-start; gap: 10px; padding: 0 12px; }
+  .hab-seq-rows { flex: 0 0 150px; padding-top: 26px; }
+  .hab-seq-rowhead { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 7px;
+    cursor: pointer; border: 1px solid transparent; }
+  .hab-seq-rowhead:hover { background: rgba(255,255,255,0.05); }
+  .hab-seq-rowhead.is-active { background: rgba(240,180,90,0.10); border-color: rgba(240,180,90,0.35); }
+  .hab-seq-rowhead i { width: 7px; height: 7px; border-radius: 2px; background: #f0b45a; flex: 0 0 auto; }
+  .hab-seq-rowhead[data-track="join"] i { background: #79cbb6; }
+  .hab-seq-rowhead[data-track="gap"] i { background: #7a9cd6; }
+  .hab-seq-rowhead b { display: block; font-size: 12px; color: #e6ece9; font-weight: 600; line-height: 1.25; }
+  .hab-seq-rowhead em { display: block; font-size: 10px; color: #7d8b86; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; font-style: normal; line-height: 1.25; }
+  .hab-seq-rowhead.is-active em { color: #b8c1b8; }
+  .hab-seq-canvas-wrap { flex: 1 1 auto; min-width: 0; }
+  #habSeqCanvas { display: block; width: 100%; border-radius: 8px; background: #0A1013; outline: none;
+    border: 1px solid rgba(255,255,255,0.07); }
+  #habSeqCanvas:focus { border-color: rgba(240,180,90,0.45); }
+  .hab-seq-insp { flex: 0 0 334px; min-height: 120px; max-height: 160px; overflow: auto; font-size: 11px; color: #cfe0d5;
+    line-height: 1.5; background: #0C1316; border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 8px 10px; }
+  .hab-seq-insp-title { display: flex; align-items: baseline; gap: 7px; margin-bottom: 7px; }
+  .hab-seq-insp-title b { color: #f0b45a; font-size: 12px; }
+  .hab-seq-insp-title span { font-size: 10px; color: #7d8b86; }
+  .hab-seq-empty { color: #8b9993; font-size: 11px; line-height: 1.75; }
+  .hab-seq-empty b { color: #cfdcd6; }
+  .hab-seq-irow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .hs-field { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px 2px 7px; border-radius: 6px;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); }
+  .hs-field > span { font-size: 10px; color: #8fa099; }
+  .hs-field em { font-size: 10px; color: #7d8b86; font-style: normal; }
+  .hab-seq-dim { color: #7d8b86; font-size: 10px; }
+  .hs-bez-wrap { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 6px; }
+  .hs-bez { border-radius: 6px; border: 1px solid rgba(255,255,255,0.10); cursor: grab; touch-action: none; }
+  .hs-bez:active { cursor: grabbing; }
+  .hs-bez-note { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 2px; }
+  .hab-seq-in { width: 58px; background: #0A1114; color: #e6ece9; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px; padding: 1px 3px; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+  .hab-seq-insp button { font-size: 10px; padding: 2px 7px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06); color: #d8e4dd; cursor: pointer; }
+  .hab-seq-insp button:hover { background: rgba(255,255,255,0.13); }
+  .hab-seq-insp button.hab-seq-danger { border-color: rgba(217,107,90,0.55); color: #ffb3a6; }
+  .hab-seq-insp select { font-size: 11px; padding: 2px 4px; border-radius: 5px; background: #0A1114; color: #e6ece9;
+    border: 1px solid rgba(255,255,255,0.12); }
   .hab-film-dock {
     flex: 0 0 auto; background: #0C1113; border-top: 1px solid rgba(230,236,233,0.10);
     color: #E6ECE9; max-height: 42vh; overflow: auto;
@@ -4863,6 +4927,8 @@ if (window.parent !== window) {
         <div class="row"><label>分层</label><input type="range" id="habWeaveStrata" min="1" max="3" step="1" value="2"><span class="hab-adj-val" id="habWeaveStrataVal">2</span></div>
         <div class="row"><label>块亮度</label><input type="range" id="habWeaveTone" min="0.15" max="1.2" step="0.01" value="0.85"><span class="hab-adj-val" id="habWeaveToneVal">0.85</span></div>
         <div class="row"><label>块缝</label><input type="range" id="habWeaveGap" min="0" max="40" step="2" value="6"><span class="hab-adj-val" id="habWeaveGapVal">6</span></div>
+        <div class="row"><label title="所有孔洞 / 缺口的渐隐宽度一起放大或收小；之后单个孔的方向锚点仍是在这个倍数上做比例">渐隐总控</label><input type="range" id="habFeatherGain" min="0.1" max="3" step="0.05" value="1"><span class="hab-adj-val" id="habFeatherGainVal">1.00×</span></div>
+        <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现 8 个方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄"><input type="checkbox" id="habFeatherEdit"> 渐隐方向锚点（8 个点）</label>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
@@ -5050,6 +5116,41 @@ if (window.parent !== window) {
       </div>
     </div>
   </details>
+  <!-- r49z-58：镜头时间轴 v2（Blender 式 dopesheet）：分组工具栏 / 快捷提示 / 三色轨道 / 键属性卡 -->
+  <div class="hab-seq" id="habSeq">
+    <div class="hab-seq-head">
+      <div class="hab-seq-title"><strong>镜头时间轴</strong><span class="hab-seq-clock" id="habSeqTime">0.0s</span></div>
+      <div class="hab-seq-grp">
+        <button type="button" class="hs-primary" id="habSeqAdd" title="在播放头这一秒给当前轨道打一个键">＋ 打帧</button>
+        <button type="button" id="habSeqDup" title="把选中的键复制一份到播放头时刻">复制到此刻</button>
+        <button type="button" class="hs-danger" id="habSeqDel" title="删掉选中的键（也可右键菱形 / Delete）">删键</button>
+      </div>
+      <div class="hab-seq-grp">
+        <button type="button" id="habSeqFitKeys" title="把视窗收到已有的键上">适配键</button>
+        <button type="button" id="habSeqFitAll" title="视窗铺满整条模拟区间">全区间</button>
+        <button type="button" id="habSeqZoomOut" title="缩小（也可滚轮）">－</button>
+        <button type="button" id="habSeqZoomIn" title="放大（也可滚轮）">＋</button>
+      </div>
+      <span class="hab-seq-tag" id="habSeqView">视窗 0–20 s</span>
+      <label class="hab-seq-tog"><input type="checkbox" id="habSeqSnap" checked> 吸附 0.1s</label>
+      <label class="hab-seq-tog"><input type="checkbox" id="habSeqAuto"> 拖框自动打帧</label>
+      <label class="hab-seq-tog"><input type="checkbox" id="habSeqGhost" checked> 相邻残影</label>
+      <span class="ssp"></span>
+      <span class="hab-seq-sum" id="habSeqSum">—</span>
+    </div>
+    <div class="hab-seq-hint">
+      <b>打帧</b>：拖好取景框 → 点「＋ 打帧」或双击镜头轨空白　·　<b>改时刻</b>：拖菱形，或选中后按 ← →（Shift 一次 1 s）　·　<b>删键</b>：右键菱形或 Delete　·　<b>看动画</b>：拖标尺 / 播放头，画面按轨道实时插值
+    </div>
+    <div class="hab-seq-body">
+      <div class="hab-seq-rows" id="habSeqRows">
+        <div class="hab-seq-rowhead" data-track="cam"><i></i><div><b>镜头</b><em>推近 / 拉远 / 平移</em></div></div>
+        <div class="hab-seq-rowhead" data-track="join"><i></i><div><b>收缝</b><em>整组 有缝→无缝</em></div></div>
+        <div class="hab-seq-rowhead" data-track="gap"><i></i><div><b>块缝</b><em id="habSeqGapWho">逐块缝宽</em></div></div>
+      </div>
+      <div class="hab-seq-canvas-wrap"><canvas id="habSeqCanvas" tabindex="0"></canvas></div>
+      <div class="hab-seq-insp" id="habSeqInsp"></div>
+    </div>
+  </div>
   <div class="hab-time">
     <button type="button" id="habStart">开始</button>
     <button type="button" id="habPause">暂停</button>
@@ -7930,6 +8031,9 @@ showSplitPreview();
     camGrab: false,
     camFollow: true,          // r49z-13：取景框跟着块群自动适配（手动拖框会关掉它）
     camTrack: [],             // r49z-50：镜头关键帧 {t,x,y,w}，t＝模拟秒
+    // r49z-59：渐隐精细化。featherGain＝全局总控倍数；featherEdit＝显示 8 向权重锚点
+    featherGain: 1,
+    featherEdit: false,
     // 编组收缝：只平移贴紧，不重织。t0→t1 之间从有缝滑到无缝
     join: { on: false, t0: 0, t1: 8 },
     undoKinds: [],
@@ -8217,6 +8321,78 @@ showSplitPreview();
     return { x: p1.x, y: p1.y, nx: nx, ny: ny };
   }
 
+  // r49z-59：渐隐的「方向权重」。孔/缺口可带 fp = [w0..w7]，8 个方位各一个倍率
+  // （世界角度 0 = +x，每格 45°）。没有 fp 就是各向同性，老工程逐像素一致。
+  function featherGain() {
+    const g = Number(habitat.featherGain);
+    return (Number.isFinite(g) && g > 0) ? g : 1;
+  }
+  function featherFP(obj, make) {
+    if (!obj) return null;
+    if (!Array.isArray(obj.fp) || obj.fp.length < 4) {
+      if (!make) return null;
+      obj.fp = [1, 1, 1, 1, 1, 1, 1, 1];
+    }
+    return obj.fp;
+  }
+  function featherWAt(obj, ang) {
+    const fp = featherFP(obj, false);
+    if (!fp) return 1;
+    const n = fp.length;
+    const u = ((((ang / (Math.PI * 2)) % 1) + 1) % 1) * n;
+    const i = Math.floor(u), f = u - i;
+    const a0 = Math.max(0, Number(fp[i % n]) || 0);
+    const a1 = Math.max(0, Number(fp[(i + 1) % n]) || 0);
+    const sm = f * f * (3 - 2 * f);
+    return a0 + (a1 - a0) * sm;
+  }
+  function featherEffAt(obj, cx, cy, x, y) {
+    const base = Math.max(0, Number(obj && obj.feather) || 0) * featherGain();
+    if (!(base > 0)) return 0;
+    return base * featherWAt(obj, Math.atan2(y - cy, x - cx));
+  }
+  function polyCentroid(pts) {
+    let cx = 0, cy = 0;
+    (pts || []).forEach(p => { cx += p.x; cy += p.y; });
+    const n = Math.max(1, (pts || []).length);
+    return { x: cx / n, y: cy / n };
+  }
+  // 从重心沿 ang 打射线，取与多边形的交点（用来摆锚点）
+  function polyRayHit(pts, cx, cy, ang) {
+    const dx = Math.cos(ang), dy = Math.sin(ang);
+    let best = null;
+    for (let i = 0, n = pts.length; i < n; i++) {
+      const p = pts[i], q = pts[(i + 1) % n];
+      const ex = q.x - p.x, ey = q.y - p.y;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((p.x - cx) * ey - (p.y - cy) * ex) / den;
+      const u = ((p.x - cx) * dy - (p.y - cy) * dx) / den;
+      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) {
+        if (!best || t < best.t) best = { t: t, x: cx + dx * t, y: cy + dy * t };
+      }
+    }
+    return best ? { x: best.x, y: best.y } : { x: cx, y: cy };
+  }
+  // 多边形按「逐顶点方向权重」外扩，画出宽窄不匀的渐隐带
+  function featherOffsetPts(pts, f, obj) {
+    const n = pts.length;
+    if (!n) return [];
+    const ct = polyCentroid(pts);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+      let nx = -(p2.y - p0.y), ny = (p2.x - p0.x);
+      const L = Math.hypot(nx, ny) || 1e-6;
+      nx /= L; ny /= L;
+      if ((p1.x - ct.x) * nx + (p1.y - ct.y) * ny < 0) { nx = -nx; ny = -ny; }
+      const ang = Math.atan2(p1.y - ct.y, p1.x - ct.x);
+      const wf = f * featherWAt(obj, ang);
+      out.push({ x: p1.x + nx * wf, y: p1.y + ny * wf });
+    }
+    return out;
+  }
+
   function featherSkip(distOut, feather, x, y, salt) {
     const f = Math.max(0, Number(feather) || 0);
     if (!(f > 0) || !(distOut < f)) return false;
@@ -8374,13 +8550,15 @@ showSplitPreview();
       const cv = notchCurveOf(nch);
       if (weaveInPoly(cv, x, y) || weavePolyDist(cv, x, y) < m) return false;
       const pd = weavePolyDist(cv, x, y);
-      if (featherSkip(pd, nch.feather, x, y, 31 + ni)) return false;
+      // r49z-59：渐隐宽度按这一点的方向取（fp 权重 × 全局总控）
+      const ct = polyCentroid(cv);
+      if (featherSkip(pd, featherEffAt(nch, ct.x, ct.y, x, y), x, y, 31 + ni)) return false;
     }
     const islands = cell.islands || (cell.island ? [cell.island] : []);
     for (let k = 0; k < islands.length; k++) {
       const hd = holeDistOut(islands[k], x, y);
       if (hd < m) return false;
-      if (featherSkip(hd, islands[k].feather, x, y, 71 + k)) return false;
+      if (featherSkip(hd, featherEffAt(islands[k], islands[k].cx, islands[k].cy, x, y), x, y, 71 + k)) return false;
     }
     // 并集织场里带过来的额外孔洞（接成一片：每格自己的圆孔 / 缺口）
     if (Array.isArray(cell.holes)) {
@@ -9576,18 +9754,21 @@ showSplitPreview();
       ? '|N' + manual.notches.map(n => (n.pts ? n.pts.length
         + ':' + Math.round(n.pts.reduce((s2, q) => s2 + q.x, 0))
         + ':' + Math.round(n.pts.reduce((s2, q) => s2 + q.y, 0)) : 0)
-        + 'f' + Math.round(n.feather || 0)).join(';')
+        + 'f' + Math.round(n.feather || 0)
+        + (Array.isArray(n.fp) ? 'w' + n.fp.map(v => Math.round((Number(v) || 0) * 100)).join('.') : '')).join(';')
       : '';
     // r49z-52：以前这里只记 feather，孔的位置/半径变了 key 不变 →
     // 撤销、读档、整组缩放之后可能直接吃到旧织场（画面「没变化」）。几何一起进 key。
     const featSig = (manual && Array.isArray(manual.islands))
       ? '|F' + manual.islands.map(i => Math.round(i.cx) + ',' + Math.round(i.cy) + ','
         + Math.round(i.rx != null ? i.rx : (i.r || 0)) + ',' + Math.round(i.ry != null ? i.ry : (i.r || 0))
-        + 'f' + Math.round(i.feather || 0)).join(';')
+        + 'f' + Math.round(i.feather || 0)
+        + (Array.isArray(i.fp) ? 'w' + i.fp.map(v => Math.round((Number(v) || 0) * 100)).join('.') : '')).join(';')
       : '';
     const key = cellKey + ',' + dens.toFixed(2) + '|b' + unitBal.toFixed(2)
       + 'p' + Math.round(unitBias.x * 100) + ',' + Math.round(unitBias.y * 100)
-      + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig;
+      + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig
+      + '|fg' + Math.round(featherGain() * 100);
     const hit = agent.cache.get(key);
     if (hit) return hit;
     const seed = (((agent.seed >>> 0) ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263)) ^ 0x9e3779b9) >>> 0;
@@ -10370,6 +10551,7 @@ showSplitPreview();
         ? ('已开：' + (Number(j.t0) || 0) + 's → ' + (Number(j.t1) || 0) + 's · ' + (n ? (n + ' 个编组会贴紧') : '还没有编组（右侧先编组，或同一批铺的块群算一组）'))
         : '未开启。先在右侧把要贴紧的块编成一组（同一批铺的块群也会收缝）。';
     }
+    try { if (typeof seqDraw === 'function') seqDraw(); } catch (e) {}
   }
   function bindJoinUI() {
     const readNum = (id, dft) => {
@@ -10680,7 +10862,7 @@ showSplitPreview();
       const ub = (seam && seam.units && seam.units[agent.id])
         ? seam.units[agent.id] : { x: ax(agent), y: ay(agent), hw: agent.w / 2, hh: agent.h / 2 };
       const axb = ub.x - ub.hw, ayb = ub.y - ub.hh, awb = ub.hw * 2, ahb = ub.hh * 2;
-      const gap = seam ? 0 : Math.max(0, (Number.isFinite(agent.gap) ? agent.gap : 6) * (1 - joinBlend));
+      const gap = seam ? 0 : Math.max(0, gapAtTime(agent) * (1 - joinBlend));
       // 只去缝：缝距离归零，但每块自己的丝在框边会「撞壁收口」堆出一道亮边。
       // 所以不放大裁切框（那只会把邻居的丝也拽进来），而是把这一块的丝图形整体向外放 9 个单位，
       // 让那道框边亮痕正好跑到裁切线之外被切掉，两边的丝在缝上互相搭着——看不到白框，也没有黑缝。
@@ -11475,6 +11657,8 @@ showSplitPreview();
       cam: habitat.cam,
       camFollow: habitat.camFollow,
       camTrack: habitat.camTrack,
+    featherGain: Number(habitat.featherGain) || 1,
+      join: habitat.join ? { on: !!habitat.join.on, t0: habitat.join.t0, t1: habitat.join.t1 } : null,
       selected: habitat.selected,
       weaveEdit: habitat.weaveEdit ? {
         agentId: habitat.weaveEdit.agentId, ix: habitat.weaveEdit.ix, iy: habitat.weaveEdit.iy,
@@ -11507,6 +11691,8 @@ showSplitPreview();
     if ('cam' in data) habitat.cam = data.cam;
     if ('camFollow' in data) habitat.camFollow = data.camFollow;
     if ('camTrack' in data) habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
+    if (Number.isFinite(data.featherGain) && data.featherGain > 0) habitat.featherGain = Math.max(0.1, Math.min(3, data.featherGain));
+    if (data.join) habitat.join = { on: !!data.join.on, t0: Number(data.join.t0) || 0, t1: Number(data.join.t1) || 8 };
     habitat.selected = data.selected || null;
     habitat.weaveEdit = data.weaveEdit || null;
     habitat.drag = null;
@@ -12082,7 +12268,8 @@ showSplitPreview();
       const a = sorted[i], b = sorted[i + 1];
       if (t >= a.t && t <= b.t) {
         const span = (b.t - a.t) || 1e-6;
-        const u = (t - a.t) / span;
+        // r49z-57：区间缓动取「前一个键」的 e（Blender 里键的插值方式决定它到下一键的过渡）
+        const u = seqEase01((t - a.t) / span, a.e || 'linear', a.bz);
         return { t: t, x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, w: a.w + (b.w - a.w) * u };
       }
     }
@@ -12095,7 +12282,12 @@ showSplitPreview();
     return { x: c.x - w / 2, y: c.y - h / 2, w: w, h: h };
   }
   function camRect(tAbs) {
-    if (habitat.drag && habitat.drag.kind === 'cam') return camRectFromCenter(habitat.cam);
+    // r49z-57：刚用手改过框（拖 / 输数字）就先给手工框——「打帧」要记的是你手上这一框，
+    // 不是轨道在旧键之间插出来的那一框，否则第二个键永远等于第一个键。
+    // 只有「问当前这一刻」才用手上这一框；明确传了时间（导出取帧 / 采样）一律走轨道，
+    // 否则 dirty 框会把整条动画都锁死成同一个宽度。
+    if (tAbs == null && habitat.camDirty && habitat.cam) return camRectFromCenter(habitat.cam);
+    if (tAbs == null && habitat.drag && habitat.drag.kind === 'cam') return camRectFromCenter(habitat.cam);
     const sm = camTrackSample(tAbs != null ? tAbs : habNowSec());
     if (sm) return camRectFromCenter(sm);
     // r49z-13：跟随模式＝永远走「自动构图」，铺块群 / 改尺寸 / 对齐 / 接成一片，框都跟着变
@@ -12108,6 +12300,11 @@ showSplitPreview();
     const k = habitat.camTrack || [];
     if (!k.length) { el.textContent = '镜头轨道：无'; return; }
     el.textContent = '镜头轨道：' + k.length + ' 键 · ' + k.map(x => Number(x.t).toFixed(1) + 's').join(' / ');
+    // r49z-57：撤销 / 导入会把数组整块换掉，选中键的对象引用随之失效
+    try {
+      if (SEQ.sel && SEQ.sel.track === 'cam' && habitat.camTrack.indexOf(SEQ.sel.k) < 0) SEQ.sel = null;
+      if (typeof seqDraw === 'function') { seqDraw(); seqInspector(); seqSyncSum(); seqSyncHead(); }
+    } catch (e) {}
   }
   function camKeyAdd() {
     const cr = camPreviewRect();
@@ -12116,8 +12313,10 @@ showSplitPreview();
     habitat.camTrack = habitat.camTrack || [];
     const t = Math.round(habNowSec() * 10) / 10;
     habitat.camTrack = habitat.camTrack.filter(x => Math.abs(x.t - t) > 0.05);
-    habitat.camTrack.push({ t: t, x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w });
+    const rec = { t: t, x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, e: 'inout' };
+    habitat.camTrack.push(rec);
     habitat.camTrack.sort((a, b) => a.t - b.t);
+    try { SEQ.sel = { track: 'cam', k: rec }; SEQ.track = 'cam'; } catch (e0) {}
     habitat.camFollow = false;
     habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
     syncCamUI();
@@ -12267,13 +12466,16 @@ showSplitPreview();
       const W0 = base ? base.w : 320, H0 = base ? base.h : 320;
       habitat.cam = { x: cx, y: cy, w: W0, h: H0 };
       habitat.camFollow = false;
+      habitat.camDirty = true;
       syncCamUI();
     }
     // r49z-36：按「每 1 世界单位 = N px」定框——这等价于「框宽 = 成片宽度 / N」，
     // 因为取景框本身就等于成片（框多大，成片就多大）。
     let __camPxTimer = 0;
     function camCommitPx(el) {
-      const v = parseFloat((el || {}).value);
+      const raw = (el && el.dataset && el.dataset.pending != null) ? el.dataset.pending : (el || {}).value;
+      const v = parseFloat(raw);
+      if (el && el.dataset) delete el.dataset.pending;
       let r = null;
       try { r = habVidDims(); } catch (e) { r = ledResolve(); }
       if (!(Number.isFinite(v) && v > 0)) { syncCamUI(); return; }
@@ -12287,6 +12489,7 @@ showSplitPreview();
         w: W, h: W / asp,
       };
       habitat.camFollow = false;
+      habitat.camDirty = true;
       syncCamUI();
     }
     (function () {
@@ -12296,7 +12499,9 @@ showSplitPreview();
       el.addEventListener('mouseup', () => {
         if (el.dataset.justFocused) { delete el.dataset.justFocused; try { el.select(); } catch (e) {} }
       });
-      el.addEventListener('input', () => { clearTimeout(__camPxTimer); __camPxTimer = setTimeout(() => camCommitPx(el), 420); });
+      // r49z-58：输入后 420ms 才提交，但帧循环里的 refreshCamNumbers 会在这段窗口把框里的字改回旧读数
+      // （表现为「改了 4.6，打帧记下的还是上一个键的框」）。把原始输入挂到 dataset.pending，期间不回写，提交后清掉。
+      el.addEventListener('input', () => { el.dataset.pending = el.value; clearTimeout(__camPxTimer); __camPxTimer = setTimeout(() => camCommitPx(el), 420); });
       el.addEventListener('change', () => { clearTimeout(__camPxTimer); camCommitPx(el); });
       el.addEventListener('blur', () => { clearTimeout(__camPxTimer); camCommitPx(el); });
       el.addEventListener('keydown', (ev) => {
@@ -12310,7 +12515,7 @@ showSplitPreview();
       el.addEventListener('mouseup', () => {
         if (el.dataset.justFocused) { delete el.dataset.justFocused; try { el.select(); } catch (e) {} }
       });
-      el.addEventListener('input', () => { clearTimeout(__camTimer); __camTimer = setTimeout(() => camCommitNumeric(el), 420); });
+      el.addEventListener('input', () => { el.dataset.pending = el.value; clearTimeout(__camTimer); __camTimer = setTimeout(() => camCommitNumeric(el), 420); });
       el.addEventListener('change', () => { clearTimeout(__camTimer); camCommitNumeric(el); });
       el.addEventListener('blur', () => { clearTimeout(__camTimer); camCommitNumeric(el); });
       el.addEventListener('keydown', (ev) => {
@@ -12324,7 +12529,7 @@ showSplitPreview();
     const c0 = camPreviewRect();
     const setN = (id, v, dp) => {
       const el = document.getElementById(id);
-      if (!el || document.activeElement === el) return;
+      if (!el || document.activeElement === el || (el.dataset && el.dataset.pending != null)) return;
       const k = dp ? 100 : 1;
       const t = String(Math.round(v * k) / k);
       if (el.value !== t) el.value = t;
@@ -13536,6 +13741,7 @@ showSplitPreview();
     const steps = Math.min(24000, Math.round((want - r.start) / dt));
     for (let i = 0; i < steps; i++) { habitat.simTime += dt; step(dt); }
     habitat.simTime = want;
+    habitat.camDirty = false;
     // 织块一律以最终时段重算，步进过程的累积误差不许留在画面上
     habitat.agents.forEach(a => { if (a.kind === 'weave') a.u = unitProgressAt(a, want); });
     movable.forEach(a => { if (a.mode === 'run') a.mode = 'paused'; });
@@ -13983,6 +14189,31 @@ showSplitPreview();
       a.gap = Math.max(0, Math.min(40, parseFloat(document.getElementById('habWeaveGap').value) || 0));
       panelVal('habWeaveGapVal', String(a.gap));
     });
+    // r49z-59：渐隐总控 + 方向锚点开关
+    (() => {
+      const fg = document.getElementById('habFeatherGain');
+      const fgv = document.getElementById('habFeatherGainVal');
+      const syncFG = () => {
+        const v = Math.max(0.1, Math.min(3, parseFloat(fg.value) || 1));
+        habitat.featherGain = Math.round(v * 100) / 100;
+        if (fgv) fgv.textContent = habitat.featherGain.toFixed(2) + '×';
+      };
+      if (fg) {
+        fg.value = String(Number(habitat.featherGain) || 1);
+        fg.addEventListener('input', syncFG);
+        fg.addEventListener('change', syncFG);
+        syncFG();
+      }
+      const fe = document.getElementById('habFeatherEdit');
+      if (fe) {
+        fe.checked = !!habitat.featherEdit;
+        fe.addEventListener('change', () => {
+          habitat.featherEdit = !!fe.checked;
+          if (!fe.checked) { try { toast('已收起渐隐锚点。再勾上可继续调方向。', 'ok'); } catch (e) {} }
+          else { try { toast('拖动孔边那 8 个紫点：往外＝这个方向渐隐更宽。', 'ok'); } catch (e) {} }
+        });
+      }
+    })();
     bind('habWeaveStrata', () => {
       const a = chosen(); if (!a || a.kind !== 'weave') return;
       a.strata = Math.max(1, Math.min(3, parseInt(document.getElementById('habWeaveStrata').value, 10) || 2));
@@ -14973,14 +15204,26 @@ showSplitPreview();
       return;
     }
     const p = screenToHab(ev);
+    // r49z-59：渐隐方向锚点常常比块框还靠外，正好压在取景框的边角上。
+    // 取景框分支在手柄之前，会把「拖锚点」抢成「拖取景框」。所以先认编辑手柄。
+    let preHandle = null;
+    if (habitat.weaveEdit && habitat.weaveEdit.agentId) {
+      const pa = habitat.agents.find(x => x.id === habitat.weaveEdit.agentId);
+      if (pa && pa.kind === 'weave') {
+        const pv = view();
+        const ptol = 14 / pv.s;
+        preHandle = pickWeaveHandle(weaveHandles(pa, habitat.weaveEdit.ix, habitat.weaveEdit.iy), p, ptol) || null;
+      }
+    }
     // r49z-45：取景框角+边可抓；框内默认点格子（r49z-7），勾「框内拖动」或 Alt 才平移取景。
-    if (habitat.camShow && !habitat.finalPreview) {
+    if (habitat.camShow && !habitat.finalPreview && !preHandle) {
       const camHit = hitCamFrame(p);
       if (camHit && (camHit.part === 'corner' || camHit.part === 'edge' || ((habitat.camGrab || ev.altKey) && camHit.part === 'inside'))) {
         const cr = camHit.cr;
         if (habitat.camFollow !== false) {
           habitat.cam = { x: cr.x + cr.w / 2, y: cr.y + cr.h / 2, w: cr.w, h: cr.h };
           habitat.camFollow = false;
+          habitat.camDirty = true;
           try { syncCamUI(); } catch (_) {}
           try { toast('取景框已改成手动（跟随块群已关闭）；想恢复就勾回「取景框跟着块群走」。', 'ok'); } catch (_) {}
         }
@@ -15023,7 +15266,7 @@ showSplitPreview();
         const tol2 = (e.tool === 'notch') ? 22 / v.s : tol;
         // 抓住手柄本身就是「我在这一块」的证据：旋转后角点/边中点正好压在边界上，
         // 早先只看矩形命中，几百个像素的框里差几个像素就被判成「点了空白」而退出编辑。
-        const hit = hs.find(h => Math.hypot(h.x - p.x, h.y - p.y) <= tol2);
+        const hit = pickWeaveHandle(hs, p, tol2);
         const insideEdited = !a.locked && (weaveHit(a, p.x, p.y) || !!hit);
         const otherUnit = insideEdited ? null : (() => {
           const z = pickCanvasAgent(p);
@@ -16095,9 +16338,24 @@ showSplitPreview();
     outlineMid: '拖：从这条边拉出一个新角点',
     islandF: '拖：渐隐宽度（紫色带 = 从孔缘到完全消失）',
     notchF: '拖：渐隐宽度（紫色带 = 从轮廓到完全消失）',
+    islandFA: '拖：这个方向的渐隐倍率（>1 更宽，<1 更窄）',
+    notchFA: '拖：这个方向的渐隐倍率（>1 更宽，<1 更窄）',
     notchV: '拖：改缺口顶点',
     notchMid: '拖：缺口边上加点',
   };
+
+  // r49z-59（真 bug）：手柄命中不再「谁在前面谁赢」，改成最近优先；
+  // unitEdge / unitCorner（改格子尺寸）往外让一格，否则贴着格边的渐隐锚点永远抓不到。
+  function pickWeaveHandle(hs, p, tol) {
+    let best = null, bestD = Infinity, bestP = -1;
+    for (const h of hs) {
+      const d = Math.hypot(h.x - p.x, h.y - p.y);
+      if (d > tol) continue;
+      const pr = (h.kind === 'unitEdge' || h.kind === 'unitCorner') ? 1 : 2;
+      if (pr > bestP || (pr === bestP && d < bestD)) { bestP = pr; bestD = d; best = h; }
+    }
+    return best;
+  }
 
   function weaveHandles(a, ix, iy) {
     const key = ix + ',' + iy;
@@ -16108,8 +16366,8 @@ showSplitPreview();
       // 角点 / 边中点 / 整块挪动 是「随时都能用」的手柄，不分工具
       if (k === 'unitCorner' || k === 'unitEdge' || k === 'unitMove' || k === 'outlineMid') return true;
       if (tool === 'shape') return true;
-      if (tool === 'hole') return k === 'islandMove' || k === 'islandR' || k === 'islandRy' || k === 'islandF' || k === 'unitCorner' || k === 'unitMove';
-      if (tool === 'notch') return k === 'notchMove' || k === 'notchR' || k === 'notchV' || k === 'notchMid' || k === 'notchF' || k === 'unitCorner' || k === 'unitMove';
+      if (tool === 'hole') return k === 'islandMove' || k === 'islandR' || k === 'islandRy' || k === 'islandF' || k === 'islandFA' || k === 'unitCorner' || k === 'unitMove';
+      if (tool === 'notch') return k === 'notchMove' || k === 'notchR' || k === 'notchV' || k === 'notchMid' || k === 'notchF' || k === 'notchFA' || k === 'unitCorner' || k === 'unitMove';
       if (tool === 'wall') return k === 'wallV' || k === 'unitCorner' || k === 'unitMove';
       if (tool === 'path') return k === 'pathV' || k === 'unitCorner' || k === 'unitMove';
       if (tool === 'outline') return k === 'outlineV' || k === 'unitCorner' || k === 'unitMove';
@@ -16141,6 +16399,17 @@ showSplitPreview();
       add({ kind: 'islandMove', i, x: q1.x, y: q1.y });
       add({ kind: 'islandR', i, x: q2.x, y: q2.y });
       add({ kind: 'islandF', i, x: qF.x, y: qF.y });
+      // r49z-59：渐隐方向锚点（8 个方位各一个，勾了「渐隐方向锚点」才出现）
+      if (habitat.featherEdit && f > 0.5) {
+        const gain = featherGain();
+        for (let bi = 0; bi < 8; bi++) {
+          const ang = bi * Math.PI / 4;
+          // 多挪 8 像素：0° 那个锚点本来正好压在「整孔渐隐」的滑手柄上，两个点叠一起谁也抓不住
+          const rr2 = f * gain * Math.max(0.12, featherWAt(isl, ang)) + 8;
+          const qa = W(isl.cx + Math.cos(ang) * (rx + rr2), isl.cy + Math.sin(ang) * (ry + rr2));
+          add({ kind: 'islandFA', i, bi, x: qa.x, y: qa.y });
+        }
+      }
       if (holeIsEllipse({ rx, ry, r: rx })) add({ kind: 'islandRy', i, x: q3.x, y: q3.y });
     });
     if (c.cell.notch) {
@@ -16164,6 +16433,18 @@ showSplitPreview();
       const an = notchAnchorOf(nch);
       const qF = W(an.x + an.nx * Math.max(f, 14), an.y + an.ny * Math.max(f, 14));
       add({ kind: 'notchF', ni, x: qF.x, y: qF.y });
+      // r49z-59：缺口同样给 8 个方向锚点
+      if (habitat.featherEdit && f > 0.5) {
+        const gain = featherGain();
+        const cvA = notchCurveOf(nch);
+        for (let bi = 0; bi < 8; bi++) {
+          const ang = bi * Math.PI / 4;
+          const hit = polyRayHit(cvA, cx, cy, ang);
+          const rr2 = f * gain * Math.max(0.12, featherWAt(nch, ang)) + 8;
+          const qa = W(hit.x + Math.cos(ang) * rr2, hit.y + Math.sin(ang) * rr2);
+          add({ kind: 'notchFA', ni, bi, x: qa.x, y: qa.y });
+        }
+      }
     });
     const bw = (a.custom && a.custom.walls && a.custom.walls[key]) || [];
     const bp = (a.custom && a.custom.paths && a.custom.paths[key]) || [];
@@ -16317,6 +16598,22 @@ showSplitPreview();
       const rx = holeRXY(isl)[0];
       // r49z-54：以前只量 x 方向（斜着拖、拖椭圆时数字和画面都对不上）。现在直接量离孔缘多远。
       isl.feather = Math.max(0, Math.min(Math.min(a.w, a.h) * 0.6, holeDistOut(isl, pl.x, pl.y)));
+    } else if (h.kind === 'islandFA') {
+      const isl = sh.islands && sh.islands[h.i];
+      if (!isl) return;
+      const fp = featherFP(isl, true);
+      const base = Math.max(1, Number(isl.feather) || 0) * featherGain();
+      const dd = Math.max(0, holeDistOut(isl, pl.x, pl.y));
+      fp[h.bi % fp.length] = Math.round(Math.max(0, Math.min(3, dd / base)) * 100) / 100;
+    } else if (h.kind === 'notchFA') {
+      const arr = ensureNotches(sh);
+      const nch = arr[h.ni != null ? h.ni : 0];
+      if (!nch || !nch.pts) return;
+      const fp = featherFP(nch, true);
+      const cvq = notchCurveOf(nch);
+      const base = Math.max(1, Number(nch.feather) || 0) * featherGain();
+      const dd = weaveInPoly(cvq, pl.x, pl.y) ? 0 : Math.max(0, weavePolyDist(cvq, pl.x, pl.y));
+      fp[h.bi % fp.length] = Math.round(Math.max(0, Math.min(3, dd / base)) * 100) / 100;
     } else if (h.kind === 'notchF') {
       const arr = ensureNotches(sh);
       const nch = arr[h.ni != null ? h.ni : 0];
@@ -16679,6 +16976,20 @@ showSplitPreview();
     ctx.restore();
   }
 
+  // r49z-59：渐隐带经常比格子还宽，糊到格子外面会把相邻块 / 空白也染色。
+  // 编辑时所有渐隐带都裁进「正在编辑的这一格」的框里，改成什么样就看这一格。
+  function clipToCell(ctx, v, W, a) {
+    ctx.save();
+    ctx.beginPath();
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach((sp, k) => {
+      const q = W(sp[0] * a.w / 2, sp[1] * a.h / 2);
+      const px = v.px(q.x), py = v.py(q.y);
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.clip();
+  }
+
   function drawEditLivePreview(ctx, a, v) {
     const e = habitat.weaveEdit;
     if (!e || e.agentId !== a.id) return;
@@ -16780,9 +17091,12 @@ showSplitPreview();
           innerP.push({ x: ex, y: ey });
           let nx = u / Math.max(1e-6, rx), ny = vv / Math.max(1e-6, ry);
           const L = Math.hypot(nx, ny) || 1e-6;
-          outerP.push({ x: ex + nx / L * fI, y: ey + ny / L * fI });
+          const fHere = fI * featherGain() * featherWAt(isl, a0);
+          outerP.push({ x: ex + nx / L * fHere, y: ey + ny / L * fHere });
         }
+        clipToCell(ctx, v, W, a);
         featherBand(ctx, v, W, innerP, outerP);
+        ctx.restore();
         drawDim(ctx, v, W(isl.cx + rx, isl.cy), W(isl.cx + rx + fI, isl.cy),
           '渐隐 ' + Math.round(fI) + ' px（本格 ' + featherPct(fI, a) + '%）', FEATHER_COLOR);
       }
@@ -16856,9 +17170,11 @@ showSplitPreview();
       // r49z-54：缺口同样把渐隐带画出来（沿轮廓外扩 feather）
       const fN = Math.max(0, Number(nch.feather) || 0);
       if (fN > 0.5) {
-        const outerP = polyOffsetPts(npCurve, fN);
+        const outerP = featherOffsetPts(npCurve, fN * featherGain(), nch);
         if (outerP.length >= 3) {
+          clipToCell(ctx, v, W, a);
           featherBand(ctx, v, W, npCurve, outerP);
+          ctx.restore();
           const an = notchAnchorOf(nch);
           drawDim(ctx, v, W(an.x, an.y), W(an.x + an.nx * fN, an.y + an.ny * fN),
             '渐隐 ' + Math.round(fN) + ' px（本格 ' + featherPct(fN, a) + '%）', FEATHER_COLOR);
@@ -17226,6 +17542,7 @@ showSplitPreview();
       camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
       camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
+    featherGain: Number(habitat.featherGain) || 1,
       join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : { on: false, t0: 0, t1: 8 },
       densMode: habitat.densMode || 'swarm',
       snapDrag: window.__habSnapDrag !== false,
@@ -17249,6 +17566,8 @@ showSplitPreview();
           tileField: !!a.tileField,
           tone: Number.isFinite(a.tone) ? a.tone : 0.85,
           gap: Number.isFinite(a.gap) ? a.gap : 6,
+          gapTrack: (Array.isArray(a.gapTrack) && a.gapTrack.length)
+            ? a.gapTrack.map(k => ({ t: +k.t, g: +k.g, e: k.e || 'linear', bz: Array.isArray(k.bz) ? k.bz.slice(0, 4) : undefined })) : null,
           seam: a.seam || null,
           seamMode: a.seamMode === 'edge' ? 'edge' : (a.seam ? 'merge' : null),
           strata: Math.max(1, Math.min(3, a.strata || 2)),
@@ -17927,6 +18246,7 @@ showSplitPreview();
       camGrab: !!habitat.camGrab,
       camFollow: habitat.camFollow !== false,
       camTrack: Array.isArray(habitat.camTrack) ? habitat.camTrack : [],
+    featherGain: Number(habitat.featherGain) || 1,
       join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : { on: false, t0: 0, t1: 8 },
       // r49：编排与时间区间。rangeEnd=null 表示未锁定（跟随建议值）
       timeline: timelineSnapshot(),
@@ -17975,6 +18295,8 @@ showSplitPreview();
           tileField: !!a.tileField,
           tone: Number.isFinite(a.tone) ? a.tone : 0.85,
           gap: Number.isFinite(a.gap) ? a.gap : 6,
+          gapTrack: (Array.isArray(a.gapTrack) && a.gapTrack.length)
+            ? a.gapTrack.map(k => ({ t: +k.t, g: +k.g, e: k.e || 'linear', bz: Array.isArray(k.bz) ? k.bz.slice(0, 4) : undefined })) : null,
           seam: a.seam || null,
           seamMode: a.seamMode === 'edge' ? 'edge' : (a.seam ? 'merge' : null),
           strata: Math.max(1, Math.min(3, a.strata || 2)),
@@ -18336,6 +18658,1304 @@ showSplitPreview();
     if (followEl) followEl.addEventListener('change', () => syncVidResUI('follow'));
     syncVidResUI('init');
   }
+  /* ============================================================
+     r49z-57：镜头时间轴（dopesheet）
+     ── 标尺 + 播放头 + 三条轨道 + 菱形关键帧，照 Blender / AE 的 dopesheet 习惯做：
+        拖标尺 = 蹭时间（scrub）；拖菱形 = 改时间；双击空白 = 在该时刻打帧；
+        右键菱形 = 删键；Delete = 删选中键；滚轮 = 缩放时间轴；Alt+拖 = 平移视窗。
+     三条轨道：
+       镜头 camTrack  [{t,x,y,w,e}]  x/y/w = 世界坐标（框心 + 框宽），e = 缓动
+       收缝 habitat.join {on,t0,t1}  整组块 t0→t1 从「有缝」收到「无缝」（smoothstep）
+       块缝 gapTrack  [{t,g,e}]      逐块缝宽（px），按帧时间取样，见 gapAtTime
+     视窗：模拟区间动辄几百秒，全画在一屏里 1 秒只有几像素，没法打帧；
+           所以时间轴自带「视窗」（默认装下已有键，没键时装前 20 s），全区间随时一键切回。
+     导出：camTrack 的 e 进插值（seqEase01）；gapTrack 由 ledComposeFrame 每帧写 __tNow
+     ============================================================ */
+  let seqBzDrag = null;
+  const SEQ = {
+    cv: null, range: { start: 0, end: 60 }, view: null,
+    rowH: 34, rulerH: 26, padL: 12, padR: 18,
+    w: 320, h: 124, dpr: 1,
+    track: 'cam', sel: null, hover: null, drag: null,
+    snap: true, autoKey: false, ghost: true,
+    lastDrawT: -1, lastEnd: -1, scrubTimer: 0, autoView: true,
+  };
+  const SEQ_ROWS = [
+    { id: 'cam', name: '镜头' },
+    { id: 'join', name: '收缝' },
+    { id: 'gap', name: '块缝' },
+  ];
+
+  // r49z-59：贝塞尔缓动。x1,y1,x2,y2 就是 CSS cubic-bezier 那四个数：
+  // 先二分把「时间 x」解成参数 t，再取 y —— 手感和 CSS / Blender 一致。
+  function seqBzOf(k) {
+    if (!k) return [0.42, 0, 0.58, 1];
+    if (!Array.isArray(k.bz) || k.bz.length < 4) k.bz = [0.42, 0, 0.58, 1];
+    return k.bz;
+  }
+  function seqBezY(x, bz) {
+    const p = (Array.isArray(bz) && bz.length >= 4) ? bz : [0.42, 0, 0.58, 1];
+    const x1 = Math.max(0, Math.min(1, +p[0])), y1 = +p[1];
+    const x2 = Math.max(0, Math.min(1, +p[2])), y2 = +p[3];
+    const bx = (t) => { const m = 1 - t; return 3 * m * m * t * x1 + 3 * m * t * t * x2 + t * t * t; };
+    const by = (t) => { const m = 1 - t; return 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t; };
+    const X = Math.max(0, Math.min(1, Number(x) || 0));
+    let lo = 0, hi = 1, t = X;
+    for (let i = 0; i < 26; i++) {
+      t = (lo + hi) / 2;
+      const v = bx(t);
+      if (Math.abs(v - X) < 1e-5) break;
+      if (v < X) lo = t; else hi = t;
+    }
+    return by(t);
+  }
+  function seqEase01(u, mode, bz) {
+    const v = Math.max(0, Math.min(1, Number(u) || 0));
+    if (mode === 'in') return v * v;
+    if (mode === 'out') return 1 - (1 - v) * (1 - v);
+    if (mode === 'inout') return v * v * (3 - 2 * v);
+    if (mode === 'step') return 0;
+    if (mode === 'bez') return seqBezY(v, bz);
+    return v;
+  }
+  function seqEaseName(m) {
+    return ({ linear: '线性', in: '缓入', out: '缓出', inout: '缓入缓出', step: '阶梯', bez: '贝塞尔' })[m] || '线性';
+  }
+  function seqEaseShort(m) {
+    return ({ linear: '线', in: '入', out: '出', inout: '缓', step: '阶', bez: '曲' })[m] || '线';
+  }
+  function seqRound(t) { return Math.round((Number(t) || 0) * 1000) / 1000; }
+  function seqRange() {
+    let r = { start: 0, end: 60 };
+    try { r = timelineRange(); } catch (e) {}
+    const start = Number.isFinite(r.start) ? r.start : 0;
+    let end = Number.isFinite(r.end) ? r.end : start + 60;
+    if (!(end > start + 0.2)) end = start + 0.2;
+    return { start: start, end: end };
+  }
+  function seqClampT(t) {
+    const r = SEQ.range;
+    return Math.max(r.start, Math.min(r.end, Number(t) || 0));
+  }
+
+  /* ---------- 数据：三条轨道 ---------- */
+  function seqCamKeys() {
+    if (!Array.isArray(habitat.camTrack)) habitat.camTrack = [];
+    return habitat.camTrack;
+  }
+  function seqGapUnit() {
+    const list = (habitat.agents || []).filter(a => a && a.kind === 'weave');
+    if (!list.length) return null;
+    const bySel = list.find(a => a.id === habitat.selected);
+    if (bySel) return bySel;
+    const withTrack = list.find(a => Array.isArray(a.gapTrack) && a.gapTrack.length);
+    return withTrack || list[0];
+  }
+  function seqGapKeys(unit) {
+    const a = unit || seqGapUnit();
+    if (!a) return null;
+    if (!Array.isArray(a.gapTrack)) a.gapTrack = [];
+    return a.gapTrack;
+  }
+  function seqKeysOf(track) {
+    if (track === 'cam') return seqCamKeys();
+    if (track === 'gap') return seqGapKeys();
+    return null;
+  }
+  // 块缝轨道取样：给定时刻这一块应该多宽的缝。没有轨道 → 用 agent.gap 原值（老工程逐像素一致）
+  function gapTrackSample(a, t) {
+    const tr = a && Array.isArray(a.gapTrack) ? a.gapTrack : null;
+    if (!tr || !tr.length) return null;
+    if (tr.length === 1) return tr[0].g;
+    const s = tr.slice().sort((p, q) => p.t - q.t);
+    if (t <= s[0].t) return s[0].g;
+    const last = s[s.length - 1];
+    if (t >= last.t) return last.g;
+    for (let i = 0; i < s.length - 1; i++) {
+      const p = s[i], q = s[i + 1];
+      if (t >= p.t && t <= q.t) {
+        const span = (q.t - p.t) || 1e-6;
+        const u = seqEase01((t - p.t) / span, p.e || 'linear', p.bz);
+        return p.g + (q.g - p.g) * u;
+      }
+    }
+    return last.g;
+  }
+  function gapAtTime(a, t) {
+    if (!a) return 6;
+    const tt = (t != null) ? t : (Number.isFinite(a.__tNow) ? a.__tNow : habNowSec());
+    const v = gapTrackSample(a, tt);
+    if (v != null) return Math.max(0, v);
+    return Math.max(0, Number.isFinite(a.gap) ? a.gap : 6);
+  }
+  function seqSortTrack(track) {
+    if (track === 'cam') {
+      habitat.camTrack = seqCamKeys().slice().sort((a, b) => a.t - b.t);
+    } else if (track === 'gap') {
+      const a = seqGapUnit();
+      if (a && Array.isArray(a.gapTrack)) a.gapTrack = a.gapTrack.slice().sort((p, q) => p.t - q.t);
+    }
+  }
+
+  /* ---------- 视窗（时间轴自带缩放） ---------- */
+  function seqAllTimes() {
+    const out = [];
+    seqCamKeys().forEach(k => out.push(Number(k.t)));
+    const a = seqGapUnit();
+    if (a && Array.isArray(a.gapTrack)) a.gapTrack.forEach(k => out.push(Number(k.t)));
+    const j = habitat.join || {};
+    if (j.on) { out.push(Number(j.t0) || 0, Number(j.t1) || 0); }
+    return out.filter(v => Number.isFinite(v));
+  }
+  function seqFitAll() {
+    SEQ.view = { s: SEQ.range.start, e: SEQ.range.end };
+    return SEQ.view;
+  }
+  function seqFitIdle() {
+    const r = SEQ.range;
+    SEQ.view = { s: r.start, e: Math.min(r.end, r.start + 20) };
+    if (!(SEQ.view.e > SEQ.view.s + 0.4)) SEQ.view.e = Math.min(r.end, SEQ.view.s + 1);
+    return SEQ.view;
+  }
+  function seqFitKeysRaw() {
+    const r = SEQ.range;
+    const ts = seqAllTimes();
+    if (!ts.length) {
+      SEQ.view = { s: r.start, e: Math.min(r.end, r.start + 20) };
+      if (!(SEQ.view.e > SEQ.view.s + 0.4)) SEQ.view.e = Math.min(r.end, SEQ.view.s + 1);
+      return SEQ.view;
+    }
+    let lo = Math.min.apply(null, ts), hi = Math.max.apply(null, ts);
+    const pad = Math.max(0.6, (hi - lo) * 0.18);
+    lo -= pad; hi += pad;
+    if (hi - lo < 2) { const c = (hi + lo) / 2; lo = c - 1; hi = c + 1; }
+    SEQ.view = {
+      s: Math.max(r.start, lo),
+      e: Math.min(r.end, Math.max(r.start + 0.5, hi)),
+    };
+    return SEQ.view;
+  }
+  // 模拟区间常在几百秒量级，全区间画在一屏里 1 秒只剩两三像素，根本没法打帧；
+  // 所以「用户没手动缩放过」时，视窗自动装到已有键（没键就装前 20 s）。
+  function seqFitKeys() { SEQ.autoView = false; const v = seqFitKeysRaw(); seqClampView(); return v; }
+  function seqEnsureView() {
+    if (SEQ.autoView) { if (seqAllTimes().length) seqFitKeysRaw(); else seqFitIdle(); }
+    return seqClampView();
+  }
+  function seqClampView() {
+    const r = SEQ.range;
+    if (!SEQ.view) { seqFitIdle(); }
+    const v = SEQ.view;
+    const minSpan = 0.4;
+    let span = Math.max(minSpan, (v.e - v.s) || minSpan);
+    if (span > r.end - r.start) span = Math.max(minSpan, r.end - r.start);
+    if (v.s < r.start) v.s = r.start;
+    if (v.s + span > r.end) v.s = Math.max(r.start, r.end - span);
+    v.e = Math.min(r.end, v.s + span);
+    SEQ.view = v;
+    return v;
+  }
+  function seqSpan() { const v = seqClampView(); return Math.max(1e-6, v.e - v.s); }
+  function seqTimeToX(t) {
+    const v = seqClampView();
+    const w = Math.max(1, SEQ.w - SEQ.padL - SEQ.padR);
+    return SEQ.padL + ((Number(t) - v.s) / seqSpan()) * w;
+  }
+  function seqXToTime(x) {
+    const v = seqClampView();
+    const w = Math.max(1, SEQ.w - SEQ.padL - SEQ.padR);
+    return v.s + ((Number(x) - SEQ.padL) / w) * seqSpan();
+  }
+  function seqZoomAt(x, factor) {
+    const v = seqClampView();
+    const anchor = Math.max(v.s, Math.min(v.e, seqXToTime(x)));
+    const span0 = v.e - v.s;
+    let span = Math.max(0.4, Math.min(SEQ.range.end - SEQ.range.start, span0 * factor));
+    const k = (anchor - v.s) / span0;
+    let s = anchor - span * k;
+    if (s < SEQ.range.start) s = SEQ.range.start;
+    if (s + span > SEQ.range.end) s = Math.max(SEQ.range.start, SEQ.range.end - span);
+    SEQ.view = { s: s, e: s + span };
+    SEQ.autoView = false;
+    seqDraw(); seqSyncHead();
+  }
+  function seqPanPx(dx) {
+    const v = seqClampView();
+    const secPerPx = seqSpan() / Math.max(1, SEQ.w - SEQ.padL - SEQ.padR);
+    let s = v.s - dx * secPerPx;
+    const span = v.e - v.s;
+    s = Math.max(SEQ.range.start, Math.min(SEQ.range.end - span, s));
+    SEQ.view = { s: s, e: s + span };
+    SEQ.autoView = false;
+    seqDraw(); seqSyncHead();
+  }
+
+  /* ---------- 坐标 ---------- */
+  function seqRowY(i) { return SEQ.rulerH + i * SEQ.rowH; }
+  function seqRowIndexAt(y) {
+    if (!(y >= SEQ.rulerH)) return -1;
+    const i = Math.floor((y - SEQ.rulerH) / SEQ.rowH);
+    return (i >= 0 && i < SEQ_ROWS.length) ? i : -1;
+  }
+  function seqTickStep() {
+    const w = Math.max(60, SEQ.w - SEQ.padL - SEQ.padR);
+    const span = seqSpan();
+    const pxPerSec = w / span;
+    const cand = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+    for (let i = 0; i < cand.length; i++) if (cand[i] * pxPerSec >= 58) return cand[i];
+    return cand[cand.length - 1];
+  }
+  function seqFmtTick(t, step) {
+    if (step >= 1) return String(Math.round(t));
+    if (step >= 0.1) return (Math.round(t * 10) / 10).toFixed(1);
+    return (Math.round(t * 100) / 100).toFixed(2);
+  }
+
+  /* ---------- 画 ---------- */
+  function seqKeyDiamond(g, x, y, sel, hover) {
+    const s = sel ? 6.5 : (hover ? 6 : 5);
+    g.save();
+    g.beginPath();
+    g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y);
+    g.closePath();
+    g.fillStyle = sel ? '#FFF3DC' : '#F0B45A';
+    g.globalAlpha = sel ? 1 : 0.94;
+    g.fill();
+    g.globalAlpha = 1;
+    g.lineWidth = sel ? 1.6 : 1;
+    g.strokeStyle = sel ? '#F0B45A' : 'rgba(0,0,0,0.55)';
+    g.stroke();
+    if (sel) {
+      g.strokeStyle = 'rgba(240,180,90,0.5)';
+      g.lineWidth = 1;
+      g.beginPath(); g.arc(x, y, 10, 0, Math.PI * 2); g.stroke();
+    }
+    g.restore();
+  }
+
+  function seqTrackRGB(id) {
+    return id === 'join' ? '121,203,182' : (id === 'gap' ? '122,156,214' : '240,180,90');
+  }
+  function seqRoundRect(g, x, y, w, h, r) {
+    const rr = Math.max(0, Math.min(r, h / 2, w / 2));
+    g.beginPath();
+    g.moveTo(x + rr, y);
+    g.lineTo(x + w - rr, y); g.quadraticCurveTo(x + w, y, x + w, y + rr);
+    g.lineTo(x + w, y + h - rr); g.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    g.lineTo(x + rr, y + h); g.quadraticCurveTo(x, y + h, x, y + h - rr);
+    g.lineTo(x, y + rr); g.quadraticCurveTo(x, y, x + rr, y);
+    g.closePath();
+  }
+  // 小胶囊文字（缓动档位、缝宽数值这类），带底，保证压在线上也读得清
+  function seqChipAt(g, cx, cy, text, bg, fg) {
+    g.font = '9px ui-monospace, Menlo, Consolas, monospace';
+    const tw = g.measureText(text).width;
+    const w = tw + 9, h = 13;
+    seqRoundRect(g, cx - w / 2, cy - h / 2, w, h, 3.5);
+    g.fillStyle = bg; g.fill();
+    g.fillStyle = fg;
+    g.textAlign = 'center';
+    g.fillText(text, cx, cy + 0.5);
+    g.textAlign = 'left';
+  }
+  function seqDiamondAt(g, x, y, r, sel, hov, fill) {
+    if (sel || hov) {
+      g.beginPath(); g.arc(x, y, r + 4, 0, Math.PI * 2);
+      g.fillStyle = sel ? 'rgba(255,236,206,0.20)' : 'rgba(255,255,255,0.09)';
+      g.fill();
+    }
+    g.beginPath();
+    g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y);
+    g.closePath();
+    g.fillStyle = sel ? '#FFF3DC' : fill;
+    g.fill();
+    g.lineWidth = sel ? 1.6 : 1;
+    g.strokeStyle = sel ? '#FFFFFF' : 'rgba(6,10,12,0.9)';
+    g.stroke();
+  }
+  function seqEmptyHint(g, x, y, text) {
+    g.font = '11px "Microsoft YaHei", system-ui, sans-serif';
+    g.fillStyle = 'rgba(207,224,213,0.34)';
+    g.fillText(text, x, y);
+  }
+
+  function seqDraw() {
+    const cv = SEQ.cv;
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    const W = Math.max(200, Math.round(rect.width || cv.clientWidth || 320));
+    const H = SEQ.rulerH + SEQ.rowH * SEQ_ROWS.length + 4;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.height = H + 'px';
+    }
+    SEQ.w = W; SEQ.h = H; SEQ.dpr = dpr;
+    SEQ.range = seqRange();
+    seqEnsureView();
+    const v = SEQ.view;
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#0A1013';
+    g.fillRect(0, 0, W, H);
+    g.textBaseline = 'middle';
+
+    /* ---- 三条轨道底 ---- */
+    SEQ_ROWS.forEach((row, i) => {
+      const y = seqRowY(i);
+      const active = SEQ.track === row.id;
+      g.fillStyle = active ? 'rgba(240,180,90,0.065)' : (i % 2 ? 'rgba(255,255,255,0.022)' : 'rgba(255,255,255,0.008)');
+      g.fillRect(0, y, W, SEQ.rowH);
+      g.strokeStyle = 'rgba(230,236,233,0.07)';
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); g.stroke();
+      g.fillStyle = 'rgba(' + seqTrackRGB(row.id) + ',' + (active ? '0.90' : '0.30') + ')';
+      g.fillRect(0, y + 1, 3, SEQ.rowH - 2);
+    });
+
+    /* ---- 标尺 ---- */
+    g.fillStyle = '#0C1316';
+    g.fillRect(0, 0, W, SEQ.rulerH);
+    g.strokeStyle = 'rgba(230,236,233,0.14)';
+    g.beginPath(); g.moveTo(0, SEQ.rulerH + 0.5); g.lineTo(W, SEQ.rulerH + 0.5); g.stroke();
+    const step = seqTickStep();
+    const minor = step / 2;
+    for (let t = Math.ceil(v.s / minor) * minor; t <= v.e + 1e-6; t += minor) {
+      const x = Math.round(seqTimeToX(t)) + 0.5;
+      g.strokeStyle = 'rgba(230,236,233,0.13)';
+      g.beginPath(); g.moveTo(x, SEQ.rulerH - 4); g.lineTo(x, SEQ.rulerH - 1); g.stroke();
+    }
+    g.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    for (let t = Math.ceil(v.s / step) * step; t <= v.e + 1e-6; t += step) {
+      const x = Math.round(seqTimeToX(t)) + 0.5;
+      g.strokeStyle = 'rgba(230,236,233,0.24)';
+      g.beginPath(); g.moveTo(x, SEQ.rulerH - 9); g.lineTo(x, SEQ.rulerH); g.stroke();
+      g.strokeStyle = 'rgba(230,236,233,0.045)';
+      g.beginPath(); g.moveTo(x, SEQ.rulerH); g.lineTo(x, H); g.stroke();
+      const label = seqFmtTick(t, step) + 's';
+      const lw = g.measureText(label).width;
+      if (x + 4 + lw <= W - 4) {
+        g.fillStyle = '#84928c';
+        g.fillText(label, x + 4, SEQ.rulerH / 2 + 1);
+      }
+    }
+
+    /* ---- 镜头轨 ---- */
+    const camK = seqCamKeys().slice().sort((a, b) => a.t - b.t);
+    const camY = seqRowY(0) + SEQ.rowH / 2;
+    if (camK.length > 1) {
+      for (let i = 0; i < camK.length - 1; i++) {
+        const xa = seqTimeToX(camK[i].t), xb = seqTimeToX(camK[i + 1].t);
+        if (xb < -20 || xa > W + 20) continue;
+        g.strokeStyle = 'rgba(240,180,90,0.36)';
+        g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(xa, camY); g.lineTo(xb, camY); g.stroke();
+        if (xb - xa > 36) seqChipAt(g, (xa + xb) / 2, camY - 10, seqEaseShort(camK[i].e), 'rgba(240,180,90,0.16)', 'rgba(255,214,163,0.92)');
+      }
+    }
+    camK.forEach(k => {
+      const x = seqTimeToX(k.t);
+      if (x < -8 || x > W + 8) return;
+      seqDiamondAt(g, x, camY, 6.5, !!(SEQ.sel && SEQ.sel.k === k), !!(SEQ.hover && SEQ.hover.k === k), '#F0B45A');
+    });
+    if (!camK.length) seqEmptyHint(g, SEQ.padL + 4, camY, '双击这一行 = 记下当前取景框（换个时刻再打一帧就有推拉）');
+
+    /* ---- 收缝轨（一段区间） ---- */
+    const j = habitat.join || {};
+    const jy = seqRowY(1);
+    const jt0 = Number.isFinite(j.t0) ? j.t0 : 0;
+    const jt1 = Number.isFinite(j.t1) ? j.t1 : 8;
+    const xj0 = seqTimeToX(jt0), xj1 = seqTimeToX(jt1);
+    const jl = Math.min(xj0, xj1), jr = Math.max(xj0, xj1);
+    const by = jy + 8, bh = SEQ.rowH - 16;
+    seqRoundRect(g, jl, by, Math.max(5, jr - jl), bh, 5);
+    g.fillStyle = j.on ? 'rgba(121,203,182,0.22)' : 'rgba(255,255,255,0.05)';
+    g.fill();
+    g.strokeStyle = j.on ? 'rgba(121,203,182,0.85)' : 'rgba(255,255,255,0.20)';
+    g.lineWidth = 1.2;
+    g.stroke();
+    if (jr - jl > 110) {
+      g.font = '10px "Microsoft YaHei", system-ui, sans-serif';
+      g.fillStyle = j.on ? 'rgba(216,248,239,0.95)' : 'rgba(216,248,239,0.50)';
+      g.textAlign = 'center';
+      g.fillText((j.on ? '有缝 → 无缝' : '未启用收缝') + ' · ' + jt0.toFixed(1) + '→' + jt1.toFixed(1) + 's', (jl + jr) / 2, by + bh / 2);
+      g.textAlign = 'left';
+    }
+    [[xj0, 'a'], [xj1, 'b']].forEach(pair => {
+      const hx = pair[0], side = pair[1];
+      if (hx < -10 || hx > W + 10) return;
+      const on = !!(SEQ.sel && SEQ.sel.track === 'join' && SEQ.sel.side === side);
+      const hov = !!(SEQ.hover && SEQ.hover.side === side);
+      seqRoundRect(g, hx - 3.5, jy + 5, 7, SEQ.rowH - 10, 3);
+      g.fillStyle = on ? '#FFF3DC' : (hov ? '#9FD8C8' : 'rgba(121,203,182,0.92)');
+      g.fill();
+      g.strokeStyle = 'rgba(6,10,12,0.85)';
+      g.lineWidth = 1;
+      g.stroke();
+    });
+    if (!j.on) seqEmptyHint(g, SEQ.padL + 4, jy + 8, '');
+
+    /* ---- 块缝轨 ---- */
+    const unit = seqGapUnit();
+    const gapY = seqRowY(2) + SEQ.rowH / 2;
+    const gapK = unit ? (Array.isArray(unit.gapTrack) ? unit.gapTrack.slice().sort((a, b) => a.t - b.t) : []) : [];
+    if (gapK.length > 1) {
+      for (let i = 0; i < gapK.length - 1; i++) {
+        const xa = seqTimeToX(gapK[i].t), xb = seqTimeToX(gapK[i + 1].t);
+        if (xb < -20 || xa > W + 20) continue;
+        g.strokeStyle = 'rgba(122,156,214,0.40)';
+        g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(xa, gapY); g.lineTo(xb, gapY); g.stroke();
+        if (xb - xa > 46) seqChipAt(g, (xa + xb) / 2, gapY - 10, seqEaseShort(gapK[i].e), 'rgba(122,156,214,0.18)', 'rgba(198,216,250,0.92)');
+      }
+    }
+    gapK.forEach(k => {
+      const x = seqTimeToX(k.t);
+      if (x < -14 || x > W + 14) return;
+      const sel = !!(SEQ.sel && SEQ.sel.k === k);
+      const hov = !!(SEQ.hover && SEQ.hover.k === k);
+      seqDiamondAt(g, x, gapY, 5.5, sel, hov, '#8FB0E8');
+      if (sel || hov || gapK.length < 9) {
+        seqChipAt(g, x, gapY + 12, (Math.round((Number(k.g) || 0) * 10) / 10).toFixed(1) + 'px', 'rgba(10,16,19,0.78)', 'rgba(198,216,250,0.92)');
+      }
+    });
+    if (!gapK.length) {
+      seqEmptyHint(g, SEQ.padL + 4, gapY, unit ? '双击这一行 = 记下这一刻的缝宽（0 = 无缝，丝跨缝搭上）' : '先在场地放一块织网，才有块缝轨道');
+    }
+
+    /* ---- 播放头 ---- */
+    const pt = seqPlayheadT();
+    if (pt >= v.s - 1e-6 && pt <= v.e + 1e-6) {
+      const px = Math.round(seqTimeToX(pt)) + 0.5;
+      g.strokeStyle = 'rgba(255,138,76,0.92)';
+      g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
+      const txt = pt.toFixed(1) + 's';
+      g.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+      const tw = g.measureText(txt).width;
+      const bw = tw + 12;
+      const bx = Math.max(2, Math.min(W - bw - 2, px - bw / 2));
+      seqRoundRect(g, bx, 2, bw, 15, 4);
+      g.fillStyle = '#FF8A4C'; g.fill();
+      g.fillStyle = '#1B0F07';
+      g.textAlign = 'center';
+      g.fillText(txt, bx + bw / 2, 9.5);
+      g.textAlign = 'left';
+    } else {
+      g.fillStyle = 'rgba(255,138,76,0.75)';
+      g.font = '10px ui-monospace, monospace';
+      const msg = '播放头 ' + pt.toFixed(1) + 's 不在视窗内';
+      g.fillText(msg, Math.max(4, W - g.measureText(msg).width - 6), 8);
+    }
+
+    SEQ.lastDrawT = pt;
+    SEQ.lastEnd = SEQ.range.end;
+  }
+
+  function seqPlayheadT() {
+    let t = 0;
+    try { t = habNowSec(); } catch (e) {}
+    return Number.isFinite(t) ? t : 0;
+  }
+
+  /* ---------- 命中 ---------- */
+  function seqLocal(e) {
+    const cv = SEQ.cv;
+    if (!cv) return { x: 0, y: 0 };
+    const r = cv.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function seqHit(x, y) {
+    if (y < SEQ.rulerH) return { kind: 'ruler' };
+    const ri = seqRowIndexAt(y);
+    if (ri < 0) return null;
+    const track = SEQ_ROWS[ri].id;
+    if (track === 'join') {
+      const j = habitat.join || {};
+      const xa = seqTimeToX(Number.isFinite(j.t0) ? j.t0 : 0);
+      const xb = seqTimeToX(Number.isFinite(j.t1) ? j.t1 : 8);
+      if (Math.abs(x - xa) <= 9) return { kind: 'joinA' };
+      if (Math.abs(x - xb) <= 9) return { kind: 'joinB' };
+      if (x > Math.min(xa, xb) + 8 && x < Math.max(xa, xb) - 8) return { kind: 'joinBar' };
+      return { kind: 'row', track: track };
+    }
+    const keys = seqKeysOf(track);
+    if (keys && keys.length) {
+      let best = null, bd = 11;
+      keys.forEach(k => {
+        const d = Math.abs(seqTimeToX(k.t) - x);
+        if (d < bd) { bd = d; best = k; }
+      });
+      if (best) return { kind: 'key', track: track, k: best };
+    }
+    return { kind: 'row', track: track };
+  }
+
+  /* ---------- 改时间 ---------- */
+  function seqSnapT(t) {
+    const v = SEQ.view || seqClampView();
+    let x = Math.max(v.s, Math.min(v.e, Number(t) || 0));
+    if (SEQ.snap) {
+      x = Math.round(x / 0.1) * 0.1;
+      const ph = seqPlayheadT();
+      if (Math.abs(x - ph) < 0.07) x = ph;
+    }
+    return seqRound(x);
+  }
+  function seqScrub(x) {
+    const v = seqClampView();
+    const t = Math.max(v.s, Math.min(v.e, seqRound(seqXToTime(x))));
+    const el = document.getElementById('habTime');
+    // 拖标尺时先不让 renderDrive 把滑块写回去（它每帧按 simTime 回写），松手再真正 seek
+    if (el) { el.dataset.scrubbing = '1'; el.value = String(t); }
+    seqDraw();
+    seqSyncHead();
+    clearTimeout(SEQ.scrubTimer);
+    SEQ.scrubTimer = setTimeout(() => {
+      try { seekTo(t); } catch (e) {}
+      const el2 = document.getElementById('habTime');
+      if (el2) { try { delete el2.dataset.scrubbing; } catch (e) {} }
+      seqDraw();
+      seqSyncHead();
+    }, 120);
+  }
+
+  /* ---------- 加 / 删 / 复制 ---------- */
+  function seqAddKeyAt(track, t, opts) {
+    const v = SEQ.view || seqClampView();
+    const tt = (opts && opts.free) ? seqRound(seqClampT(t)) : seqSnapT(Math.max(v.s, Math.min(v.e, t)));
+    // 新键落在视窗外就先挪视窗，否则刚打的帧会「消失」
+    const __v = SEQ.view;
+    if (__v && (tt < __v.s || tt > __v.e)) { seqFitKeysRaw(); seqClampView(); }
+    if (track === 'cam') {
+      const cr = camPreviewRect();
+      if (!cr) { toast('先有一块织网或锁一个取景框，再记镜头。', 'err'); return null; }
+      pushUndo('时间轴 · 记镜头');
+      const rec = { t: tt, x: seqRound(cr.x + cr.w / 2), y: seqRound(cr.y + cr.h / 2), w: seqRound(cr.w), e: 'inout' };
+      habitat.camTrack = seqCamKeys().filter(k => Math.abs(k.t - tt) > 0.05);
+      habitat.camTrack.push(rec);
+      seqSortTrack('cam');
+      habitat.camFollow = false;
+      habitat.cam = { x: rec.x, y: rec.y, w: rec.w, h: cr.h };
+      habitat.camDirty = false;
+      SEQ.autoView = false;
+      SEQ.track = 'cam';
+      SEQ.sel = { track: 'cam', k: rec };
+      try { syncCamTrackUI(); } catch (e) {}
+      try { syncCamUI(); } catch (e) {}
+      toast('镜头键 @ ' + tt.toFixed(1) + ' s · 框宽 ' + rec.w.toFixed(0), 'ok');
+      seqAfterChange();
+      return rec;
+    }
+    if (track === 'gap') {
+      const a = seqGapUnit();
+      if (!a) { toast('先在场地上放一块织网，块缝轨道才有对象。', 'err'); return null; }
+      pushUndo('时间轴 · 记块缝');
+      const g0 = gapAtTime(a, tt);
+      const rec = { t: tt, g: seqRound(Math.max(0, g0)), e: 'inout' };
+      a.gapTrack = seqGapKeys(a).filter(k => Math.abs(k.t - tt) > 0.05);
+      a.gapTrack.push(rec);
+      seqSortTrack('gap');
+      SEQ.autoView = false;
+      SEQ.track = 'gap';
+      SEQ.sel = { track: 'gap', k: rec };
+      toast('块缝键 @ ' + tt.toFixed(1) + ' s · ' + rec.g.toFixed(1) + ' px', 'ok');
+      seqAfterChange();
+      return rec;
+    }
+    if (track === 'join') {
+      const j = habitat.join || (habitat.join = { on: false, t0: 0, t1: 8 });
+      pushUndo('时间轴 · 收缝');
+      j.on = true;
+      const mid = ((Number(j.t0) || 0) + (Number(j.t1) || 8)) / 2;
+      if (tt <= mid) j.t0 = Math.min(tt, (Number(j.t1) || 8) - 0.2);
+      else j.t1 = Math.max(tt, (Number(j.t0) || 0) + 0.2);
+      try { syncJoinUI(); } catch (e) {}
+      SEQ.track = 'join';
+      SEQ.sel = { track: 'join', side: tt <= mid ? 'a' : 'b' };
+      toast('收缝 ' + (Number(j.t0) || 0).toFixed(1) + ' → ' + (Number(j.t1) || 8).toFixed(1) + ' s', 'ok');
+      seqAfterChange();
+      return null;
+    }
+    return null;
+  }
+  function seqDeleteSel() {
+    const sel = SEQ.sel;
+    if (!sel) { toast('先在轨道上点一个键，再删。', 'err'); return; }
+    if (sel.track === 'join') { toast('收缝是一段区间，不删键；要停就取消勾选「启用」。', 'err'); return; }
+    if (!sel.k) return;
+    const track = sel.track;
+    pushUndo('时间轴 · 删键');
+    if (track === 'cam') {
+      habitat.camTrack = seqCamKeys().filter(k => k !== sel.k);
+      try { syncCamTrackUI(); } catch (e) {}
+    } else {
+      const a = seqGapUnit();
+      if (a && Array.isArray(a.gapTrack)) a.gapTrack = a.gapTrack.filter(k => k !== sel.k);
+    }
+    SEQ.sel = null;
+    toast('已删 1 个' + (track === 'cam' ? '镜头' : '块缝') + '键。', 'ok');
+    seqAfterChange();
+  }
+  function seqCopySelToPlayhead() {
+    const sel = SEQ.sel;
+    if (!sel || !sel.k) { toast('先选一个键。', 'err'); return; }
+    const t = seqRound(seqPlayheadT());
+    if (sel.track === 'cam') {
+      pushUndo('时间轴 · 复制镜头键');
+      const rec = { t: t, x: sel.k.x, y: sel.k.y, w: sel.k.w, e: sel.k.e || 'inout' };
+      habitat.camTrack = seqCamKeys().filter(k => Math.abs(k.t - t) > 0.05);
+      habitat.camTrack.push(rec);
+      seqSortTrack('cam');
+      SEQ.sel = { track: 'cam', k: rec };
+      try { syncCamTrackUI(); } catch (e) {}
+    } else if (sel.track === 'gap') {
+      const a = seqGapUnit();
+      if (!a) return;
+      pushUndo('时间轴 · 复制块缝键');
+      const rec = { t: t, g: sel.k.g, e: sel.k.e || 'inout' };
+      a.gapTrack = seqGapKeys(a).filter(k => Math.abs(k.t - t) > 0.05);
+      a.gapTrack.push(rec);
+      seqSortTrack('gap');
+      SEQ.sel = { track: 'gap', k: rec };
+    } else return;
+    toast('已复制到 ' + t.toFixed(1) + ' s。', 'ok');
+    seqAfterChange();
+  }
+  function seqAfterChange() {
+    seqDraw();
+    seqInspector();
+    seqSyncSum();
+    seqSyncHeads();
+    seqSyncHead();
+  }
+
+  /* ---------- 检查器 ---------- */
+  function seqNumInput(act, val, step, w) {
+    return '<input class="hab-seq-in" data-act="' + act + '" type="number" step="' + (step || '0.1') + '"'
+      + ' style="width:' + (w || 70) + 'px" value="' + val + '">';
+  }
+  function seqEaseSelect(act, cur) {
+    const opts = [['linear', '线性'], ['in', '缓入'], ['out', '缓出'], ['inout', '缓入缓出'], ['step', '阶梯（跳变）'], ['bez', '贝塞尔曲线']];
+    let h = '<select class="hab-seq-in" data-act="' + act + '">';
+    opts.forEach(([v, n]) => { h += '<option value="' + v + '"' + ((cur || 'linear') === v ? ' selected' : '') + '>' + n + '</option>'; });
+    return h + '</select>';
+  }
+  function seqBezEditorHTML(k) {
+    seqBzOf(k);
+    return '<div class="hs-bez-wrap"><canvas class="hs-bez" data-bez="1" width="168" height="112"></canvas>'
+      + '<div class="hs-bez-note"><span class="hab-seq-dim">拖两个手柄改曲线</span>'
+      + '<button type="button" data-act="bezreset">重置</button></div></div>';
+  }
+  // 小画布＝cubic-bezier 编辑器：横轴时间，纵轴进度
+  function seqPaintBez() {
+    const box = document.getElementById('habSeqInsp');
+    const cv = box && box.querySelector('canvas[data-bez]');
+    const k = SEQ.sel && SEQ.sel.k;
+    if (!cv || !k) return;
+    const bz = seqBzOf(k);
+    const W = cv.width, H = cv.height, pad = 12;
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#0A1114';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,0.08)';
+    g.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const xx = pad + (W - pad * 2) * i / 4, yy = pad + (H - pad * 2) * i / 4;
+      g.beginPath(); g.moveTo(xx, pad); g.lineTo(xx, H - pad); g.stroke();
+      g.beginPath(); g.moveTo(pad, yy); g.lineTo(W - pad, yy); g.stroke();
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.22)';
+    g.strokeRect(pad + 0.5, pad + 0.5, W - pad * 2 - 1, H - pad * 2 - 1);
+    const px = (x) => pad + (W - pad * 2) * x;
+    const py = (y) => H - pad - (H - pad * 2) * y;
+    g.strokeStyle = 'rgba(240,180,90,0.9)';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.moveTo(px(0), py(0));
+    g.bezierCurveTo(px(bz[0]), py(bz[1]), px(bz[2]), py(bz[3]), px(1), py(1));
+    g.stroke();
+    g.strokeStyle = 'rgba(240,180,90,0.45)';
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px(0), py(0)); g.lineTo(px(bz[0]), py(bz[1])); g.stroke();
+    g.beginPath(); g.moveTo(px(1), py(1)); g.lineTo(px(bz[2]), py(bz[3])); g.stroke();
+    [[bz[0], bz[1], '#FFE7C2'], [bz[2], bz[3], '#9FD8C8']].forEach(hd => {
+      g.beginPath(); g.arc(px(hd[0]), py(hd[1]), 5, 0, Math.PI * 2);
+      g.fillStyle = hd[2]; g.fill();
+      g.strokeStyle = 'rgba(6,10,12,0.9)'; g.lineWidth = 1; g.stroke();
+    });
+  }
+  function seqField(label, inner, unit) {
+    return '<span class="hs-field"><span>' + label + '</span>' + inner + (unit ? '<em>' + unit + '</em>' : '') + '</span>';
+  }
+  function seqInspectorBody() {
+    const box = document.getElementById('habSeqInsp');
+    if (!box) return;
+    const sel = SEQ.sel;
+    const ae = document.activeElement;
+    if (ae && box.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT')) return;   // 正在改就别重建 DOM
+    if (sel && sel.track === 'join') {
+      const j = habitat.join || (habitat.join = { on: false, t0: 0, t1: 8 });
+      box.innerHTML =
+        '<div class="hab-seq-insp-title"><b>收缝区间</b><span>整组块在这段时间里从各自缝宽收到 0</span></div>'
+        + '<div class="hab-seq-irow"><label class="hab-seq-tog"><input type="checkbox" data-act="joinon"' + (j.on ? ' checked' : '') + '> 启用收缝</label>'
+        + '<span class="hab-seq-dim">拖两端手柄也会自动开</span></div>'
+        + '<div class="hab-seq-irow">'
+        + seqField('开始', seqNumInput('joint0', (Number(j.t0) || 0).toFixed(1)), 's')
+        + '<button type="button" data-act="jumpjoin0">跳到</button>'
+        + seqField('结束', seqNumInput('joint1', (Number(j.t1) || 8).toFixed(1)), 's')
+        + '<button type="button" data-act="jumpjoin1">跳到</button>'
+        + '</div>';
+      return;
+    }
+    if (!sel || !sel.k) {
+      box.innerHTML = '<div class="hab-seq-insp-title"><b>键属性</b><span>点一个菱形或收缝区间，这里就能改数值</span></div>'
+        + '<div class="hab-seq-empty">'
+        + '① <b>镜头</b>：把取景框拖到想要的大小 / 位置 → 点「＋ 打帧」；换个时刻再拖一次框、再打一帧，中间就是推近 / 拉远。<br>'
+        + '② <b>块缝</b>：这条轨跟着「当前选中的织块」走，双击轨道空白记下这一秒的缝宽，0 = 无缝。<br>'
+        + '③ <b>收缝</b>：拖中间绿色条的两端，整组块会在区间内收成无缝。'
+        + '</div>';
+      return;
+    }
+    const k = sel.k;
+    if (sel.track === 'cam') {
+      box.innerHTML =
+        '<div class="hab-seq-insp-title"><b>镜头键</b><span>框越小＝推得越近；改完点「跳到这一帧」核对画面</span></div>'
+        + '<div class="hab-seq-irow">'
+        + seqField('时刻', seqNumInput('time', seqRound(k.t).toFixed(1), '0.1', 62), 's')
+        + '<button type="button" data-act="jump">跳到这一帧</button>'
+        + '<button type="button" data-act="del" class="hab-seq-danger">删除</button>'
+        + '</div>'
+        + '<div class="hab-seq-irow">'
+        + seqField('框心 X', seqNumInput('camx', seqRound(k.x).toFixed(1), '1', 62))
+        + seqField('Y', seqNumInput('camy', seqRound(k.y).toFixed(1), '1', 62))
+        + seqField('框宽', seqNumInput('camw', seqRound(k.w).toFixed(1), '1', 66), '世界单位')
+        + '</div>'
+        + '<div class="hab-seq-irow">'
+        + seqField('缓动', seqEaseSelect('ease', k.e))
+        + '<button type="button" data-act="usecam">用当前取景框更新这个键</button>'
+        + '</div>'
+        + (k.e === 'bez' ? seqBezEditorHTML(k) : '');
+      return;
+    }
+    if (sel.track === 'gap') {
+      const a = seqGapUnit();
+      const list = (habitat.agents || []).filter(z => z && z.kind === 'weave');
+      let pick = '<select class="hab-seq-in" data-act="gapblock" style="width:96px">';
+      list.forEach(u => {
+        pick += '<option value="' + u.id + '"' + (a && u.id === a.id ? ' selected' : '') + '>第 ' + (habitat.agents.indexOf(u) + 1) + ' 块</option>';
+      });
+      pick += '</select>';
+      box.innerHTML =
+        '<div class="hab-seq-insp-title"><b>块缝键</b><span>0 = 无缝，丝会跨缝搭上</span></div>'
+        + '<div class="hab-seq-irow">'
+        + seqField('时刻', seqNumInput('time', seqRound(k.t).toFixed(1), '0.1', 62), 's')
+        + '<button type="button" data-act="jump">跳到这一帧</button>'
+        + '<button type="button" data-act="del" class="hab-seq-danger">删除</button>'
+        + '</div>'
+        + '<div class="hab-seq-irow">'
+        + seqField('缝宽', seqNumInput('gap', seqRound(k.g).toFixed(1), '0.5', 62), 'px')
+        + seqField('缓动', seqEaseSelect('ease', k.e))
+        + seqField('作用于', pick)
+        + '</div>'
+        + (k.e === 'bez' ? seqBezEditorHTML(k) : '')
+        + '<div class="hab-seq-irow"><button type="button" data-act="usegap">用这块当前的缝宽更新这个键</button>'
+        + '<button type="button" data-act="gapall">把这套缝宽复制给其他块</button></div>';
+      return;
+    }
+  }
+
+  function seqInspector() {
+    seqInspectorBody();
+    try { seqPaintBez(); } catch (e) {}
+    // 曲线编辑器在检查器下半截，切到「贝塞尔」时检查器会变长：自动滚到能看见它
+    try {
+      const cv = document.querySelector('#habSeqInsp canvas[data-bez]');
+      if (cv) cv.scrollIntoView({ block: 'nearest' });
+    } catch (e) {}
+  }
+
+  /* ---------- 头部 / 汇总 ---------- */
+  function seqSyncHead() {
+    const elT = document.getElementById('habSeqTime');
+    const elV = document.getElementById('habSeqView');
+    const r = SEQ.range = seqRange();
+    seqEnsureView();
+    const v = SEQ.view;
+    const names = { cam: '镜头', join: '收缝', gap: '块缝' };
+    if (elT) elT.textContent = seqPlayheadT().toFixed(1) + 's';
+    if (elV) elV.textContent = '视窗 ' + v.s.toFixed(1) + '–' + v.e.toFixed(1) + ' s（全区间 ' + r.start.toFixed(0) + '–' + r.end.toFixed(0) + ' s）';
+    const add = document.getElementById('habSeqAdd');
+    if (add) {
+      const nm = names[SEQ.track] || '镜头';
+      add.textContent = '＋ 打帧（' + nm + '）';
+      add.title = '在 ' + seqPlayheadT().toFixed(1) + 's 给「' + nm + '」打一个键';
+    }
+    const dup = document.getElementById('habSeqDup');
+    if (dup) {
+      const sel = SEQ.sel;
+      dup.disabled = !(sel && sel.k);
+      dup.title = (sel && sel.k) ? '把这个键复制一份到播放头时刻' : '先点选一个键';
+    }
+  }
+  function seqSyncSum() {
+    const el = document.getElementById('habSeqSum');
+    if (!el) return;
+    const nCam = seqCamKeys().length;
+    const u = seqGapUnit();
+    const nGap = u && Array.isArray(u.gapTrack) ? u.gapTrack.length : 0;
+    const j = habitat.join || {};
+    el.textContent = '镜头 ' + nCam + ' 键 · 收缝 ' + (j.on ? '开' : '关') + ' · 块缝 ' + nGap + ' 键';
+  }
+  function seqSyncHeads() {
+    const box = document.getElementById('habSeqRows');
+    if (box) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-track]'), el => {
+        const on = el.getAttribute('data-track') === SEQ.track;
+        el.classList.toggle('is-active', on);
+      });
+    }
+    const who = document.getElementById('habSeqGapWho');
+    if (who) {
+      const u = seqGapUnit();
+      const n = u ? (habitat.agents.indexOf(u) + 1) : 0;
+      const kn = u && Array.isArray(u.gapTrack) ? u.gapTrack.length : 0;
+      who.textContent = u ? ('第 ' + n + ' 块 · ' + kn + ' 键') : '先放一块织网';
+    }
+    seqSyncSum();
+    try { seqSyncHead(); } catch (e) {}
+  }
+
+  /* ---------- 交互 ---------- */
+  function seqDragMove(p) {
+    const d = SEQ.drag;
+    if (!d) return;
+    if (d.kind === 'playhead') { seqScrub(p.x); return; }
+    if (d.kind === 'pan') { seqPanPx(p.x - d.x0); return; }
+    if (d.kind === 'key' && d.k) {
+      const t = seqSnapT(seqXToTime(p.x));
+      if (Math.abs(t - d.k.t) > 1e-6) {
+        d.k.t = t; d.moved = true;
+        seqDraw(); seqInspector(); seqSyncSum();
+      }
+      return;
+    }
+    if (d.kind === 'join') {
+      const t = seqSnapT(seqXToTime(p.x));
+      habitat.join = habitat.join || { on: false, t0: 0, t1: 8 };
+      const j = habitat.join;
+      if (d.side === 'a') j.t0 = Math.min(t, (Number(j.t1) || 8) - 0.1);
+      else j.t1 = Math.max(t, (Number(j.t0) || 0) + 0.1);
+      if (!j.on) { j.on = true; try { toast('收缝已开启（拖区间就是启用）。', 'ok'); } catch (e) {} }
+      try { syncJoinUI(); } catch (e) {}
+      seqDraw(); seqInspector(); seqSyncSum();
+      d.moved = true;
+      return;
+    }
+  }
+  function seqBind() {
+    const cv = SEQ.cv;
+    if (!cv) return;
+    cv.addEventListener('pointerdown', ev => {
+      const p = seqLocal(ev);
+      try { cv.focus({ preventScroll: true }); } catch (e) {}
+      // Alt+拖 / 中键 = 平移视窗
+      if (ev.altKey || ev.button === 1) {
+        SEQ.drag = { kind: 'pan', x0: p.x };
+        try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+        cv.style.cursor = 'grabbing';
+        ev.preventDefault();
+        return;
+      }
+      const hit = seqHit(p.x, p.y);
+      SEQ.hover = null;
+      if (!hit) return;
+      try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+      if (hit.kind === 'ruler') {
+        SEQ.drag = { kind: 'playhead' };
+        seqScrub(p.x);
+        ev.preventDefault();
+        return;
+      }
+      if (hit.kind === 'joinA' || hit.kind === 'joinB') {
+        pushUndo('时间轴 · 收缝');
+        SEQ.track = 'join';
+        SEQ.sel = { track: 'join', side: hit.kind === 'joinA' ? 'a' : 'b' };
+        SEQ.drag = { kind: 'join', side: SEQ.sel.side };
+        seqSyncHeads(); seqInspector(); seqDraw();
+        ev.preventDefault();
+        return;
+      }
+      if (hit.kind === 'key') {
+        SEQ.track = hit.track;
+        SEQ.sel = { track: hit.track, k: hit.k };
+        pushUndo('时间轴 · 移键');
+        SEQ.drag = { kind: 'key', k: hit.k, track: hit.track, moved: false };
+        seqSyncHeads(); seqInspector(); seqDraw();
+        ev.preventDefault();
+        return;
+      }
+      // 空白：选轨 + 挪播放头
+      SEQ.track = hit.track;
+      SEQ.sel = null;
+      SEQ.drag = { kind: 'playhead' };
+      seqSyncHeads(); seqInspector();
+      seqScrub(p.x);
+    });
+    cv.addEventListener('pointermove', ev => {
+      const p = seqLocal(ev);
+      if (SEQ.drag) { seqDragMove(p); return; }
+      const hit = seqHit(p.x, p.y);
+      const hv = (hit && hit.kind === 'key') ? { k: hit.k } : ((hit && (hit.kind === 'joinA' || hit.kind === 'joinB')) ? { side: hit.kind === 'joinA' ? 'a' : 'b' } : null);
+      const changed = (!!hv !== !!SEQ.hover)
+        || (hv && SEQ.hover && hv.k !== SEQ.hover.k)
+        || (hv && SEQ.hover && hv.side !== SEQ.hover.side);
+      if (changed) {
+        SEQ.hover = hv;
+        seqDraw();
+      }
+      cv.style.cursor = (hit && hit.kind === 'key') ? 'grab'
+        : ((hit && (hit.kind === 'joinA' || hit.kind === 'joinB')) ? 'ew-resize'
+          : (hit && (hit.kind === 'ruler' || hit.kind === 'row' || hit.kind === 'joinBar') ? 'pointer' : 'default'));
+    });
+    const done = () => {
+      if (!SEQ.drag) return;
+      const d = SEQ.drag;
+      SEQ.drag = null;
+      cv.style.cursor = 'default';
+      if (d.kind === 'key' && d.moved) seqSortTrack(d.track);
+      if ((d.kind === 'key' || d.kind === 'join') && d.moved) {
+        try { syncCamUI(); } catch (e) {}
+      }
+      seqDraw(); seqInspector(); seqSyncSum(); seqSyncHead();
+    };
+    cv.addEventListener('pointerup', done);
+    cv.addEventListener('pointercancel', done);
+    cv.addEventListener('dblclick', ev => {
+      const p = seqLocal(ev);
+      const hit = seqHit(p.x, p.y);
+      if (hit && hit.kind === 'key') return;
+      const ri = seqRowIndexAt(p.y);
+      if (ri < 0) return;
+      seqAddKeyAt(SEQ_ROWS[ri].id, seqXToTime(p.x));
+    });
+    cv.addEventListener('contextmenu', ev => {
+      const p = seqLocal(ev);
+      const hit = seqHit(p.x, p.y);
+      if (hit && hit.kind === 'key') {
+        ev.preventDefault();
+        SEQ.sel = { track: hit.track, k: hit.k };
+        SEQ.track = hit.track;
+        seqDeleteSel();
+      }
+    });
+    cv.addEventListener('wheel', ev => {
+      ev.preventDefault();
+      const p = seqLocal(ev);
+      const f = ev.deltaY > 0 ? 1.18 : (1 / 1.18);
+      seqZoomAt(p.x, f);
+    }, { passive: false });
+    // Delete 必须在 window 捕获阶段先截住：页面后面对 window 也挂了「捕获态」的 Delete（整块删除），
+    // 那个监听器排在前面会先把选中的织块删掉。时间轴有焦点时，Delete 只归键用。
+    // 「最近动过时间轴」就算在里面：canvas 是 tabindex 焦点元素，但工具栏按钮、拖拽都可能不落焦点，
+    // 只认 activeElement 会漏，漏掉的那一下 Delete 就会去删整块。
+    const root = document.getElementById('habSeq');
+    if (root) {
+      root.addEventListener('pointerdown', () => { SEQ.armed = true; }, true);
+      root.addEventListener('focusin', () => { SEQ.armed = true; });
+    }
+    document.addEventListener('pointerdown', ev => {
+      const r2 = document.getElementById('habSeq');
+      if (r2 && !r2.contains(ev.target)) SEQ.armed = false;
+    }, true);
+    window.addEventListener('keydown', ev => {
+      if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
+      const tg = ev.target;
+      if (tg && /^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName || '')) return;
+      const inside = !!SEQ.armed || (ev.target === cv) || (document.activeElement === cv);
+      if (!inside) return;
+      ev.preventDefault();
+      // 同一个 window 上还有页面后挂的「捕获态 Delete＝删整块」，stopPropagation 拦不住同节点监听器，
+      // 必须 stopImmediatePropagation 才不会把选中织块一起删掉。
+      ev.stopImmediatePropagation();
+      if (!SEQ.sel || !SEQ.sel.k) { toast('先在时间轴上点一个键，再按 Delete。', 'err'); return; }
+      seqDeleteSel();
+    }, true);
+    cv.addEventListener('keydown', ev => {
+      if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); return; }
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+        if (!SEQ.sel || !SEQ.sel.k) return;
+        ev.preventDefault();
+        const d = (ev.shiftKey ? 1 : 0.1) * (ev.key === 'ArrowLeft' ? -1 : 1);
+        SEQ.sel.k.t = seqRound(seqClampT(SEQ.sel.k.t + d));
+        seqSortTrack(SEQ.sel.track);
+        seqAfterChange();
+      }
+    });
+  }
+
+  function seqBindInspector() {
+    const box = document.getElementById('habSeqInsp');
+    if (!box) return;
+    const readSelKey = () => (SEQ.sel && SEQ.sel.k) ? SEQ.sel.k : null;
+    const onChange = ev => {
+      const t = ev.target;
+      const act = t && t.getAttribute ? t.getAttribute('data-act') : null;
+      if (!act) return;
+      if (act === 'joinon') {
+        habitat.join = habitat.join || { on: false, t0: 0, t1: 8 };
+        habitat.join.on = !!t.checked;
+        try { syncJoinUI(); } catch (e) {}
+        seqAfterChange();
+        return;
+      }
+      if (act === 'gapblock') {
+        const id = t.value;
+        if (id) {
+          habitat.selected = id;
+          try { renderList(); } catch (e) {}
+          try { syncCamUI(); } catch (e) {}
+          seqAfterChange();
+        }
+        return;
+      }
+      if (act === 'joint0' || act === 'joint1') {
+        habitat.join = habitat.join || { on: false, t0: 0, t1: 8 };
+        const v = Number(t.value);
+        if (!Number.isFinite(v)) return;
+        if (act === 'joint0') habitat.join.t0 = v; else habitat.join.t1 = v;
+        if (habitat.join.t1 < habitat.join.t0) { const s0 = habitat.join.t0; habitat.join.t0 = habitat.join.t1; habitat.join.t1 = s0; }
+        try { syncJoinUI(); } catch (e) {}
+        seqDraw(); seqSyncSum();
+        return;
+      }
+      const k = readSelKey();
+      if (!k) return;
+      if (act === 'time') {
+        const v = Number(t.value);
+        if (!Number.isFinite(v)) return;
+        k.t = seqRound(seqClampT(v));
+        seqSortTrack(SEQ.sel.track);
+        seqDraw(); seqSyncSum();
+        return;
+      }
+      if (act === 'ease') {
+        k.e = t.value;
+        if (k.e === 'bez') seqBzOf(k);
+        seqDraw();
+        // 切到贝塞尔要把曲线编辑器长出来：先把焦点让开，避免重建被「正在打字」的保护挡住
+        try { if (t.blur) t.blur(); } catch (e) {}
+        seqInspector();
+        return;
+      }
+      if (act === 'camx' || act === 'camy' || act === 'camw') {
+        const v = Number(t.value);
+        if (!Number.isFinite(v)) return;
+        if (act === 'camx') k.x = v; else if (act === 'camy') k.y = v; else k.w = Math.max(2, v);
+        seqDraw();
+        return;
+      }
+      if (act === 'gap') {
+        const v = Number(t.value);
+        if (!Number.isFinite(v)) return;
+        k.g = Math.max(0, Math.min(40, v));
+        seqDraw(); seqSyncSum();
+        return;
+      }
+    };
+    ['input', 'change'].forEach(evName => box.addEventListener(evName, onChange));
+    // 曲线编辑器：按下去找最近的手柄，拖的时候直接改 k.bz（x 夹 0–1，y 允许 -0.5–1.5 好做回弹）
+    box.addEventListener('pointerdown', ev => {
+      const t = ev.target;
+      if (!t || t.tagName !== 'CANVAS' || !t.hasAttribute('data-bez')) return;
+      const k = readSelKey();
+      if (!k) return;
+      const bz = seqBzOf(k);
+      const r = t.getBoundingClientRect();
+      const toN = (cx, cy) => ({
+        x: Math.max(0, Math.min(1, (cx - r.left - 12) / (r.width - 24))),
+        y: 1 - (cy - r.top - 12) / (r.height - 24),
+      });
+      const n0 = toN(ev.clientX, ev.clientY);
+      const d1 = Math.hypot(n0.x - bz[0], n0.y - bz[1]);
+      const d2 = Math.hypot(n0.x - bz[2], n0.y - bz[3]);
+      seqBzDrag = { k: k, which: d1 <= d2 ? 0 : 1, cv: t };
+      try { t.setPointerCapture(ev.pointerId); } catch (e) {}
+      ev.preventDefault();
+    });
+    box.addEventListener('pointermove', ev => {
+      const d = seqBzDrag;
+      if (!d) return;
+      const r = d.cv.getBoundingClientRect();
+      const nx = Math.max(0, Math.min(1, (ev.clientX - r.left - 12) / (r.width - 24)));
+      const ny = Math.max(-0.5, Math.min(1.5, 1 - (ev.clientY - r.top - 12) / (r.height - 24)));
+      const bz = seqBzOf(d.k);
+      if (d.which === 0) { bz[0] = Math.round(nx * 1000) / 1000; bz[1] = Math.round(ny * 1000) / 1000; }
+      else { bz[2] = Math.round(nx * 1000) / 1000; bz[3] = Math.round(ny * 1000) / 1000; }
+      d.k.bz = bz;
+      seqPaintBez();
+      seqDraw();
+      ev.preventDefault();
+    });
+    const endBz = () => { seqBzDrag = null; };
+    box.addEventListener('pointerup', endBz);
+    box.addEventListener('pointercancel', endBz);
+    box.addEventListener('click', ev => {
+      const t = ev.target;
+      const act = t && t.getAttribute ? t.getAttribute('data-act') : null;
+      if (!act) return;
+      const k = readSelKey();
+      if (act === 'bezreset') {
+        if (k) { k.bz = [0.42, 0, 0.58, 1]; seqPaintBez(); seqDraw(); }
+        return;
+      }
+      if (act === 'gapall') {
+        const scr = seqGapUnit();
+        if (!scr || !Array.isArray(scr.gapTrack) || !scr.gapTrack.length) { toast('这一块还没有块缝键。', 'err'); return; }
+        const others = (habitat.agents || []).filter(z => z && z.kind === 'weave' && z !== scr);
+        if (!others.length) { toast('场地只有这一块，没有可复制的对象。', 'err'); return; }
+        pushUndo('时间轴 · 复制块缝');
+        others.forEach(z => {
+          z.gapTrack = scr.gapTrack.map(q => ({ t: q.t, g: q.g, e: q.e || 'linear', bz: Array.isArray(q.bz) ? q.bz.slice(0, 4) : undefined }));
+        });
+        seqAfterChange();
+        toast('已把这套块缝（' + scr.gapTrack.length + ' 键）复制给另外 ' + others.length + ' 块。', 'ok');
+        return;
+      }
+      if (act === 'del') { seqDeleteSel(); return; }
+      if (act === 'jump' && k) {
+        const el = document.getElementById('habTime');
+        if (el) { try { delete el.dataset.scrubbing; } catch (e) {} el.value = String(k.t); }
+        try { seekTo(k.t); } catch (e) {}
+        seqAfterChange();
+        return;
+      }
+      if (act === 'jumpjoin0' || act === 'jumpjoin1') {
+        const j = habitat.join || {};
+        const t2 = act === 'jumpjoin0' ? (Number(j.t0) || 0) : (Number(j.t1) || 8);
+        const el = document.getElementById('habTime');
+        if (el) { try { delete el.dataset.scrubbing; } catch (e) {} el.value = String(t2); }
+        try { seekTo(t2); } catch (e) {}
+        seqAfterChange();
+        return;
+      }
+      if (act === 'usecam' && k) {
+        const cr = camPreviewRect();
+        if (!cr) { toast('现在没有取景框可用。', 'err'); return; }
+        pushUndo('时间轴 · 更新镜头键');
+        k.x = seqRound(cr.x + cr.w / 2);
+        k.y = seqRound(cr.y + cr.h / 2);
+        k.w = seqRound(cr.w);
+        seqAfterChange();
+        return;
+      }
+      if (act === 'usegap' && k) {
+        const a = seqGapUnit();
+        if (!a) return;
+        pushUndo('时间轴 · 更新块缝键');
+        k.g = seqRound(gapAtTime(a, seqPlayheadT()));
+        seqAfterChange();
+        return;
+      }
+    });
+  }
+
+  function seqBindToolbar() {
+    const add = document.getElementById('habSeqAdd');
+    if (add) add.addEventListener('click', () => seqAddKeyAt(SEQ.track, seqPlayheadT(), { free: true }));
+    const del = document.getElementById('habSeqDel');
+    if (del) del.addEventListener('click', () => seqDeleteSel());
+    const dup = document.getElementById('habSeqDup');
+    if (dup) dup.addEventListener('click', () => seqCopySelToPlayhead());
+    const fitA = document.getElementById('habSeqFitAll');
+    if (fitA) fitA.addEventListener('click', () => { seqFitAll(); seqAfterChange(); });
+    const fitK = document.getElementById('habSeqFitKeys');
+    if (fitK) fitK.addEventListener('click', () => { seqFitKeys(); seqAfterChange(); });
+    const zi = document.getElementById('habSeqZoomIn');
+    if (zi) zi.addEventListener('click', () => seqZoomAt(SEQ.w / 2, 1 / 1.35));
+    const zo = document.getElementById('habSeqZoomOut');
+    if (zo) zo.addEventListener('click', () => seqZoomAt(SEQ.w / 2, 1.35));
+    const snap = document.getElementById('habSeqSnap');
+    if (snap) {
+      snap.checked = !!SEQ.snap;
+      snap.addEventListener('change', () => { SEQ.snap = !!snap.checked; });
+    }
+    const auto = document.getElementById('habSeqAuto');
+    if (auto) {
+      auto.checked = !!SEQ.autoKey;
+      auto.addEventListener('change', () => { SEQ.autoKey = !!auto.checked; });
+    }
+    const gh = document.getElementById('habSeqGhost');
+    if (gh) {
+      gh.checked = !!SEQ.ghost;
+      gh.addEventListener('change', () => { SEQ.ghost = !!gh.checked; });
+    }
+    const rows = document.getElementById('habSeqRows');
+    if (rows) {
+      Array.prototype.forEach.call(rows.querySelectorAll('[data-track]'), el => {
+        el.addEventListener('click', () => {
+          SEQ.track = el.getAttribute('data-track');
+          SEQ.sel = (SEQ.track === 'join') ? { track: 'join', side: 'b' } : null;
+          seqSyncHeads(); seqInspector(); seqDraw();
+        });
+      });
+    }
+  }
+
+  // 拖完取景框 → 自动在这一秒打一个镜头键（Blender 的 auto-key 习惯）
+  let __seqWasCamDrag = false;
+  function seqAutoKeyWatch() {
+    if (!SEQ.autoKey) { __seqWasCamDrag = false; return; }
+    const d = habitat.drag;
+    const isCam = !!(d && d.kind === 'cam');
+    if (__seqWasCamDrag && !isCam) {
+      try {
+        const cr = camPreviewRect();
+        if (cr) {
+          const t = seqRound(habNowSec());
+          const near = seqCamKeys().find(k => Math.abs(k.t - t) < 0.05);
+          if (!near) seqAddKeyAt('cam', t, { free: true });
+        }
+      } catch (e) {}
+    }
+    __seqWasCamDrag = isCam;
+  }
+
+  function seqTick() {
+    if (!SEQ.cv) return;
+    seqAutoKeyWatch();
+    const t = seqPlayheadT();
+    if (Math.abs(t - SEQ.lastDrawT) > 0.004 || Math.abs(seqRange().end - SEQ.lastEnd) > 0.001) {
+      seqDraw();
+      seqSyncHead();
+    }
+  }
+
+  function bindSeqTimeline() {
+    const cv = document.getElementById('habSeqCanvas');
+    if (!cv) return;
+    SEQ.cv = cv;
+    cv.setAttribute('tabindex', '0');
+    if (!Array.isArray(habitat.camTrack)) habitat.camTrack = [];
+    SEQ.range = seqRange();
+    seqFitKeys();
+    seqBind();
+    seqBindInspector();
+    seqBindToolbar();
+    seqSyncHeads();
+    seqInspector();
+    seqDraw();
+    seqSyncHead();
+    window.addEventListener('resize', () => { try { seqDraw(); seqSyncHead(); } catch (e) {} });
+    (function loop() {
+      try { seqTick(); } catch (e) {}
+      requestAnimationFrame(loop);
+    })();
+  }
+
+  try { bindSeqTimeline(); } catch (e) { console && console.warn && console.warn("seq init", e); }
   try { bindCamUI(); syncCamUI(); } catch (e) {}
   try { bindHoleUI(); } catch (e) {}
 
@@ -18395,6 +20015,8 @@ showSplitPreview();
       seed: (u.seed >>> 0),
       tone: Number.isFinite(u.tone) ? u.tone : 0.85,
       gap: Number.isFinite(u.gap) ? u.gap : 8,
+      gapTrack: (Array.isArray(u.gapTrack) && u.gapTrack.length)
+        ? u.gapTrack.map(k => ({ t: +k.t, g: +k.g, e: k.e || 'linear', bz: Array.isArray(k.bz) ? k.bz.slice(0, 4) : undefined })) : null,
       seam: (typeof u.seam === 'string' && u.seam) ? u.seam : null,
       seamMode: (typeof u.seamMode === 'string' && u.seamMode === 'edge') ? 'edge' : (u.seam ? 'merge' : null),
       strata: Math.max(1, Math.min(3, u.strata || 2)),
@@ -18522,7 +20144,10 @@ showSplitPreview();
       refreshJoinPose(queue, tAbsCam);
       habitat.join = savedJoin;
     } catch (e) {}
+    // r49z-57：块缝时间轨——这一帧的缝宽按绝对秒取样（预览里不走这里，用当前播放头）
+    queue.forEach(a => { a.__tNow = (typeof tAbsCam === 'number' && isFinite(tAbsCam)) ? tAbsCam : null; });
     queue.forEach(a => weaveDraw(g, a, v));
+    queue.forEach(a => { a.__tNow = null; });
     g.restore();
     } finally {
       habitat.composing = false;
@@ -19449,6 +21074,11 @@ showSplitPreview();
     habitat.camGrab = !!data.camGrab;
     habitat.camFollow = data.camFollow !== false;
     habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
+    if (Number.isFinite(data.featherGain) && data.featherGain > 0) {
+      habitat.featherGain = Math.max(0.1, Math.min(3, data.featherGain));
+      const fgEl = document.getElementById('habFeatherGain');
+      if (fgEl) { fgEl.value = String(habitat.featherGain); }
+    }
     if (data.join && typeof data.join === 'object') {
       habitat.join = {
         on: !!data.join.on,
@@ -19556,6 +21186,11 @@ showSplitPreview();
           agent.tileField = !!wv.tileField;
           agent.tone = Number.isFinite(wv.tone) ? Math.max(0.15, Math.min(1.2, wv.tone)) : 0.85;
           agent.gap = Number.isFinite(wv.gap) ? Math.max(0, Math.min(40, wv.gap)) : 6;
+          agent.gapTrack = (Array.isArray(wv.gapTrack) && wv.gapTrack.length)
+            ? wv.gapTrack
+              .filter(k => k && Number.isFinite(k.t) && Number.isFinite(k.g))
+              .map(k => ({ t: Math.max(0, +k.t), g: Math.max(0, Math.min(40, +k.g)), e: k.e || 'linear' }))
+            : null;
           agent.seam = (typeof wv.seam === 'string' && wv.seam) ? wv.seam : null;
           agent.seamMode = agent.seam ? (wv.seamMode === 'edge' ? 'edge' : 'merge') : null;
           agent.strata = Number.isFinite(wv.strata) ? Math.max(1, Math.min(3, wv.strata)) : 2;
@@ -19693,6 +21328,14 @@ showSplitPreview();
     seamRotAllState: () => seamRotAllOn(),
     camRect: () => camRect(),
     camPreviewRect: () => camPreviewRect(),
+    camTrackList: () => (habitat.camTrack || []).map(k => ({ t: +k.t, x: +k.x, y: +k.y, w: +k.w, e: k.e || 'linear' })),
+    seqGhostOn: () => !!SEQ.ghost,
+    seqNow: () => habNowSec(),
+    gapAtTime: (a, t) => gapAtTime(a, t),
+    camRectAt: (t) => { const r = camRect(t); return r ? { x: +r.x.toFixed(2), y: +r.y.toFixed(2), w: +r.w.toFixed(2), h: +r.h.toFixed(2) } : null; },
+    seqWin: () => (SEQ.view ? { s: +SEQ.view.s.toFixed(3), e: +SEQ.view.e.toFixed(3) } : null),
+    seqFull: () => ({ s: SEQ.range.start, e: SEQ.range.end }),
+    seqState: () => ({ track: SEQ.track, sel: SEQ.sel ? { track: SEQ.sel.track, t: SEQ.sel.k ? SEQ.sel.k.t : null, side: SEQ.sel.side || null } : null, snap: SEQ.snap, autoKey: SEQ.autoKey, ghost: SEQ.ghost }),
     camShow: () => !!habitat.camShow,
     camAspect: () => camAspect(),
     camRes: () => { const r = ledResolve(); return { w: r.w, h: r.h }; },
@@ -21682,6 +23325,33 @@ showSplitPreview();
           octx.rect(x0, y0, x1 - x0, y1 - y0);
           octx.fillStyle = 'rgba(4,5,5,0.62)';
           octx.fill('evenodd');
+          // r49z-57：相邻镜头键的残影（看清镜头从哪推过来、要推到哪去）
+          try {
+            if (H().seqGhostOn && H().seqGhostOn() && H().camTrackList) {
+              const ks = H().camTrackList().slice().sort((a, b) => a.t - b.t);
+              const tn = H().seqNow ? H().seqNow() : 0;
+              let prev = null, next = null;
+              ks.forEach(k => { if (k.t <= tn + 1e-6) prev = k; });
+              ks.forEach(k => { if (!next && k.t > tn + 1e-6) next = k; });
+              const asp2 = (cr.w > 0 && cr.h > 0) ? (cr.w / cr.h) : 1.5;
+              [prev, next].forEach((k, gi) => {
+                if (!k || Math.abs(k.t - tn) < 0.06) return;
+                const gw = k.w, gh = gw / asp2;
+                const gx0 = v.px(k.x - gw / 2), gy0 = v.py(k.y - gh / 2);
+                const gx1 = v.px(k.x + gw / 2), gy1 = v.py(k.y + gh / 2);
+                octx.save();
+                octx.setLineDash([5, 5]);
+                octx.strokeStyle = 'rgba(255,196,92,' + (gi === 0 ? 0.42 : 0.30) + ')';
+                octx.lineWidth = 1;
+                octx.strokeRect(gx0 + 0.5, gy0 + 0.5, (gx1 - gx0) - 1, (gy1 - gy0) - 1);
+                octx.setLineDash([]);
+                octx.fillStyle = 'rgba(255,206,120,0.58)';
+                octx.font = '10px ui-monospace, monospace';
+                octx.fillText((gi === 0 ? '上一键 ' : '下一键 ') + Number(k.t).toFixed(1) + 's', gx0 + 4, gy0 + 12);
+                octx.restore();
+              });
+            }
+          } catch (e) {}
           // 框线
           octx.strokeStyle = 'rgba(255,196,92,0.92)';
           octx.lineWidth = 1.4;
