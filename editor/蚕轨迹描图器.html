@@ -5161,6 +5161,7 @@ if (window.parent !== window) {
       <input type="range" id="habTime" min="0" max="60" step="0.1" value="0">
     </label>
     <span class="hab-note" id="habClock">模拟 0.0 s</span>
+<label class="hab-note" style="display:flex;align-items:center;gap:4px;white-space:nowrap" title="不勾（默认）：拖动滑条时画布停在上一帧、松手立刻出图 —— 每次跳时间所有织块都要重烤位图，100 块实测 40–215ms，逐格刷新会把拖动拖成幻灯片。勾上：拖动时画布跟着刷新（想看逐格变化时用）。"><input type="checkbox" id="habScrubLive"> 拖动时实时预览</label>
     <span class="spacer"></span>
     <span class="hab-note" id="habHint">拖动蚕卡片到场地即可放入；选中个体后右侧可调位置与朝向。</span>
   </div>
@@ -13767,17 +13768,27 @@ showSplitPreview();
       return;
     }
     refreshTimeline();
-    movable.forEach(a => {
-      if (a.mode === 'drag' || a.mode === 'bench') return;
-      a.mode = 'run';
-      if (a.kind === 'route') { a.u = 0; a.travel = 0; a.silk = []; a.follow = true; }
-      else { a.u = 0; }
-    });
-    habitat.simTime = r.start;
-    const dt = 0.05;
-    const steps = Math.min(24000, Math.round((want - r.start) / dt));
-    for (let i = 0; i < steps; i++) { habitat.simTime += dt; step(dt); }
-    habitat.simTime = want;
+    // r49z-61：同一个目标点被重复 seek（滑条 input 去抖后，change / pointerup 又各来一次）只算一次。
+    // 目标没变时跳过「归零 + 重算」，后面的 u / 右侧读数 / 列表照常刷新，画面不受影响。
+    const __same = (habitat.__seekT === want) && Math.abs(habitat.simTime - want) < 1e-6;
+    habitat.__seekT = want;
+    if (!__same) {
+      movable.forEach(a => {
+        if (a.mode === 'drag' || a.mode === 'bench') return;
+        a.mode = 'run';
+        if (a.kind === 'route') { a.u = 0; a.travel = 0; a.silk = []; a.follow = true; }
+        else { a.u = 0; }
+      });
+      habitat.simTime = r.start;
+      const dt = 0.05;
+      // r49z-61：只有「正在爬的实测蚕」才需要 0.05s 逐帧推进（丝线是累积的）。
+      // 织块进度本来就只由 simTime 求值（step 里写的就是 a.u = unitProgressAt(a, habitat.simTime)），
+      // 场地里没有跑着的蚕时，这两千多步纯属空转：一次拖到 120s 要跑 2400 步 × 每步遍历所有个体。
+      const __needSteps = habitat.agents.some(a => a.kind === 'route' && a.mode === 'run');
+      const steps = __needSteps ? Math.min(24000, Math.round((want - r.start) / dt)) : 0;
+      for (let i = 0; i < steps; i++) { habitat.simTime += dt; step(dt); }
+      habitat.simTime = want;
+    }
     habitat.camDirty = false;
     // 织块一律以最终时段重算，步进过程的累积误差不许留在画面上
     habitat.agents.forEach(a => { if (a.kind === 'weave') a.u = unitProgressAt(a, want); });
@@ -13795,15 +13806,25 @@ showSplitPreview();
     if (!el) return;
     let timer = 0;
     let dragging = false;
-    el.addEventListener('pointerdown', () => { dragging = true; el.dataset.scrubbing = '1'; });
+    // r49z-61：默认「拖动中不重绘」。跳一次时间＝所有织块位图整场重烤（100 块实测 40–215ms），
+    // 拖动时逐格刷新就是每秒几次百毫秒卡顿。关掉后画布停在上一帧，松手那一下立刻出图。
+    const live = document.getElementById('habScrubLive');
+    if (live) {
+      live.checked = !!habitat.scrubLive;
+      live.addEventListener('change', () => { habitat.scrubLive = !!live.checked; });
+    }
+    el.addEventListener('pointerdown', () => { dragging = true; el.dataset.scrubbing = '1'; habitat.__scrubbing = 1; });
     el.addEventListener('input', () => {
       el.dataset.scrubbing = '1';
+      habitat.__scrubbing = 1;
       clearTimeout(timer);
       timer = setTimeout(() => { seekTo(parseFloat(el.value)); }, 140);
     });
     const done = () => {
       clearTimeout(timer);
       dragging = false;
+      habitat.__scrubbing = 0;
+      habitat.__forcePaint = true;
       seekTo(parseFloat(el.value));
       delete el.dataset.scrubbing;
     };
@@ -14260,6 +14281,7 @@ showSplitPreview();
         fe.checked = !!habitat.featherEdit;
         fe.addEventListener('change', () => {
           habitat.featherEdit = !!fe.checked;
+          habitat.__faTap = null;   // r49z-61：关掉再开，不继承 420ms 内的半次点击
           if (!fe.checked) { try { toast('已收起渐隐锚点。再勾上可继续调方向。', 'ok'); } catch (e) {} }
           else { try { toast('拖动孔边那些紫点：往外＝这个方向渐隐更宽；双击某个点＝这个方向归 1。', 'ok'); } catch (e) {} }
         });
@@ -14989,12 +15011,17 @@ showSplitPreview();
     // r49z-25g：真的「没在动」就不画（见 __markInput 处说明）。静止时每 12 帧补一帧，防止别的
     // 合成路径（滚动、切标签、设备缩放）之后画布内容过期。
     const __nowP = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const __forcePaint = !!habitat.__forcePaint;
+    if (__forcePaint) habitat.__forcePaint = false;
     const __anim = habitat.runningClock ||
+      __forcePaint ||
       (__nowP - __lastInputAt < 280) ||
       habitat.agents.some(a => a.flashUntil && a.flashUntil > __nowP);
     __idleTick++;
     const __idleSkip = !__anim && (__idleTick % 12) !== 0;
-    if (habVisible && !__idleSkip && !(__heavyPaint && __paintPhase)) {
+    // r49z-61：拖时间滑条、且没勾「拖动时实时预览」→ 这一帧不重绘（见 bindTimeSlider 里的说明）
+    const __scrubSkip = !!habitat.__scrubbing && !habitat.scrubLive;
+    if (habVisible && !__idleSkip && !__scrubSkip && !(__heavyPaint && __paintPhase)) {
       const __pt0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
       paintMist();
       paintWorld();
@@ -15369,6 +15396,7 @@ showSplitPreview();
             if (tap && tap.sig === sig && (nowT - tap.t) < 420) {
               habitat.__faTap = null;
               habitat.__faResetAt = Date.now();
+              habitat.__faSwipe = 1;   // r49z-61：只吞掉引发归 1 的那一次 dblclick
               const sh = ensureShapeOverride(a, e.ix, e.iy);
               const obj = hit.kind === 'islandFA'
                 ? (sh.islands || [])[hit.i]
@@ -15946,8 +15974,12 @@ showSplitPreview();
     }
   });
 
+  // r49z-60 起：双击锚点＝这个方向归 1，随之而来的 dblclick 不该再触发「收尾画线」。
+  // r49z-61：从「归 1 后 700ms 内一律吞掉」改成「只吞下一次」——原来的时间窗会把紧接着的
+  // 正常双击（双击进另一块编辑、双击封闭轮廓）一起吃掉，表现为点了没反应。
   window.addEventListener('dblclick', (ev) => {
-    if (habitat.__faResetAt && Date.now() - habitat.__faResetAt < 700) {
+    if (habitat.__faSwipe && habitat.__faResetAt && Date.now() - habitat.__faResetAt < 700) {
+      habitat.__faSwipe = 0;
       ev.preventDefault(); ev.stopPropagation();
     }
   }, true);
@@ -21114,6 +21146,7 @@ showSplitPreview();
     }
     if (data.seed != null) habitat.seed = data.seed;
     if (Number.isFinite(data.simTime)) habitat.simTime = data.simTime;
+    habitat.__seekT = null;   // r49z-61：换工程后同一点也要重算
     if (data.shape) {
       habitat.shape = data.shape;
       document.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('active', b.dataset.shape === data.shape));
