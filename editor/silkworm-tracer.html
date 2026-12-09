@@ -4820,6 +4820,13 @@ if (window.parent !== window) {
           <option value="3">关键帧：跟手（3 秒）</option>
           <option value="0">关键帧：全片一个</option>
         </select>
+        <select id="habVidSeg" title="分段导出：按「全局帧号」把整段均分成 N 段，每段单独下载一个 WebM，段与段之间既不重复也不丢帧。三台机器各跑一段就能快三倍，最后用 ffmpeg 拼成一条。默认不分段（行为和以前一样）。">
+          <option value="1" selected>分段：不分段</option>
+          <option value="2">分段：2 段</option>
+          <option value="3">分段：3 段</option>
+          <option value="4">分段：4 段</option>
+          <option value="6">分段：6 段</option>
+        </select>
       </div>
       <label style="display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habVidClip" checked style="flex:0 0 auto"> <span title="剪辑副本：半分辨率、关键帧 3 秒，专门拖时间线挑帧；和成片共用一次渲染">同出剪辑副本（半分辨率）</span></label>
       <p class="hab-note" style="margin:2px 0 0">成片按上面的关键帧档位出（平顺、没有亮度起伏）；剪辑副本单独一份、关键帧密，专门拖时间线挑帧。两份共用一次渲染。</p>
@@ -18019,7 +18026,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-72';
+  window.__habBuild = 'r49z-73';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -19313,7 +19320,7 @@ showSplitPreview();
   }
   // 导出面板：分辨率档、帧数、帧率、编码档位、关键帧、剪辑副本、自定义宽高
   const EXPORT_UI_IDS = ['habLedRes', 'habLedFrames', 'habLedFps', 'habVidRes', 'habVidSec', 'habVidFps',
-    'habVidBit', 'habVidKf', 'habVidClip', 'habVidW', 'habVidH', 'habExportFollow'];
+    'habVidBit', 'habVidKf', 'habVidSeg', 'habVidClip', 'habVidW', 'habVidH', 'habExportFollow'];
   function exportUIState() {
     const out = {};
     EXPORT_UI_IDS.forEach(id => {
@@ -21580,6 +21587,11 @@ showSplitPreview();
   }
 
   async function ledEncodeAllFrames(scene, W, H, fps, total, bit, onProgress, plan) {
+    /* r49z-73：分段导出。total 是「这一段要出几帧」，plan.i0 是这段在整段里的起始全局帧号，
+       plan.spanTotal 是整段总帧数。时间 T 一律按全局帧号算（i0+i)/(spanTotal-1)，所以三段拼回去
+       既不重复也不丢帧（按秒切就会在接缝上多一帧）。段落内部时间戳从 0 起，各段都能独立播放。 */
+    const segI0 = Math.max(0, Math.round((plan && plan.i0) || 0));
+    const spanTotal = Math.max(2, Math.round((plan && plan.spanTotal) || total));
     // VP9 的 level 必须同时跟分辨率、码率匹配（见 vp9LevelsFor），
     // 否则 isConfigSupported 会直接拒，只能退回 VP8（更慢更糊）
     const vp9Levels = vp9LevelsFor(W, H, bit);
@@ -21650,7 +21662,8 @@ showSplitPreview();
       : Math.max(1, Math.round(fps * 20));
 
     for (let i = 0; i < total; i++) {
-      const T = total <= 1 ? 1 : i / (total - 1);
+      const gi = segI0 + i;                       // 全局帧号（分段导出时用来算时间 T）
+      const T = spanTotal <= 1 ? 1 : gi / (spanTotal - 1);
       ledComposeFrame(g, scene, T, false, W, H, cache);
       const frame = new VideoFrame(cv, {
         timestamp: Math.round(i * 1e6 / fps),
@@ -22058,14 +22071,6 @@ showSplitPreview();
         scene.loop = false;
         scene.frames = total;
         const encT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-        const enc = await ledEncodeAllFrames(scene, W, H, fps, total, bit, (done, all) => {
-          const el = ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - encT0) / 1000;
-          const eta = done > 4 ? (el / done) * (all - done) : 0;
-          ledVideoStatus('编码中 ' + Math.round(done / all * 100) + '% · 第 ' + done + '/' + all +
-            ' 帧 · 已用 ' + el.toFixed(0) + ' s' + (eta > 1 ? '，约剩 ' + eta.toFixed(0) + ' s' : '') +
-            '（逐帧编码，画面速度与预览一致，不会掉帧）');
-        }, { keyEvery });
-        if (!enc) throw new Error('浏览器没有可用的 VP9/VP8 编码器');
         const saveBlob = (partsArr, name) => {
           const blob = new Blob(partsArr, { type: 'video/webm' });
           const url = URL.createObjectURL(blob);
@@ -22077,15 +22082,46 @@ showSplitPreview();
           document.body.removeChild(a);
           setTimeout(() => URL.revokeObjectURL(url), 6000);
         };
-        if (fileWriter) {
-          for (const part of enc.parts) await fileWriter.write(part);
-          await fileWriter.close();
+        // r49z-73：分段导出（按全局帧号均分，段间不重不漏）
+        const segEl = document.getElementById('habVidSeg');
+        const segN = Math.max(1, Math.min(12, parseInt(segEl ? segEl.value : '1', 10) || 1));
+        const segProg = (tag) => (done, all) => {
+          const el = ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - encT0) / 1000;
+          const eta = done > 4 ? (el / done) * (all - done) : 0;
+          ledVideoStatus(tag + Math.round(done / all * 100) + '% · 第 ' + done + '/' + all +
+            ' 帧 · 已用 ' + el.toFixed(0) + ' s' + (eta > 1 ? '，约剩 ' + eta.toFixed(0) + ' s' : '') +
+            '（逐帧编码，画面速度与预览一致，不会掉帧）');
+        };
+        let enc = null, segNames = [], segFrames = 0;
+        if (segN > 1) {
+          // 分段只能逐个下载（写盘句柄一次只能存一条），先放掉
+          if (fileWriter) { try { await fileWriter.close(); } catch (e3) { /* 空文件就别管了 */ } fileWriter = null; }
+          const base = Math.floor(total / segN);
+          for (let s = 0; s < segN; s++) {
+            const i0 = s * base;
+            const cnt = (s === segN - 1) ? (total - i0) : base;
+            if (cnt < 2) continue;
+            const one = await ledEncodeAllFrames(scene, W, H, fps, cnt, bit,
+              segProg('第 ' + (s + 1) + '/' + segN + ' 段编码中 '), { keyEvery, i0, spanTotal: total });
+            if (!one) throw new Error('浏览器没有可用的 VP9/VP8 编码器');
+            const nm = outName.replace(/\.webm$/i, '') + '_part' + (s + 1) + 'of' + segN + '.webm';
+            saveBlob(one.parts, nm);
+            segNames.push(nm); segFrames += one.frames; enc = enc || one;
+            await new Promise(r => setTimeout(r, 500));   // 留出逐个落盘的时间，不然浏览器会拦后面的下载
+          }
         } else {
-          saveBlob(enc.parts, outName);
+          enc = await ledEncodeAllFrames(scene, W, H, fps, total, bit, segProg('编码中 '), { keyEvery });
+          if (!enc) throw new Error('浏览器没有可用的 VP9/VP8 编码器');
+          if (fileWriter) {
+            for (const part of enc.parts) await fileWriter.write(part);
+            await fileWriter.close();
+          } else {
+            saveBlob(enc.parts, outName);
+          }
         }
         // 剪辑副本：同一套合成再走一遍（渲染只占很小一部分时间），半分辨率、关键帧 3 秒
         let clipName = '';
-        if (wantClip) {
+        if (wantClip && segN <= 1) {
           ledVideoStatus('成片已出（' + outName + '）。正在出剪辑副本 ' + W2 + '×' + H2 + '…');
           const clip = await ledEncodeAllFrames(scene, W2, H2, fps, total, bit2, (done, all) => {
             ledVideoStatus('剪辑副本编码中 ' + Math.round(done / all * 100) + '% · 第 ' + done + '/' + all + ' 帧');
@@ -22094,6 +22130,14 @@ showSplitPreview();
             clipName = outName.replace(/\.webm$/i, '') + '_clip_' + W2 + 'x' + H2 + '.webm';
             saveBlob(clip.parts, clipName);
           }
+        }
+        if (segN > 1) {
+          ledVideoStatus('已分段导出 ' + segN + ' 段（' + W + '×' + H + ' / ' + fps + ' fps / ' + segFrames + '/' + total +
+            ' 帧全部写入 / ' + mbps + ' Mbps）：' + segNames.join('、') +
+            '。段与段按帧号连续，用 ffmpeg -f concat 拼接即可（顺序按 part1…part' + segN + '）。');
+          toast('已分段导出 ' + segN + ' 个文件：' + segNames.join('、'), 'ok');
+          if (btn) { btn.disabled = false; btn.textContent = '导出视频'; }
+          return;
         }
         ledVideoStatus('已导出 ' + outName + '（' + W + '×' + H + ' / ' + fps + ' fps / ' +
           enc.frames + '/' + total + ' 帧全部写入 / ' + mbps + ' Mbps' +
