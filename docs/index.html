@@ -18019,7 +18019,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-71';
+  window.__habBuild = 'r49z-72';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -21595,9 +21595,12 @@ showSplitPreview();
       } catch (err) { /* 试下一个 */ }
     }
     if (!cfg) return null;
-    // 恒定码率：关键帧不单独「重新压一遍」，画质不会每秒一起伏（那种起伏看着也像卡）
+    // r49z-72：码率控制默认改「恒定」（实测：可变码率下 libvpx 每 ~12 帧才补一次大帧，
+    // 中间那十几帧被压得越来越糊、补帧时细节又突然回来 —— 这就是成片里「一闪一闪」的来源。
+    // 同一段 2240²/60fps/120Mbps 24 帧实测：可变 = 每帧 0.5–80 KB 锯齿增长 + 12 帧一次 190 KB 大帧，
+    // 细节能量 17.805 → 17.868 硬跳；恒定 = 平滑增长、无大帧、细节 17.858 → 17.859 无跳。
     try {
-      const extra2 = { bitrateMode: 'variable' };
+      const extra2 = { bitrateMode: (plan && plan.bitrateMode) || 'constant' };
       const supC = await VideoEncoder.isConfigSupported(Object.assign({}, cfg, extra2));
       if (supC && supC.supported) cfg = supC.config;
     } catch (err) { /* 不支持就保持默认 */ }
@@ -21666,7 +21669,7 @@ showSplitPreview();
     chunks.forEach(c => pushBlock(c.ms, c.data, c.key));
     flushCluster();
     lastMs = chunks.length ? chunks[chunks.length - 1].ms : 0;
-    return { parts, frames: chunks.length, bytes: parts, lastMs };
+    return { parts, frames: chunks.length, bytes: parts, lastMs, codec: info.codec };
   }
 
   /* 通用「逐帧编码」入口：给运动预览等子窗口用。
@@ -21686,7 +21689,8 @@ showSplitPreview();
     }
     if (!cfg) throw new Error('浏览器没有可用的 VP9/VP8 编码器');
     try {
-      const extra2 = { bitrateMode: 'variable' };
+      // r49z-72：与蚕室导出一致，用恒定码率（可变码率会周期性「压糊再补帧」，成片一闪一闪）
+      const extra2 = { bitrateMode: 'constant' };
       const supC = await VideoEncoder.isConfigSupported(Object.assign({}, cfg, extra2));
       if (supC && supC.supported) cfg = supC.config;
     } catch (err) { /* 不支持就保持默认 */ }
