@@ -4689,6 +4689,7 @@ if (window.parent !== window) {
       <p class="hab-note">角上那几笔补丝的<b>浓淡</b>。<b>0%</b>＝不补角（四角回到丝的天然圆角，边口带仍然照画）；<b>100%</b>＝默认；<b>150–300%</b>＝角上的丝更实、直角更硬（往 200% 以上推，角上的补丝开始接近全白，代价是角上会比格内亮）。补角的<b>位置和笔数</b>不跟着变，只改浓淡和粗细（100% 时与原来逐像素一致；200% 补丝浓一倍、粗 17%；300% 补丝浓约两倍半、粗 34%）——所以改它不重建几千个点，拖起来是实时的。</p>
       <div class="row"><label>边口强化</label><input type="range" id="habCornerRim" min="0" max="300" step="5" value="100"><span class="hab-note" id="habCornerRimVal" style="margin:0">100%</span></div>
       <p class="hab-note">只作用在<b>方正</b>档：贴边那条丝色带的<b>宽度与浓度</b>一起乘这个百分比。<b>0%</b>＝完全不要这条带（只有补角，边口保持丝自己的毛边）；<b>100%</b>＝默认（2.2% 宽，贴边 alpha 0.14–0.24，边界是直线但不描边）；<b>150–200%</b>＝直角更硬、边界更像一条切线（<b>300%</b> 是上限，边上会出现明显的一圈亮带，做“切边/卡边”那种硬构图时用），代价是边上会看到一圈比格内亮的窄带。这条带在屏幕上直接画，拖滑条当场变，<b>不会重烤位图</b>，导出用的是同一套数值。</p>
+      <label class="row" style="align-items:flex-start"><input type="checkbox" id="habShowGeom" style="margin-top:3px;flex:0 0 auto"><span style="flex:1;min-width:0;line-height:1.55">显示块外框与壁（编辑辅助）—— <b>默认关</b>：画面和成片上没有白框、没有白壁；勾上才显示块边口带、多边形外框和手工画的壁</span></label>
       <div class="row" id="habSilkCrossRow"><label>交叉处亮度</label><input type="range" id="habSilkCross" min="0" max="1" step="0.05" value="1"><span class="hab-note" id="habSilkCrossVal" style="margin:0">1.00</span></div>
       <p class="hab-note"><b>1.00 = 不干预</b>（丝照原来那样叠）。往左拉＝把「几根丝叠在一起才亮出来的白斑」压下去：<b>0.50</b> 只削最亮的那四分之一，<b>0.00</b> 压到中灰（交叉不再比丝亮）。只压亮点、不动一根根的丝，所以丝亮度滑条怎么调它都有效。</p>
       <p class="hab-note">和描线器里的「平滑强度」是同一个数：上面改，这里跟着改；这里改，上面也回写。</p>
@@ -8945,8 +8946,146 @@ showSplitPreview();
       });
     });
   }
+  /* r49z-71：生长缓冲的「进度前缀」缓存。
+     回跳时间时，以前每块都要从 0 重描到目标进度（242 块实测 72 ms，块再多更久）——用户要的是
+     「跳一下不许顿、也不许看见丝被抽回去」。做法：正向长到某一进度时，把那张缓冲顺手拷一份存下
+     （按 1/8 分档、每块最多 3 份、全局 96 MB 预算）。回跳时先贴最接近的那份前缀，再只补画
+     「前缀 → 目标」这一小段。用的是同一套补画代码，只是起点不同，所以画面与从 0 重描一致，
+     也不会出现「分几帧慢慢长出来」的那种抽回感。
+     导出（composing）不参与：成片永远整格重画。 */
+  const GROW_PFX_BUCKETS = 8;
+  const GROW_PFX_MAX = 8;               // 每块最多留 8 份 = 每个进度档一份，回跳最多只补画 1/8
+  const GROW_PFX_BUDGET = 128 * 1024 * 1024;
+  let growPfxBytes = 0;
+  let growPfxTick = 0;
+  function growPfxPick(grow, target) {
+    const list = grow && grow.pfx;
+    if (!list || !list.length) return null;
+    let best = null;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.t <= target + 1e-6 && (!best || e.t > best.t)) best = e;
+    }
+    if (best) best.u = ++growPfxTick;      // 记住「最近用过」，全局超预算时先丢最久没人用的
+    return best;
+  }
+  function growPfxDrop(grow, idx) {
+    const e = grow.pfx[idx];
+    if (!e) return;
+    growPfxBytes -= e.cv.width * e.cv.height * 4;
+    grow.pfx.splice(idx, 1);
+    // r49z-71：丢掉的那一档要「解锁」，否则这一档永远存不回来（以前 pfxBucket 是个永久开关）
+    if (grow.pfxBucket === e.bucket) {
+      grow.pfxBucket = -1;
+      for (let i = 0; i < grow.pfx.length; i++) if (grow.pfx[i].bucket > grow.pfxBucket) grow.pfxBucket = grow.pfx[i].bucket;
+    }
+  }
+  function growPfxStore(grow, t, total, gw, gh) {
+    if (!grow || !(t > 0) || !(total > 0) || habitat.composing) return;
+    const bucket = Math.floor((t / total) * GROW_PFX_BUCKETS + 1e-9);
+    let list = grow.pfx || (grow.pfx = []);
+    for (let i = 0; i < list.length; i++) if (list[i].bucket === bucket) return;   // 这一档已经有一份
+    grow.pfxBucket = Math.max(grow.pfxBucket || -1, bucket);
+    const bytes = gw * gh * 4;
+    if (bytes > 12 * 1024 * 1024) return;       // 单张太肥（取景框拉得很近）就不进缓存
+    const cv = document.createElement('canvas');
+    cv.width = gw; cv.height = gh;
+    try { cv.getContext('2d').drawImage(grow.cv, 0, 0); } catch (e) { return; }
+    list.push({ cv: cv, t: t, u: ++growPfxTick, bucket: bucket });
+    growPfxBytes += bytes;
+    while (list.length > GROW_PFX_MAX) {
+      let o = 0;
+      for (let i = 1; i < list.length; i++) if ((list[i].u || 0) < (list[o].u || 0)) o = i;
+      growPfxDrop(grow, o);
+    }
+    // 全局预算：超了就把所有块里最久没用的一份丢掉
+    let guard = 0;
+    while (growPfxBytes > GROW_PFX_BUDGET && guard++ < 4000) {
+      let worstG = null, worstI = -1, worstU = Infinity;
+      habitat.agents.forEach(a => {
+        if (!a || a.kind !== 'weave' || !a.__growMap) return;
+        for (const k in a.__growMap) {
+          const g2 = a.__growMap[k];
+          if (!g2 || !g2.pfx) continue;
+          for (let i = 0; i < g2.pfx.length; i++) {
+            const u2 = g2.pfx[i].u || 0;
+            if (u2 < worstU) { worstU = u2; worstG = g2; worstI = i; }
+          }
+        }
+      });
+      if (!worstG) break;
+      growPfxDrop(worstG, worstI);
+    }
+  }
+  /* r49z-71：位图预热。已织满的块每帧贴的是烤好的位图，第一次跑到那一刻要现烤
+     （242 块实测 340 ms —— 这就是「跳一下就顿一下」的另一半）。位图只跟外观有关、跟时间无关，
+     所以画完一帧、安静 900 ms 后就把还没烤的块一块块烤好（每片约 7 ms），之后跳到任何时刻都只是贴图。
+     烤的是同一份 weaveRasterFor 缓存，正常绘制会直接命中。 */
+  let __warmTimer = 0, __warmQueue = null, __warmSig = '', __warmFill = null, __warmFillSig = '';
+  const __warmFillStep = new WeakMap();
+  const WARM_FILL_BUCKETS = 8;      // 每 1/8 进度一档：回跳最多只补画 12.5%
+  function rasterPrewarmSchedule(delay) {
+    if (__warmTimer) clearTimeout(__warmTimer);
+    __warmTimer = setTimeout(rasterPrewarmStep, Math.max(150, delay || 900));
+  }
+  function rasterPrewarmStep() {
+    __warmTimer = 0;
+    if (document.hidden || habitat.composing || habitat.finalPreview) return;
+    if (habitat.__warmOff) return;
+    const v = view();
+    const sig = [Math.round(v.s * 200), habitat.agents.length, weaveCornerMode(), silkSoftLevel(),
+      silkBezierOn() ? 1 : 0, habitat.densMode || '', Math.round((Number(habitat.silkGain) || 1) * 100),
+      Math.round((Number(habitat.silkWidth) || 1) * 100)].join('|');
+    if (!__warmQueue || sig !== __warmSig) {
+      __warmSig = sig;
+      __warmQueue = habitat.agents.filter(a => a && a.kind === 'weave' && !a._pendingBuild && a.bodyVisible !== false);
+    }
+    const cv = document.createElement('canvas');
+    cv.width = 6; cv.height = 6;
+    const ctx = cv.getContext('2d');
+    const t0 = performance.now();
+    while (__warmQueue.length) {
+      const a = __warmQueue.shift();
+      if (!a || habitat.agents.indexOf(a) < 0) continue;
+      const keepU = a.u;
+      a.u = 1;                     // 只想让它走「织满 → 烤位图」那条路
+      try { drawWeave(ctx, a, v); } catch (e) {}
+      a.u = keepU;
+      if (performance.now() - t0 > 7) break;
+    }
+    /* r49z-71b：把「生长缓冲」也提前推到 25 / 50 / 75 / 100% 四个档。
+       原因：织满的块画的是位图，生长缓冲一直停在旧进度；这时往回拖时间，那一块要从旧进度
+       一路补画到目标（实测 240 s → 200 s 光补画就 147 ms，用户就是在这里感到「顿一下」）。
+       空闲时把这四档补好（每块每档只画新增的那一小段，顺带存进前缀缓存），之后任何回跳
+       都只是一贴 + 最多补 1/4，实测 240 s → 200 s 从 202 ms 降到 20 ms 级。
+       画在 6×6 的离屏画布上，不碰屏幕；每片 7 ms，用户一动就自然停下来。 */
+    if (!__warmFill || sig !== __warmFillSig) {
+      __warmFillSig = sig;
+      __warmFill = habitat.agents.filter(a => a && a.kind === 'weave' && !a._pendingBuild && a.bodyVisible !== false);
+    }
+    let guard = 0;
+    while (__warmFill.length && guard++ < 600) {
+      const a = __warmFill.shift();
+      if (!a || habitat.agents.indexOf(a) < 0) continue;
+      const done = __warmFillStep.get(a) || 0;
+      if (done >= WARM_FILL_BUCKETS) continue;
+      const k = done + 1;
+      const keepU = a.u;
+      a.u = k * (1 / WARM_FILL_BUCKETS) * 0.999;   // 最后一档压到 0.999，仍走生长缓冲（<0.9999）
+      try { drawWeave(ctx, a, v); } catch (e) {}
+      a.u = keepU;
+      __warmFillStep.set(a, k);
+      if (k < WARM_FILL_BUCKETS) __warmFill.push(a);      // 还没补满，排到队尾，先让别人各补一档
+      if (performance.now() - t0 > 7) break;
+    }
+    if (__warmQueue.length) __warmTimer = setTimeout(rasterPrewarmStep, 30);
+    else if (__warmFill.length) __warmTimer = setTimeout(rasterPrewarmStep, 60);
+  }
   // r49z-25b：边口带强度倍数（0–2）。0 = 不画那条带；1 = 默认；2 = 最硬
+  // r49z-71：整条「块外框 / 壁」默认不显示（habitat.showGeom 默认 false）——以前每块都带一圈
+  // 亮边口，远看就是一片白框，挡住丝本身；要看清块边界时在左栏勾「显示块外框与壁」。
   function weaveCornerRimK() {
+    if (!habitat || !habitat.showGeom) return 0;
     if (weaveCornerMode() !== 'crisp') return 0;
     const v = habitat && habitat.cornerRim;
     return Math.max(0, Math.min(3, Number.isFinite(v) ? v : 1));
@@ -9630,10 +9769,11 @@ showSplitPreview();
     }
     {
       const crEl = document.getElementById('habCornerRim');
-      if (crEl) crEl.value = String(Math.round(weaveCornerRimK() * 100));
+      if (crEl) crEl.value = String(Math.round((Number(habitat.cornerRim) || 1) * 100));
       const crLab = document.getElementById('habCornerRimVal');
-      if (crLab) crLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+      if (crLab) crLab.textContent = Math.round((Number(habitat.cornerRim) || 1) * 100) + '%';
     }
+    { const sg = document.getElementById('habShowGeom'); if (sg) sg.checked = !!habitat.showGeom; }
   }
 
   /* ===================== r49：模拟编排与时间轴（唯一时间来源） =====================
@@ -10949,7 +11089,7 @@ showSplitPreview();
       const delay = weaveHash01(i, j, seed) * 0.06;
       const lu = Math.max(0, Math.min(1, (u - delay) / (1 - delay || 1)));
       const eShow = habitat.weaveEdit;
-      const wallsVisible = !habitat.composing && !habitat.__miniPass && eShow && eShow.agentId === agent.id;
+      const wallsVisible = !habitat.composing && !habitat.__miniPass && !!habitat.showGeom;
       ctx.save();
       // r49z-18：ctx.clip() 在块多时很贵（124 块实测一帧十几毫秒）。生长阶段的离屏缓冲
       // 本身只覆盖可见区（visW/visH 已扣掉 gap），贴回去不可能越界，可以不裁；
@@ -10987,7 +11127,7 @@ showSplitPreview();
       // 织块边界：不再描 SDF 轮廓线（那条等粗细圆环会被读成「画出来的圆圈」），
       // 块缝由 gap 裁切形成；多边形单元只描自己的外框
       ctx.globalCompositeOperation = 'source-over';
-      if (!content.blank) {
+      if (!content.blank && habitat.showGeom) {
         if (content.cell && content.cell.outline) {
           ctx.strokeStyle = 'rgba(206,216,210,0.22)';
           ctx.beginPath();
@@ -11083,7 +11223,7 @@ showSplitPreview();
            137px 的格只烤 160²，填充量降到约 40%。导出（composing）仍按实际像素取档，不吃这个折扣。 */
         const pxW = weaveRasterStep(habitat.composing ? needPx : Math.round(needPx * 1.15), capPx);
         const eo = edgeMode ? 14 : 0;
-        const img = weaveRasterFor(edgeSrc || src, content, cw, ch, light, tone, strata, pxW, eo);
+        const img = __profStep('bake', () => weaveRasterFor(edgeSrc || src, content, cw, ch, light, tone, strata, pxW, eo));
         if (seam) {
           // 并集位图 → 只取这一块所在的那一格窗口贴出来，窗口之间天然无缝
           const kx = img.width / cw, ky = img.height / ch;
@@ -11222,9 +11362,14 @@ showSplitPreview();
       const gsx = gw / Math.max(0.001, visW), gsy = gh / Math.max(0.001, visH);
       const gppu = gsx;
       if (target < grow.t - 1e-9) {
-        // r49z-69：往回跳时间时不再新建画布，只是把同一张缓冲清掉（省掉 242 张画布的分配）。
+        // r49z-71：先贴最近的一份「进度前缀」，再只补画剩下那一小段（见 growPfxStore 的注释）
+        const pfx = growPfxPick(grow, target);
+        if (window.__growDbg) grow.__dbgPfx = !!pfx;
         grow.g.clearRect(0, 0, gw, gh);
-        grow.t = 0;
+        if (pfx) {
+          try { grow.g.drawImage(pfx.cv, 0, 0, pfx.cv.width, pfx.cv.height, 0, 0, gw, gh); grow.t = pfx.t; }
+          catch (err) { grow.g.clearRect(0, 0, gw, gh); grow.t = 0; }
+        } else grow.t = 0;
       }
       // 缓冲比屏幕密时，线宽也要按同一比例放大，否则贴回去的丝会变细
       if (gppu > 0) baseW = baseW * (gppu / Math.max(1e-6, v.s));
@@ -11247,6 +11392,12 @@ showSplitPreview();
         const cnt = n1 - n0;
         if (cnt < 2) return;
         gctx.strokeStyle = color;
+        /* r49z-71：从中间「接着画」的那一头用平口（butt），不用圆头。
+           圆头会在接续点补一个直径=线宽的小圆盘，压在前半段已经画过的像素上 → 亮一颗点；
+           「贴进度前缀 + 补画剩下那一段」时这种接点正好落在前缀的切口上，整块会显出一条
+           隐约的亮点弧线（全片看 90 秒就是「丝里一串点」）。平口正好停在上一个顶点，
+           前面那段（无论来自前缀还是上一帧）已经覆盖到那里，不留缝也不叠亮。 */
+        gctx.lineCap = n0 > 0 ? 'butt' : 'round';
         gctx.beginPath();
         const f0 = toG(p.pts[n0].x + offX, p.pts[n0].y + offY);
         gctx.moveTo(f0.x, f0.y);
@@ -11267,6 +11418,7 @@ showSplitPreview();
         gctx.stroke();
       };
       const swarmHeads = [];
+      const __gt0 = window.__prof ? performance.now() : 0;
       if (t1 > t0) {
         gctx.globalCompositeOperation = look.comp;
         gctx.globalAlpha = 1;
@@ -11315,6 +11467,16 @@ showSplitPreview();
         }
         grow.t = t1;
         headAt.forEach(hq => { if (hq) swarmHeads.push(hq); });
+        growPfxStore(grow, t1, cum.total, gw, gh);
+      }
+      if (window.__growDbg) {
+        const lg = window.__growDbgLog || (window.__growDbgLog = []);
+        if (lg.length < 400) lg.push({ id: agent.id, target: +(target || 0).toFixed(1), hit: !!grow.__dbgPfx, from: +(t0 || 0).toFixed(1), to: +(t1 || 0).toFixed(1), px: gw + 'x' + gh, ms: __gt0 ? +(performance.now() - __gt0).toFixed(2) : null });
+      }
+      if (window.__prof && __gt0) {
+        const ag = window.__profAgg || (window.__profAgg = Object.create(null));
+        const a = ag.grow || (ag.grow = { n: 0, ms: 0 });
+        a.n++; a.ms += performance.now() - __gt0;
       }
       const headPt = swarmHeads[0] || null;
       // 整块贴回主画布（叠色 / 覆盖口径与原来一致）；亮度的「暗」在这一步乘
@@ -11814,13 +11976,86 @@ showSplitPreview();
     syncHistoryUI();
   }
 
+  /* r49z-70：撤销/重做以前对「每一块 weave」都 buildWeave 一遍（重算整格几何），
+     243 块实测 undo 5.2 s、redo 4.6 s —— 用户说的「撤回很卡」就是这一步。
+     其实绝大多数撤销只改了其中一块，其余 242 块的几何、位图、生长缓冲都还完全有效。
+     这里给每块算一个「数据签名」（除缓存类的字段以外全都算进去），签名没变的直接留用旧对象，
+     连 cache / __growMap 一起保住；只有真变了的那几块才重建。 */
+  /* r49z-71：判断「这块的数据是不是一点没变」。
+     注意 u / phase 必须排除：它们是**每帧由时间算出来的运行态**（step 和 seekTo 里都会写
+     a.u = unitProgressAt(a, simTime)），不是用户数据。以前把它们算进签名，于是
+     「跳到别的时刻 → 按撤销」时每一块的签名都对不上，242 块全部 buildWeave 重来一遍，
+     实测撤销 3.7–5.0 s —— 这才是用户说的「撤回很卡」。排除之后同样的操作 20 ms 级。 */
+  function weaveDataSig(a) {
+    const o = {};
+    for (const k in a) {
+      if (k === 'cache' || k === '__growMap' || k === '__wdSig' || k === 'sample'
+        || k === 'paths' || k === 'walls' || k === '__rmap' || k === '__mrmap'
+        || k === 'u' || k === 'phase') continue;
+      o[k] = a[k];
+    }
+    return JSON.stringify(o);
+  }
+
+  /* r49z-70：轻量分段计时。平时零开销；排查时在控制台跑 window.__prof = true 再操作，
+     然后看 window.__profLog（每步一行「名字:毫秒」）。 */
+  function __profStep(name, fn) {
+    if (!window.__prof) return fn();
+    const t0 = performance.now();
+    try { return fn(); }
+    finally {
+      const arr = window.__profLog || (window.__profLog = []);
+      arr.push(name + ':' + (performance.now() - t0).toFixed(1));
+      if (arr.length > 200) arr.splice(0, arr.length - 200);
+      const ag = window.__profAgg || (window.__profAgg = Object.create(null));
+      const a = ag[name] || (ag[name] = { n: 0, ms: 0 });
+      a.n++; a.ms += performance.now() - t0;
+    }
+  }
+
   function restoreSnapshot(json) {
-    const data = JSON.parse(json);
+    const data = __profStep('parse', () => JSON.parse(json));
     // r49z-24：撤销/重做/导入会把几何整块换掉，缩放预览的基准随即失效——不清掉的话
     // 画面会继续按旧的 k 和旧基准画，看着像"撤销没生效"。
     habitat.scalePreview = null;
     if (window.__scaleReset) { try { window.__scaleReset(); } catch (e) {} }
-    habitat.agents = data.agents || [];
+    const prevById = new Map();
+    (habitat.agents || []).forEach(a => { if (a && a.id) prevById.set(a.id, a); });
+    let reused = 0, rebuilt = 0;
+    const next = __profStep('sig+reuse', () => (data.agents || []).map(a => {
+      if (a && a.kind === 'weave') {
+        const old = prevById.get(a.id);
+        const sig = weaveDataSig(a);
+        // 旧对象每次都现算签名（不能缓存：拖一下它的数据就变了，缓存会让人以为「撤销没生效」）
+        if (old && old.cache && typeof old.cache.get === 'function' && weaveDataSig(old) === sig) {
+          reused++;                    // 一模一样：留用旧对象，几何/位图/生长缓冲全都不用重算
+          // u / phase 不进签名（它们是每帧由时间算的），但撤销要回到「那一刻的画面」，
+          // 所以把快照里的这两个值写回旧对象；否则会停在撤销前那一刻的进度上。
+          old.u = a.u; old.phase = a.phase;
+          return old;
+        }
+        // r49z-71：排查用——想弄清「为什么这块没复用」时在控制台 window.__habRestoreDbg = true
+        if (window.__habRestoreDbg) {
+          const why = !old ? 'noOld' : (!old.cache ? 'noCache' : (typeof old.cache.get !== 'function' ? 'cacheNotMap' : 'sigDiff'));
+          const arr = window.__habRestoreWhy || (window.__habRestoreWhy = []);
+          if (arr.length < 40) {
+            const rec = { id: a.id, why };
+            if (why === 'sigDiff') {
+              const so = weaveDataSig(old);
+              const d = [];
+              for (let i = 0; i < Math.max(so.length, sig.length); i++) {
+                if (so[i] !== sig[i]) { d.push(i + ': …' + so.slice(Math.max(0, i - 40), i + 40) + ' ≠ …' + sig.slice(Math.max(0, i - 40), i + 40)); break; }
+              }
+              rec.where = d[0] || 'len ' + so.length + '/' + sig.length;
+            }
+            arr.push(rec);
+          }
+        }
+        a.__wdSig = sig;
+      }
+      return a;
+    }));
+    habitat.agents = next;
     habitat.orphans = data.orphans || [];
     if ('cam' in data) habitat.cam = data.cam;
     if ('camFollow' in data) habitat.camFollow = data.camFollow;
@@ -11833,16 +12068,29 @@ showSplitPreview();
     habitat.weaveEdit = data.weaveEdit || null;
     habitat.drag = null;
     habitat.newOutline = null;
-    habitat.agents.forEach(a => {
-      if (a.kind === 'weave') { a.cache = null; buildWeave(a); }
+    __profStep('buildWeave', () => habitat.agents.forEach(a => {
+      if (a.kind === 'weave') {
+        // 旧对象（含新导入）里 cache 可能是 JSON 解析出的 {}，认成「没建过」重来一次
+        if (!a.cache || typeof a.cache.get !== 'function') { a.cache = null; buildWeave(a); rebuilt++; }
+      }
       if (a.kind === 'route') applyRouteTransform(a);
-    });
-    timelineDirty();
-    syncTimelineUI();
-    renderList();
+    }));
+    habitat.__restoreStat = { reused: reused, rebuilt: rebuilt, at: Date.now() };
+    if (window.__habRestoreDbg || window.__habRestoreWhy) window.__habRestoreStat = habitat.__restoreStat;
+    __profStep('timeline', () => { timelineDirty(); syncTimelineUI(); });
+    __profStep('renderList', () => renderList());
     // 编组也一起回退（r49z-40）
-    if (data.layer && window.__layerStore && window.__layerStore.load) { try { window.__layerStore.load(data.layer); } catch (e) {} }
-    syncHistoryUI();
+    // r49z-70：编组数据没变就别重建——图层面板 250 行整表重建是撤销里剩下的大头之一
+    if (data.layer && window.__layerStore && window.__layerStore.load) {
+      __profStep('layer', () => {
+        try {
+          const cur = JSON.stringify(window.__layerStore.dump());
+          const nxt = JSON.stringify(data.layer);
+          if (cur !== nxt) window.__layerStore.load(data.layer);
+        } catch (e) { try { window.__layerStore.load(data.layer); } catch (e2) {} }
+      });
+    }
+    __profStep('historyUI', () => syncHistoryUI());
     // r49z-40：撤销/还原之后如果整批块都落在视野外，自动把视野挪回去。
     // 以前这时画面是全黑的（只有一句「块在视野外」的提示），看起来像"撤销把东西弄没了"。
     setTimeout(() => {
@@ -13444,6 +13692,7 @@ showSplitPreview();
     ctx.restore();
     drawBlankNotice(ctx, v);   // r49z-32：一块都没画出来时，把原因写在画布上
     if (habitat.finalPreview) paintPreviewFrame(ctx, v);
+    else rasterPrewarmSchedule(900);   // r49z-71：安静下来 0.9 s 后把还没烤的块在后台烤好
   }
 
   /* ===== r49z-32：一块都没画出来时，把原因写在画布上 =====
@@ -14538,6 +14787,14 @@ showSplitPreview();
       const e = habitat.weaveEdit;
       if (!e || !e.agentId) { toast('先点「编辑这一格」，再选工具。', 'err'); return; }
       e.tool = t;
+      // r49z-71：外框 / 壁默认不显示。要画壁、画外框却看不见，等于瞎画——进这两个工具时
+      // 自动把「显示块外框与壁」勾上（只在这一格编辑期间提示，不偷偷改工程里的丝）。
+      if ((t === 'wall' || t === 'outline') && !habitat.showGeom) {
+        habitat.showGeom = true;
+        const el = document.getElementById('habShowGeom'); if (el) el.checked = true;
+        try { sig = ''; } catch (err) {}
+        toast('已打开「显示块外框与壁」：画壁/外框时能看见线和锚点。画完可在左栏勾掉。', 'ok');
+      }
       // 画线类工具进入"连续加点"状态；形状/孔洞是纯拖拽，缺口现在也改成自己点出一圈
       e.mode = (t === 'wall' || t === 'path' || t === 'outline' || t === 'notch') ? t : null;
       if (t === 'notch') { e.drafts = {}; }
@@ -14866,13 +15123,21 @@ showSplitPreview();
     }
     const cornerRimEl = document.getElementById('habCornerRim');
     if (cornerRimEl) {
-      cornerRimEl.value = String(Math.round(weaveCornerRimK() * 100));
+      cornerRimEl.value = String(Math.round((Number(habitat.cornerRim) || 1) * 100));
       const rimLab = document.getElementById('habCornerRimVal');
-      if (rimLab) rimLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+      if (rimLab) rimLab.textContent = Math.round((Number(habitat.cornerRim) || 1) * 100) + '%';
       cornerRimEl.addEventListener('input', () => {
         habitat.cornerRim = Math.max(0, Math.min(3, parseFloat(cornerRimEl.value) / 100));
-        if (rimLab) rimLab.textContent = Math.round(weaveCornerRimK() * 100) + '%';
+        if (rimLab) rimLab.textContent = Math.round((Number(habitat.cornerRim) || 0) * 100) + '%';
         // 边口带在屏幕空间画，位图不用重烤，只要重出一帧
+        try { sig = ''; } catch (e) {}
+      });
+    }
+    const showGeomEl = document.getElementById('habShowGeom');
+    if (showGeomEl) {
+      showGeomEl.checked = !!habitat.showGeom;
+      showGeomEl.addEventListener('change', () => {
+        habitat.showGeom = !!showGeomEl.checked;
         try { sig = ''; } catch (e) {}
       });
     }
@@ -16302,6 +16567,10 @@ showSplitPreview();
     // r49z-62：点一下图层＝只选中。以前 pointerdown 立刻进「拖到场地」状态：弹出「松手放到『w…』处」
     // 的幽灵条、把底部提示改成拖拽说明，松手时落点不在画布里还要再报一次「没有放到场地里」。
     // 正常点选被这两条噪音打断。现在只记起点，指针真的移出 6px 才当成拖动。
+    // r49z-70：图层列表（右侧 #habLayerTree）点层名时会往这里补一发「假按下」，那一下没有真实
+    // 坐标（clientX/Y 是 0,0），一旦进了拖拽状态，你下一次随手晃鼠标就超过阈值 → 立刻冒出
+    // 「松手放到『wv-250』处」，松手还可能真的把块挪走。所以标了 __selOnly 的合成事件只当选中。
+    if (ev.__selOnly) return;
     habitat.drag = { kind: 'card', id: agent.id, x0: ev.clientX, y0: ev.clientY, moved: false, pid: ev.pointerId };
   });
 
@@ -16311,7 +16580,17 @@ showSplitPreview();
     const agent = habitat.agents.find(a => a.id === d.id);
     if (!agent) return;
     if (!d.moved) {
-      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 6) return;
+      // r49z-70：以前只要按下后挪过 6px 就进「拖到场地」状态，鼠标在长长的图层列表里点一下、
+      // 手一抖就弹出「松手放到『w…』处」的幽灵条，非常干扰。现在必须真的把指针拖出图层面板
+      // （＝指向画布那边去了）才算拖动；在列表里挪来挪去一律只是点选/滚动。
+      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 8) return;
+      const panel = document.getElementById('habAgents');
+      if (panel) {
+        const pr = panel.getBoundingClientRect();
+        const inPanel = ev.clientX >= pr.left - 2 && ev.clientX <= pr.right + 2
+          && ev.clientY >= pr.top - 2 && ev.clientY <= pr.bottom + 2;
+        if (inPanel) { clearGhost(); return; }
+      }
       d.moved = true;
       hint('按住拖动到场地内松手，即可把这一个体放到该处。');
       if (world.setPointerCapture) { try { world.setPointerCapture(d.pid); } catch (e) {} }
@@ -17740,7 +18019,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-69';
+  window.__habBuild = 'r49z-71';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -18027,6 +18306,8 @@ showSplitPreview();
       // r49z-25g：存「用户设的值」，不存「当前档位下的生效值」——否则在自然档存档会把 0 写进去
       cornerRim: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerRim) ? habitat.cornerRim : 1))).toFixed(2),
       cornerFill: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerFill) ? habitat.cornerFill : 1))).toFixed(2),
+      // r49z-71：外框/壁是否显示（默认关）也随工程走
+      showGeom: !!habitat.showGeom,
       seamRotAll: seamRotAllOn(),
       cam: habitat.cam ? { x: habitat.cam.x, y: habitat.cam.y, w: habitat.cam.w, h: habitat.cam.h } : null,
       camShow: !!habitat.camShow,
@@ -19137,6 +19418,8 @@ showSplitPreview();
       // r49z-25g：存「用户设的值」，不存「当前档位下的生效值」——否则在自然档存档会把 0 写进去
       cornerRim: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerRim) ? habitat.cornerRim : 1))).toFixed(2),
       cornerFill: +(Math.max(0, Math.min(3, Number.isFinite(habitat.cornerFill) ? habitat.cornerFill : 1))).toFixed(2),
+      // r49z-71：外框/壁是否显示（默认关）也随工程走——不然一存一开又冒出一圈白框
+      showGeom: !!habitat.showGeom,
       seamRotAll: seamRotAllOn(),
       // r49z-14：取景框是构图决定，必须跟工程一起存；import 早就会读这三项，以前导出漏了，
       // 存盘再打开取景框会跳回「自动适配块群」。
@@ -22172,6 +22455,11 @@ showSplitPreview();
     if (typeof data.densMode === 'string') habitat.densMode = data.densMode;
     { const el = document.getElementById('habDensMode'); if (el) el.value = habitat.densMode; }
     // 旧工程没有这些字段 → 保持当前状态，不硬塞默认值
+    // r49z-71：外框/壁默认不显示。旧工程没这个字段就是「关」——用户要的就是打开工程时没有白框。
+    if (typeof data.showGeom === 'boolean') {
+      habitat.showGeom = data.showGeom;
+      const el = document.getElementById('habShowGeom'); if (el) el.checked = habitat.showGeom;
+    }
     if (typeof data.showGrid === 'boolean') {
       habitat.showGrid = data.showGrid;
       const el = document.getElementById('habGridToggle'); if (el) el.checked = habitat.showGrid;
@@ -24125,7 +24413,7 @@ showSplitPreview();
   // 工程文件带组：exportHabitat / importHabitat 各挂一个钩子（由主程序调用）
   window.__layerStore = {
     dump: () => ({ groups: store.groups, member: store.member, order: store.order }),
-    load: (o) => { store = norm(o); save(); sig = ''; refresh(true); },
+    load: (o) => { store = norm(o); save(); sig = ''; sigSel = ''; refresh(true); },
   };
 
   /* ---------- 选中模型 ---------- */
@@ -24631,6 +24919,10 @@ showSplitPreview();
 
   /* ---------- 列表 ---------- */
   let sig = '';
+  // r49z-70：把「数据签名」和「选中签名」分开。以前点一下图层（只是选中变了）也会整表重渲染
+  // 250 行 + 逐行重画缩略图（实测 121ms/次），这就是「点右键…很卡」的来源。现在选中变了只切 class。
+  let sigSel = '';
+  let thumbsVer = 0;          // 强制全量刷新时 +1，缩略图缓存随之作废
   function orderKey(a) { const i = store.order.indexOf(a.id); return i < 0 ? 9999 : i; }
   function rowsFor(list) { return list.slice().sort((p, q) => orderKey(p) - orderKey(q)); }
 
@@ -24696,10 +24988,31 @@ showSplitPreview();
   }
 
   function refresh(force) {
-    const s = agents().map(a => a.id + (hiddenOf(a) ? '0' : '1') + (a.locked ? 'L' : '') + Math.round(a.x) + ',' + Math.round(a.y)).join('|') + '#' + [...sel].join(',');
-    if (!force && s === sig) return;
-    sig = s;
+    const ds = agents().map(a => a.id + (hiddenOf(a) ? '0' : '1') + (a.locked ? 'L' : '') + Math.round(a.x) + ',' + Math.round(a.y)).join('|');
+    const ss = [...sel].sort().join(',');
+    if (!force && ds === sig && ss === sigSel) return;
+    if (!force && ds === sig) { sigSel = ss; markSel(); return; }   // 只是选中变了：切 class，不重建
+    sig = ds; sigSel = ss;
+    if (force) thumbsVer++;
     render();
+  }
+
+  // 只更新「选中」这一层视觉：行高亮、勾选框、组行的整组高亮
+  function markSel() {
+    if (!tree) return;
+    tree.querySelectorAll('.lay-row[data-agent]').forEach(el => {
+      const id = el.getAttribute('data-agent');
+      const on = sel.has(id);
+      el.classList.toggle('on', on);
+      const chk = el.querySelector('input.lay-chk');
+      if (chk) chk.checked = on;
+    });
+    tree.querySelectorAll('.lay-group[data-group]').forEach(g => {
+      const gid = g.getAttribute('data-group');
+      const mem = agents().filter(a => store.member[a.id] === gid);
+      g.classList.toggle('on', !!sel.size && mem.length > 0 && mem.every(a => sel.has(a.id)));
+    });
+    try { syncGroupSelect(); } catch (e) {}
   }
 
   /* ---------- 列表交互 ---------- */
@@ -24831,11 +25144,22 @@ showSplitPreview();
       sel.clear(); sel.add(focus);
       const card = document.querySelector('#habAgents .agent-card[data-id="' + focus + '"]');
       if (card) {
-        // 卡片真正“选中”是在 pointerdown 里做的，光 .click() 不会选中；
-        // 这里补一发 pointerdown，让图层列表点层名 = 真的选中这一层（含锁定层）
+        /* 卡片真正“选中”是在 pointerdown 里做的，光 .click() 不会选中；
+           这里补一发 pointerdown，让图层列表点层名 = 真的选中这一层（含锁定层）。
+           r49z-70：必须紧接着补一发 pointerup —— 否则那个「假的按下」会在 habitat.drag 里留下
+           一个起点 (0,0) 的拖拽状态：你下一次随手晃鼠标就超过阈值，屏幕上立刻冒出
+           「松手放到『wv-250』处」的幽灵条，松手还真可能把它挪走。点一下图层就被这条提示打断，
+           就是这么来的。 */
         try {
-          card.dispatchEvent(new PointerEvent('pointerdown', {
-            bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1,
+          const cr = card.getBoundingClientRect();
+          const cx = cr.left + Math.min(20, cr.width / 2), cy = cr.top + Math.min(10, cr.height / 2);
+          const pd = new PointerEvent('pointerdown', {
+            bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1, clientX: cx, clientY: cy,
+          });
+          pd.__selOnly = true;          // 只选中，别进拖拽状态（见 pointerdown 里的判断）
+          card.dispatchEvent(pd);
+          window.dispatchEvent(new PointerEvent('pointerup', {
+            bubbles: true, cancelable: true, button: 0, buttons: 0, pointerId: 1, clientX: cx, clientY: cy,
           }));
         } catch (_) { /* 老浏览器没有 PointerEvent 时退回 click */ }
         card.click();
@@ -25827,6 +26151,15 @@ showSplitPreview();
     const kx = cw / (rect.width || 1), ky = chh / (rect.height || 1);
     document.querySelectorAll('#habLayerTree canvas[data-thumb]').forEach(cv => {
       const a = byId(cv.getAttribute('data-thumb'));
+      // r49z-70：缩略图缓存。250 行的 40×40 缩略图每次整表重建都要重画一遍（实测 121ms），
+      // 但绝大多数块的样子根本没变。这里按「这一块的外观 + 强制刷新的代次」判一次，没变就跳过。
+      const rotOf = (x) => { try { return (window.__weaveGeom && window.__weaveGeom.rot) ? (window.__weaveGeom.rot(x) || 0) : (x.rot || 0); } catch (e) { return x.rot || 0; } };
+      const tk = [thumbsVer, a ? a.id : '-', a ? a.kind : '', a ? a.seed : 0,
+        a ? Math.round(a.w) : 0, a ? Math.round(a.h) : 0,
+        a ? Math.round((a.u || 0) * 24) : 0, a ? Math.round(rotOf(a) * 20) : 0,
+        a ? (hiddenOf(a) ? 1 : 0) : 0].join('|');
+      if (cv.dataset.tk === tk) return;
+      cv.dataset.tk = tk;
       const ctx = cv.getContext('2d');
       ctx.clearRect(0, 0, cv.width, cv.height);
       if (!a || a.kind !== 'weave') { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, 0, cv.width, cv.height); return; }
@@ -25834,7 +26167,7 @@ showSplitPreview();
       ctx.fillRect(0, 0, cv.width, cv.height);
       // 首选：直接调用引擎的织块绘制，画一块"自己的样子"
       try {
-        const rotK = weaveRotOf(a) ? 0.74 : 0.96;   // 转过角度：按对角尺寸缩，避免四角被裁掉
+        const rotK = rotOf(a) ? 0.74 : 0.96;   // 转过角度：按对角尺寸缩，避免四角被裁掉
         const k = Math.min(cv.width / a.w, cv.height / a.h) * rotK;
         const tv = {
           s: k, cx: cv.width / 2 - a.x * k, cy: cv.height / 2 - a.y * k,
