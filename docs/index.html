@@ -11057,6 +11057,7 @@ showSplitPreview();
   }
 
   function drawWeave(ctx, agent, v) {
+null
     const seam = seamGroupFor(agent);
     const src = seam ? seam.master : agent;
     // 只去缝：缝距离归零后，每块自己的丝在「框边撞壁收口」会堆出一道亮边——那就是用户看到的白框。
@@ -11348,9 +11349,14 @@ showSplitPreview();
        现在预览把「每世界单位几像素」量化到 2 的 1/2 次幂档：同一档内缩放不再重烤，只是把缓冲
        拉伸贴回去（最多 1.41 倍，肉眼几乎看不出来）；导出（composing）不量化，仍旧 1:1 精画。 */
     let gPx = Math.min(v.s * SS, gCap / Math.max(visW, visH, 0.001));
-    if (!habitat.composing) {
+    {
       const capPx = gPx;
-      gPx = Math.min(Math.pow(2, Math.round(Math.log2(Math.max(1e-3, gPx)) * 2) / 2), capPx);
+      /* 预览：就近取半档（同一档内缩放不重烤）。
+         导出：往上一档取（ceil），保证缓冲永远不比画面糊，同样同一档内不重烤。 */
+      const lv = habitat.composing
+        ? Math.ceil(Math.log2(Math.max(1e-3, gPx)) * 4) / 4     /* 导出：四分之一档，最多比画面密 1.19 倍 */
+        : Math.round(Math.log2(Math.max(1e-3, gPx)) * 2) / 2;
+      gPx = Math.min(Math.pow(2, lv), capPx);
     }
       const bw = Math.max(1, Math.round(visW * gPx)), bh = Math.max(1, Math.round(visH * gPx));
       // r49z-69：gkey 里不再带 bw/bh（尺寸会随缩放变），改成只认「外观」；分辨率单独判。
@@ -11396,7 +11402,13 @@ showSplitPreview();
         } else grow.t = 0;
       }
       // 缓冲比屏幕密时，线宽也要按同一比例放大，否则贴回去的丝会变细
-      if (gppu > 0) baseW = baseW * (gppu / Math.max(1e-6, v.s));
+      /* r49z-79：线宽按整段固定的缩放换算。以前这里用每帧的 v.s，镜头慢慢推拉时线宽每帧差 0.1%，
+         整格几万根丝跟着一起变粗细 —— 成片里就是整片在「呼吸」。 */
+      if (gppu > 0) {
+        /* r49z-79：线宽按缓冲的密度档算（一档内恒定）。以前乘的是每帧的 v.s，镜头一动粗细就跟着
+           变 0.1%，几万根丝一起变 —— 成片里整片一直在轻微呼吸。 */
+        baseW = Math.max(0.35, 1.15 * look.width * gppu * (content.widthK || 1));
+      }
       /* r49z-66：导出（composing）时每帧整格重绘，不再逐帧补画。
          逐帧补画是给预览省 CPU 的：每帧只 stroke 新长出来的那一小段，段两端的 round cap 会压到
          上一帧已画的部分上，alpha 叠了第二次 → 沿丝方向每隔一小段就亮一颗。预览里看不出（帧帧不同、
@@ -11415,12 +11427,15 @@ showSplitPreview();
          这样同一时刻重画多少次、每一帧贴的都是同一套像素格，老丝不会再跟着新丝一起亮暗。 */
       const blitF = { x: v.px(ox + visX0), y: v.py(oy + visY0) };
       const blitI = { x: Math.round(blitF.x), y: Math.round(blitF.y) };
-      const shx = blitI.x - blitF.x, shy = blitI.y - blitF.y;
+      /* r49z-79：导出时把小数残差交给贴图（drawImage 的浮点位置），缓冲里一律画在固定相位。
+         以前残差补进绘制坐标，镜头一动相位就变，整格丝每帧都被重采样一次 → 全片沸。 */
+      const shx = habitat.composing ? 0 : (blitI.x - blitF.x), shy = habitat.composing ? 0 : (blitI.y - blitF.y);
       const toG = (x, y) => ({ x: (x - visX0) * gsx + shx, y: (y - visY0) * gsy + shy });
       const strokeRun = (p, n0, n1, offX, offY, color, tail) => {
         const cnt = n1 - n0;
         if (cnt < 2) return;
         gctx.strokeStyle = color;
+null
         /* r49z-71：从中间「接着画」的那一头用平口（butt），不用圆头。
            圆头会在接续点补一个直径=线宽的小圆盘，压在前半段已经画过的像素上 → 亮一颗点；
            「贴进度前缀 + 补画剩下那一段」时这种接点正好落在前缀的切口上，整块会显出一条
@@ -11516,6 +11531,7 @@ showSplitPreview();
         const a = ag.grow || (ag.grow = { n: 0, ms: 0 });
         a.n++; a.ms += performance.now() - __gt0;
       }
+null
       const headPt = swarmHeads[0] || null;
       // 整块贴回主画布（叠色 / 覆盖口径与原来一致）；亮度的「暗」在这一步乘
       ctx.save();
@@ -11523,8 +11539,15 @@ showSplitPreview();
       ctx.globalAlpha = gainL;
       if (habitat.composing) ctx.imageSmoothingQuality = 'high';
       /* 缓冲和画面 1:1（gPx==v.s）时按整数像素原样贴，不走缩放采样 */
-      if (Math.abs(gw - cvW) <= 1 && Math.abs(gh - cvH) <= 1) ctx.drawImage(grow.cv, blitI.x, blitI.y, gw, gh);
-      else ctx.drawImage(grow.cv, blitF.x, blitF.y, cvW, cvH);
+      if (!habitat.composing && Math.abs(gw - cvW) <= 1 && Math.abs(gh - cvH) <= 1) ctx.drawImage(grow.cv, blitI.x, blitI.y, gw, gh);
+      else {
+        /* r49z-79：导出时贴图一律用「不取整」的位置和尺寸。以前目标宽高先 round 成整数像素，
+           镜头慢慢推拉时每块的圆整时刻各不相同 —— 有的块先多 1 px、有的块后多 1 px，
+           相邻块之间的缝就一顿一顿地错动，整片看着一直在抖。现在 244 块共用同一个连续仿射。 */
+        const dw = habitat.composing ? visW * v.s : cvW;
+        const dh = habitat.composing ? visH * v.s : cvH;
+        ctx.drawImage(grow.cv, 0, 0, gw, gh, blitF.x, blitF.y, dw, dh);
+      }
       ctx.restore();
       if (crossK < 0.995) {
         silkCrossCap(ctx, content, light, look, crossK,
@@ -18074,7 +18097,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-79';
+  window.__habBuild = 'r49z-80';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -21337,6 +21360,24 @@ showSplitPreview();
     const rg = (scene.range && Number.isFinite(scene.range.start) && Number.isFinite(scene.range.end))
       ? scene.range : null;
     const tAbsCam = rg ? (rg.start + T * (rg.end - rg.start)) : (Number.isFinite(T) ? T : habNowSec());
+    /* r49z-79：整段共用一个「每世界单位多少像素」。镜头在慢慢推拉时 v.s 每帧都会变一点点，
+       若跟着它重建生长缓冲，等于每帧把上万根丝按新比例重描一遍 —— 成片里整片丝就会一直沸。
+       这里取这一段里最大的那个缩放烤死，之后各帧只在贴图时缩放（缩放比重描稳得多）。 */
+    if (rg) {
+      var __needKey = rg.start + '|' + rg.end + '|' + W + '|' + H;
+      if (habitat.__shotSKey !== __needKey) {
+        var __mx = 0;
+        for (var __k = 0; __k <= 32; __k++) {
+          var __tt = rg.start + (rg.end - rg.start) * (__k / 32);
+          var __c = (typeof camRect === 'function') ? camRect(__tt) : null;
+          if (__c && __c.w > 0 && __c.h > 0) __mx = Math.max(__mx, Math.min(W / __c.w, H / __c.h));
+        }
+        habitat.__shotSMax = __mx || 0;
+        habitat.__shotSKey = __needKey;
+      }
+    } else {
+      habitat.__shotSMax = 0;
+    }
     const v = ledFrameView(scene, W, H, tAbsCam);
     const growFrac = 0.42, holdFrac = 0.88;
     const uFloor = 0.62;
