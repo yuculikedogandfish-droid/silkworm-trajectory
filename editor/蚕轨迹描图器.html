@@ -4610,7 +4610,8 @@ if (window.parent !== window) {
           <p class="hab-note" id="habRecImageNote">还没选图片。</p>
           <div class="row"><label>列数</label><input type="number" id="habRecCols" min="0" max="40" step="1" value="0" placeholder="自动" style="width:62px"><label>排数</label><input type="number" id="habRecRows" min="0" max="40" step="1" value="0" placeholder="自动" style="width:62px"><span class="hab-note" style="margin:0">0＝自动估</span></div>
           <div class="row"><label>格边长上限</label><input type="range" id="habRecCell" min="120" max="900" step="10" value="320" style="width:120px"><span class="hab-adj-val" id="habRecCellVal">320px</span></div>
-          <div class="row"><label><input type="checkbox" id="habRecHoles" checked> 识别孔洞</label><label><input type="checkbox" id="habRecNotches" checked> 识别缺口</label></div>
+          <div class="row"><label title="块内部的闭合空洞（画成椭圆／多边形孔）"><input type="checkbox" id="habRecHoles" checked> 识别孔洞</label><label title="外轮廓边界上的开口（凹进块边的那一段）"><input type="checkbox" id="habRecNotches" checked> 识别缺口</label></div>
+      <p class="hab-note" style="margin:4px 0 0">两个不是一回事：孔洞在块里面，缺口在块边上。</p>
         </div>
         <div class="hab-rec-act">
           <div class="row"><button type="button" id="habRecRun">识别并预览</button><button type="button" id="habRecClear">清掉预览</button></div>
@@ -5054,7 +5055,7 @@ if (window.parent !== window) {
         </div>
         <div class="row">
           <button type="button" id="habWeaveEditEnd">这一笔收尾</button>
-          <button type="button" id="habWeaveNotchRedraw">重画缺口</button>
+          <button type="button" id="habWeaveNotchRedraw" title="沿着这块的外轮廓，重画被咬掉的那段边口">重画边口缺口</button>
           <button type="button" id="habWeaveEditClear">清掉本格自定义</button>
         </div>
         <p class="hab-note" id="habWeaveNote">织网单元：一个单元就是一格（放几个就几块）；格内密织 + 大圆孔负空间，形状可手动编辑。</p>
@@ -5073,7 +5074,7 @@ if (window.parent !== window) {
       <h3>操作</h3>
       <p class="hab-note" id="habFieldStatus">场地里现在还没有东西。</p>
       <button type="button" id="habAddWeave">放入织网单元</button>
-      <button type="button" id="habAddOutline">按轮廓新建单元</button>
+      <button type="button" id="habAddOutline" title="照着图上物体的外轮廓圈一块织网单元">按外轮廓新建单元</button>
       <div class="row" style="align-items:center;gap:6px;margin:6px 0 0">
         <label style="font-size:12px;color:#cfe0d5;white-space:nowrap">块群行列</label>
         <input type="number" id="habMosaicCols" min="1" max="20" step="1" value="5" title="列数（左→右）" style="width:56px;min-width:56px;flex:0 0 auto">
@@ -12127,7 +12128,7 @@ showSplitPreview();
     if (habitat.redo.length > 60) { habitat.redo.shift(); habitat.redoKinds.shift(); }
     const kind = (habitat.undoKinds && habitat.undoKinds.pop()) || '改动';
     restoreSnapshot(habitat.undo.pop());
-    try { if (typeof syncCamUI === 'function') syncCamUI(); } catch (e) {}
+    try { if (typeof syncCamUI === 'function') syncCamUI(want); } catch (e) {}
     try { if (typeof syncCamTrackUI === 'function') syncCamTrackUI(); } catch (e) {}
     toast('已撤销：' + kind + '（还能重做 ' + habitat.redo.length + ' 步）。', 'ok');
     return true;
@@ -12140,7 +12141,7 @@ showSplitPreview();
     habitat.undoKinds.push((habitat.redoKinds && habitat.redoKinds.pop()) || '改动');
     if (habitat.undo.length > 60) { habitat.undo.shift(); habitat.undoKinds.shift(); }
     restoreSnapshot(habitat.redo.pop());
-    try { if (typeof syncCamUI === 'function') syncCamUI(); } catch (e) {}
+    try { if (typeof syncCamUI === 'function') syncCamUI(want); } catch (e) {}
     try { if (typeof syncCamTrackUI === 'function') syncCamTrackUI(); } catch (e) {}
     toast('已重做一步（还能撤销 ' + habitat.undo.length + ' 步）。', 'ok');
     return true;
@@ -12912,6 +12913,9 @@ showSplitPreview();
       habitat.cam = { x: cx, y: cy, w: W0, h: H0 };
       habitat.camFollow = false;
       habitat.camDirty = true;
+      // r49z-77：有镜头轨道时，改数字＝改「这一刻的键」，跟拖框同一套（有键改键、没键按自动打帧新建）。
+      // 以前只写 camDirty，一拖时间轴就弹回轨道旧值，看起来像「数字改了没用」。
+      if ((habitat.camTrack || []).length) { try { camCommitDragToTrack(); } catch (e) {} }
       syncCamUI();
     }
     // r49z-36：按「每 1 世界单位 = N px」定框——这等价于「框宽 = 成片宽度 / N」，
@@ -12935,6 +12939,8 @@ showSplitPreview();
       };
       habitat.camFollow = false;
       habitat.camDirty = true;
+      // r49z-77：同上——按像素定的框，有轨道就写进这一刻的键
+      if ((habitat.camTrack || []).length) { try { camCommitDragToTrack(); } catch (e) {} }
       syncCamUI();
     }
     (function () {
@@ -14220,7 +14226,16 @@ showSplitPreview();
       for (let i = 0; i < steps; i++) { habitat.simTime += dt; step(dt); }
       habitat.simTime = want;
     }
+    // r49z-77：滑条值在这里就写回。以前要等后面 refreshTimeline 才更新，
+    // 而「取景框面板问现在几秒」读的正是滑条 → 读数永远慢一拍。
+    try {
+      const __sl = document.getElementById('habTime');
+      if (__sl && __sl.value !== String(want)) __sl.value = String(want);
+    } catch (e) {}
     habitat.camDirty = false;
+    // r49z-77：拖时间轴后，取景框面板的读数必须换成这一刻的轨道采样
+    //（以前停在哪都显示上一次手工框，看着像「镜头轨不起作用」）
+    try { if (typeof syncCamUI === 'function') syncCamUI(want); } catch (e) {}
     // 织块一律以最终时段重算，步进过程的累积误差不许留在画面上
     habitat.agents.forEach(a => { if (a.kind === 'weave') a.u = unitProgressAt(a, want); });
     movable.forEach(a => { if (a.mode === 'run') a.mode = 'paused'; });
@@ -18034,7 +18049,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-76';
+  window.__habBuild = 'r49z-77';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
