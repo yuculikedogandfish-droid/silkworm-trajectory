@@ -4648,6 +4648,8 @@ if (window.parent !== window) {
       <p class="hab-note" id="habSnapState" style="margin:0 0 4px">吸附：开 · 9 px（拖动时出现粉色虚线＝已经吸住）</p>
       <label class="row"><input type="checkbox" id="habSnapCoincide" checked> 同尺寸块叠到一半就吸成完全重合</label>
       <h3>丝线与蚕的观感</h3>
+    <p class="hab-note" id="habSilkLockNote" style="margin:2px 0 4px">块外观：全部跟随全局（改这里＝改所有块）。</p>
+    <div class="row"><button type="button" id="habSilkLockAll" title="把所有块的单独外观清掉，统一回到这份全局设置">全部回全局</button></div>
       <div class="row"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
       <div class="row"><label>重复密度</label><input type="range" id="habPathBoost" min="0.15" max="12" step="0.1" value="1"><span class="hab-note" id="habPathBoostVal" style="margin:0">1.0×</span></div>
       <div class="row"><label>密度怎么算</label><select id="habDensMode" title="重复密度只是「这一格里的丝总根数」，不改变丝的真丝质感；下面选多出来的丝怎么呈现">
@@ -4843,7 +4845,10 @@ if (window.parent !== window) {
         <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">1:1 · 2240×2240</p>
       </div>
       <p class="hab-note" id="habVidRatioNote">屏体是 4:3（约 3.14 m × 2.36 m）。按 4:3 录，上屏才不会左右加黑边。</p>
-      <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
+      <div class="row"><button type="button" id="habPreCheck" title="出片前先算一遍：区间、帧数、输出尺寸、镜头键、轮廓偏胖的块、台账">导出前自检</button><button type="button" id="habLedgerClear" title="清掉断点续渲台账（下次从头渲）">清台账</button></div>
+    <p class="hab-note" id="habPreCheckOut" style="margin:4px 0 0"></p>
+    <label class="row" style="gap:6px;align-items:center"><input type="checkbox" id="habResumeOn" checked> 断点续渲：已渲完的段直接跳过</label>
+    <button type="button" id="habVidRecord">录制并下载视频（WebM）</button>
       <p class="hab-note" id="habVidStatus">还没录制（逐帧编码，机器忙也不丢帧）。</p>
       <p class="hab-note" id="habVidAlphaHint" style="margin:4px 0 0">要透明底？这里录出来一定是黑底。<button type="button" id="habVidToAlpha" style="margin-left:4px;padding:0 2px;border:0;background:none;color:#9fd8b4;text-decoration:underline;cursor:pointer;font:inherit">走透明 PNG 序列 →</button></p>
       <h3>网页端导出图片</h3>
@@ -5008,6 +5013,7 @@ if (window.parent !== window) {
           <option value="notchIsland">缺角 + 内岛</option>
         </select></div>
         <div class="row"><button type="button" id="habWeaveRebuild">重新织</button><button type="button" id="habDeleteUnit" style="border-color:#8a4141;color:#ffbdbd">删除这一块</button></div>
+        <div class="row"><button type="button" id="habFitOutline" title="把选中块（没选就所有带自定义轮廓的块）的外框收到轮廓的最小外接框：轮廓本身一点不动，只是块框不再比轮廓胖一圈——块与块之间的暗缝就是这么来的">块框收到轮廓外接框</button></div>
         <div class="row"><button type="button" id="habWeaveLoadProfile">载入点列 / 指纹 JSON</button><input type="file" id="habWeaveProfileFile" accept=".json" hidden></div>
         <p class="hab-note">点列 .json 来自上方描图器顶栏「导出 JSON」，或 <code>trajectories.json</code>；载入后直接变成场地里的蚕。</p>
         <div class="row"><label>这一格用哪只蚕</label><select id="habWeaveWorm"><option value="">合并丝路（默认）</option></select></div>
@@ -18049,7 +18055,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-77';
+  window.__habBuild = 'r49z-78';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -22128,11 +22134,20 @@ showSplitPreview();
             const i0 = s * base;
             const cnt = (s === segN - 1) ? (total - i0) : base;
             if (cnt < 2) continue;
+            const __lgKey = (window.__habLedger ? window.__habLedger.key(W, H, fps, total, segN) : '');
+            const __lgName = outName.replace(/\.webm$/i, '') + '_part' + (s + 1) + 'of' + segN + '.webm';
+            if (__lgKey && window.__habLedger.on() && window.__habLedger.has(__lgKey, s + 1)) {
+              segNames.push(__lgName); segFrames += cnt;
+              ledVideoStatus('第 ' + (s + 1) + '/' + segN + ' 段上次已渲完，按台账跳过。');
+              await new Promise(r => setTimeout(r, 60));
+              continue;
+            }
             const one = await ledEncodeAllFrames(scene, W, H, fps, cnt, bit,
               segProg('第 ' + (s + 1) + '/' + segN + ' 段编码中 '), { keyEvery, i0, spanTotal: total });
             if (!one) throw new Error('浏览器没有可用的 VP9/VP8 编码器');
             const nm = outName.replace(/\.webm$/i, '') + '_part' + (s + 1) + 'of' + segN + '.webm';
             saveBlob(one.parts, nm);
+            if (__lgKey) window.__habLedger.mark(__lgKey, s + 1, nm);
             segNames.push(nm); segFrames += one.frames; enc = enc || one;
             await new Promise(r => setTimeout(r, 500));   // 留出逐个落盘的时间，不然浏览器会拦后面的下载
           }
@@ -26777,6 +26792,170 @@ showSplitPreview();
   window.addEventListener('load', tidy);
   tidy();
   [0, 300, 1200].forEach(function (ms) { setTimeout(tidy, ms); });   // 桌面桥可能晚一拍才挂上
+})();
+</script>
+<script>
+/* r49z-78：体检报告里承诺的收尾四件
+   ① 块框收到轮廓外接框 ② 导出前自检 ③ 断点续渲台账 ④ 块外观「跟随全局」的可见状态
+   全部走 __studioHabitat 的公开助手，不动主流程内部；出错只 toast，不抛到控制台。 */
+(function () {
+  var H = null;
+  function hq() { H = window.__studioHabitat || H; return H; }
+  function say(msg, kind) { try { hq().toast(msg, kind || 'ok'); } catch (e) {} }
+  function note(msg) { var el = document.getElementById('habPreCheckOut'); if (el) el.textContent = msg; }
+  function weaveList() { try { return hq().agents().filter(function (a) { return a.kind === 'weave'; }); } catch (e) { return []; } }
+
+  /* 台账：localStorage 里记「同一套设置 + 同一个工程」已渲完的段号 */
+  var LK = 'habRenderLedger';
+  function lread() { try { return JSON.parse(localStorage.getItem(LK) || '{}') || {}; } catch (e) { return {}; } }
+  function lwrite(o) { try { localStorage.setItem(LK, JSON.stringify(o)); } catch (e) {} }
+  window.__habLedger = {
+    key: function (W, Hh, fps, total, segN) {
+      var list = weaveList();
+      var first = list.length ? list[0].id : '-', last = list.length ? list[list.length - 1].id : '-';
+      var tl = {}; try { tl = hq().timelineState() || {}; } catch (e) {}
+      return [W, Hh, fps, total, segN, list.length, first, last,
+        Math.round(tl.rangeStart || 0), Math.round(tl.rangeEnd || 0)].join('|');
+    },
+    has: function (k, i) { var o = lread(); return !!(o[k] && (o[k].segs || []).indexOf(i) >= 0); },
+    mark: function (k, i, nm) {
+      var o = lread(); var rec = o[k] || { segs: [], names: [], at: 0 };
+      if (rec.segs.indexOf(i) < 0) rec.segs.push(i);
+      rec.segs.sort(function (a, b) { return a - b; });
+      rec.names = rec.names || []; if (rec.names.indexOf(nm) < 0) rec.names.push(nm);
+      rec.at = Date.now(); o[k] = rec; lwrite(o);
+    },
+    on: function () { var el = document.getElementById('habResumeOn'); return !el || !!el.checked; },
+    summary: function (k) { var o = lread(); var r = o[k]; return r && r.segs.length ? ('已渲完第 ' + r.segs.join('/') + ' 段') : ''; },
+    clear: function () { lwrite({}); }
+  };
+
+  /* ① 块框收到轮廓外接框 */
+  function fitOutline() {
+    var all = weaveList().filter(function (a) { return Array.isArray(a.outline) && a.outline.length >= 3; });
+    if (!all.length) { say('场里没有带自定义外轮廓的块。', 'err'); return; }
+    var selIds = []; try { selIds = hq().selUnits ? hq().selUnits() : []; } catch (e) {}
+    var pool = all.filter(function (a) { return selIds.indexOf(a.id) >= 0; });
+    var scope = '全部';
+    if (pool.length) scope = '选中'; else pool = all;
+    try { hq().pushUndo('块框收到轮廓'); } catch (e) {}
+    var n = 0, minW = 1e9;
+    pool.forEach(function (a) {
+      var l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
+      a.outline.forEach(function (p) {
+        if (p.x < l) l = p.x; if (p.x > r) r = p.x;
+        if (p.y < t) t = p.y; if (p.y > b) b = p.y;
+      });
+      var w = Math.max(2, r - l), h = Math.max(2, b - t);
+      var cx = (l + r) / 2, cy = (t + b) / 2;
+      var rot = 0; try { rot = hq().weaveRot ? (hq().weaveRot(a) || 0) : 0; } catch (e) {}
+      var wx = a.x + cx * Math.cos(rot) - cy * Math.sin(rot);
+      var wy = a.y + cx * Math.sin(rot) + cy * Math.cos(rot);
+      a.outline = a.outline.map(function (p) { return { x: p.x - cx, y: p.y - cy }; });
+      a.w = w; a.h = h; a.x = wx; a.y = wy;
+      if (a.cache && a.cache.clear) { try { a.cache.clear(); } catch (e) {} }
+      n++; if (w < minW) minW = w;
+    });
+    pool.forEach(function (a) { try { hq().buildWeave(a); } catch (e) {} });
+    try { hq().repaint(); } catch (e) {}
+    say('已把' + scope + ' ' + n + ' 块的块框收到轮廓外接框（最小块宽 ' + Math.round(minW) + ' 单位）。轮廓没动，撤销可回。', 'ok');
+  }
+
+  /* ② 导出前自检 */
+  function precheck() {
+    var list = weaveList();
+    var tl = {}; try { tl = hq().timelineState() || {}; } catch (e) {}
+    var cam = {}; try { cam = hq().camRes() || {}; } catch (e) {}
+    var keys = 0; try { keys = (hq().camTrackList() || []).length; } catch (e) {}
+    var segEl = document.getElementById('habVidSeg');
+    var segN = segEl ? (parseInt(segEl.value, 10) || 1) : 1;
+    var fpsEl = document.getElementById('habVidFps');
+    var fps = fpsEl ? (parseFloat(fpsEl.value) || 30) : 30;
+    var t0 = Number(tl.rangeStart || 0), t1 = Number(tl.rangeEnd || 0);
+    var secs = Math.max(0, t1 - t0);
+    var frames = Math.max(1, Math.round(secs * fps));
+    // 轮廓比块框胖的块：正是暗缝的来源
+    var fat = 0, fatPx = 0;
+    list.forEach(function (a) {
+      if (!(Array.isArray(a.outline) && a.outline.length >= 3)) return;
+      var l = Infinity, r = -Infinity;
+      a.outline.forEach(function (p) { if (p.x < l) l = p.x; if (p.x > r) r = p.x; });
+      var gap = Math.max(0, a.w - (r - l));
+      if (gap > 4) { fat++; fatPx += gap; }
+    });
+    var avgGap = fat ? Math.round(fatPx / fat) : 0;
+    var lgKey = window.__habLedger.key(cam.w || 0, cam.h || 0, fps, frames * (segN > 1 ? segN : 1), segN);
+    var lg = window.__habLedger.summary(lgKey);
+    var parts = [];
+    parts.push('区间 ' + t0.toFixed(1) + '–' + t1.toFixed(1) + ' s ≈ ' + frames + ' 帧 @' + fps + 'fps');
+    parts.push('输出 ' + (cam.w || '?') + '×' + (cam.h || '?') + ' px');
+    parts.push(list.length + ' 块');
+    if (keys) parts.push('镜头 ' + keys + ' 键');
+    else parts.push('无镜头轨（取景框静止）');
+    if (segN > 1) parts.push('分 ' + segN + ' 段' + (lg ? '·' + lg : ''));
+    var warn = [];
+    if (!list.length) warn.push('场里还没有织块');
+    if (secs <= 0) warn.push('区间是空的');
+    if (fat) warn.push(fat + ' 块轮廓比块框窄（平均 ' + avgGap + ' 单位）→ 点「块框收到轮廓外接框」');
+    if (frames > 9000) warn.push(frames + ' 帧偏多，网页编码会很慢，建议分段');
+    var line = parts.join(' · ');
+    note(line + (warn.length ? '\n⚠ ' + warn.join('；') : '\n✓ 没发现坑'));
+    say(warn.length ? ('自检：' + warn.join('；')) : '自检通过：' + line, warn.length ? 'err' : 'ok');
+    return { line: line, warn: warn };
+  }
+
+  /* ③ 块外观「跟随全局」的可见状态 */
+  function silkState() {
+    var list = weaveList();
+    var own = list.filter(function (a) {
+      var st = a.style || {};
+      return !!(st.pathBoost != null || st.silkWidth != null || st.silkGain != null || st.silkMode != null || st.silkBalance != null || st.silkBias != null);
+    });
+    var el = document.getElementById('habSilkLockNote');
+    if (el) {
+      el.textContent = own.length
+        ? ('块外观：' + own.length + '/' + list.length + ' 块单独设过，改上面的全局值不影响它们（要统一点「全部回全局」）。')
+        : ('块外观：全部跟随全局（' + list.length + ' 块，改这里＝改所有块）。');
+    }
+    return own.length;
+  }
+  function silkLockAll() {
+    var list = weaveList();
+    var n = 0;
+    try { hq().pushUndo('全部回全局'); } catch (e) {}
+    list.forEach(function (a) {
+      var st = a.style || {};
+      if (st.pathBoost != null || st.silkWidth != null || st.silkGain != null || st.silkMode != null || st.silkBalance != null || st.silkBias != null) {
+        a.style = { pathBoost: null, silkWidth: null, silkGain: null, silkMode: null, silkBalance: null, silkBias: null };
+        if (a.cache && a.cache.clear) { try { a.cache.clear(); } catch (e) {} }
+        try { hq().buildWeave(a); } catch (e) {}
+        n++;
+      }
+    });
+    try { hq().repaint(); } catch (e) {}
+    silkState();
+    say(n ? ('已把 ' + n + ' 块回全局。') : '没有单独设过的块。', n ? 'ok' : 'err');
+  }
+
+  function bind() {
+    var b = document.getElementById('habFitOutline');
+    if (b && !b.dataset.r78) { b.dataset.r78 = '1'; b.addEventListener('click', function () { try { fitOutline(); } catch (e) { say('失败：' + e.message, 'err'); } }); }
+    var pc = document.getElementById('habPreCheck');
+    if (pc && !pc.dataset.r78) { pc.dataset.r78 = '1'; pc.addEventListener('click', function () { try { precheck(); } catch (e) { say('自检出错：' + e.message, 'err'); } }); }
+    var lc = document.getElementById('habLedgerClear');
+    if (lc && !lc.dataset.r78) { lc.dataset.r78 = '1'; lc.addEventListener('click', function () { window.__habLedger.clear(); note('台账已清空，下次从第 1 段重渲。'); say('渲染台账已清空。', 'ok'); }); }
+    var sa = document.getElementById('habSilkLockAll');
+    if (sa && !sa.dataset.r78) { sa.dataset.r78 = '1'; sa.addEventListener('click', function () { try { silkLockAll(); } catch (e) { say('失败：' + e.message, 'err'); } }); }
+    silkState();
+  }
+
+  function boot() {
+    bind();
+    var n = 0;
+    var t = setInterval(function () { bind(); if (++n > 40) clearInterval(t); }, 400);
+    setInterval(function () { try { silkState(); } catch (e) {} }, 1500);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
 </script>
 </body>
