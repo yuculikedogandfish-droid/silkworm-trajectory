@@ -11340,12 +11340,14 @@ showSplitPreview();
        丝被撑粗 1.6 倍、边缘发虚（实测丝宽 3.2px 变成 5.2px），导出比预览糊一档。
        块少（≤6 块）才放开到 4096，块多仍旧 1400，否则 25 块 × 4096² 会吃掉上 GB 内存。 */
     const gBlk = Math.max(1, habitat.agents.filter(x => x.kind === 'weave').length);
-    const gCap = (habitat.composing && gBlk <= 6) ? 4096 : 1400;
+    /* r49z-79：导出超采样 2×。小块数时缓冲上限跟着放大到 4096，块多时按 2800 封顶（内存可控）。 */
+    const SS = 1;
+    const gCap = (habitat.composing && gBlk <= 6) ? 4096 : (habitat.composing ? 2800 : 1400);
     /* r49z-69：生长缓冲的尺寸以前跟着 v.s 连续变 —— 滚轮每动一格 bw/bh 就变，gkey 一变，
        242 块全部重建缓冲并重画 0→target（实测往外缩一档 195～692ms，这是缩放卡顿的真凶）。
        现在预览把「每世界单位几像素」量化到 2 的 1/2 次幂档：同一档内缩放不再重烤，只是把缓冲
        拉伸贴回去（最多 1.41 倍，肉眼几乎看不出来）；导出（composing）不量化，仍旧 1:1 精画。 */
-    let gPx = Math.min(v.s, gCap / Math.max(visW, visH, 0.001));
+    let gPx = Math.min(v.s * SS, gCap / Math.max(visW, visH, 0.001));
     if (!habitat.composing) {
       const capPx = gPx;
       gPx = Math.min(Math.pow(2, Math.round(Math.log2(Math.max(1e-3, gPx)) * 2) / 2), capPx);
@@ -11409,8 +11411,13 @@ showSplitPreview();
       const gctx = grow.g;
       const t0 = gRedrawAll ? 0 : grow.t, t1 = Math.max(t0, target);
       const bez = silkBezierOn();
-      const toG = (x, y) => ({ x: (x - visX0) * gsx, y: (y - visY0) * gsy });
-      const strokeRun = (p, n0, n1, offX, offY, color) => {
+      /* r49z-79：贴回去用整数位置（1:1 不重采样），小数残差补到绘制坐标里，
+         这样同一时刻重画多少次、每一帧贴的都是同一套像素格，老丝不会再跟着新丝一起亮暗。 */
+      const blitF = { x: v.px(ox + visX0), y: v.py(oy + visY0) };
+      const blitI = { x: Math.round(blitF.x), y: Math.round(blitF.y) };
+      const shx = blitI.x - blitF.x, shy = blitI.y - blitF.y;
+      const toG = (x, y) => ({ x: (x - visX0) * gsx + shx, y: (y - visY0) * gsy + shy });
+      const strokeRun = (p, n0, n1, offX, offY, color, tail) => {
         const cnt = n1 - n0;
         if (cnt < 2) return;
         gctx.strokeStyle = color;
@@ -11437,6 +11444,7 @@ showSplitPreview();
           const lastP = toG(p.pts[n1 - 1].x + offX, p.pts[n1 - 1].y + offY);
           gctx.lineTo(lastP.x, lastP.y);
         }
+        if (tail) { const q = toG(tail.x + offX, tail.y + offY); gctx.lineTo(q.x, q.y); }
         gctx.stroke();
       };
       const swarmHeads = [];
@@ -11474,12 +11482,20 @@ showSplitPreview();
             const f1 = Math.max(0, Math.min(1, (t1 - start) / seg));
             if (f1 <= f0) continue;
             const nAll = p.pts.length;
-            const n0 = Math.max(0, Math.floor(nAll * f0));
-            const n1 = Math.min(nAll, Math.ceil(nAll * f1));
+            const fn0 = nAll * f0, fn1 = nAll * f1;
+            const n0 = Math.max(0, Math.floor(fn0));
+            const n1 = Math.min(nAll, Math.ceil(fn1));
             if (n1 - n0 < 2) continue;
+            /* 丝头的精确位置：n1 是整点，按小数部分在最后一段上插值，匀速推进 */
+            let tail = null;
+            const fr1 = fn1 - Math.floor(fn1);
+            if (fr1 > 1e-6 && n1 < nAll) {
+              const q0 = p.pts[n1 - 1], q1 = p.pts[n1];
+              tail = { x: q0.x + (q1.x - q0.x) * fr1, y: q0.y + (q1.y - q0.y) * fr1 };
+            }
             const alpha = silkAlpha((p.a != null ? p.a : 0.4) * (p.corner ? cfGain : 1) * (light / 0.42) * lTone * 0.82, 0.12, 1, gainH);
             if (p.corner) gctx.lineWidth = baseW * (1 - L * 0.08) * cfWK;
-            strokeRun(p, n0, n1, off, off, 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')');
+            strokeRun(p, n0, n1, off, off, 'rgba(' + look.rgb + ',' + alpha.toFixed(2) + ')', tail);
             if (L === strata - 1) {
               const K = Math.max(1, swarmK);
               const gi = ((band % K) + K) % K;
@@ -11505,7 +11521,10 @@ showSplitPreview();
       ctx.save();
       ctx.globalCompositeOperation = look.comp;
       ctx.globalAlpha = gainL;
-      ctx.drawImage(grow.cv, v.px(ox + visX0), v.py(oy + visY0), cvW, cvH);
+      if (habitat.composing) ctx.imageSmoothingQuality = 'high';
+      /* 缓冲和画面 1:1（gPx==v.s）时按整数像素原样贴，不走缩放采样 */
+      if (Math.abs(gw - cvW) <= 1 && Math.abs(gh - cvH) <= 1) ctx.drawImage(grow.cv, blitI.x, blitI.y, gw, gh);
+      else ctx.drawImage(grow.cv, blitF.x, blitF.y, cvW, cvH);
       ctx.restore();
       if (crossK < 0.995) {
         silkCrossCap(ctx, content, light, look, crossK,
@@ -18055,7 +18074,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-78';
+  window.__habBuild = 'r49z-79';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -26795,7 +26814,7 @@ showSplitPreview();
 })();
 </script>
 <script>
-/* r49z-78：体检报告里承诺的收尾四件
+/* r49z-79：体检报告里承诺的收尾四件
    ① 块框收到轮廓外接框 ② 导出前自检 ③ 断点续渲台账 ④ 块外观「跟随全局」的可见状态
    全部走 __studioHabitat 的公开助手，不动主流程内部；出错只 toast，不抛到控制台。 */
 (function () {
