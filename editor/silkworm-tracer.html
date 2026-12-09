@@ -18034,7 +18034,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-75';
+  window.__habBuild = 'r49z-76';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -21241,7 +21241,11 @@ showSplitPreview();
   function ledFrameView(scene, W, H, tAbs) {
     // r49z：取景框（世界坐标矩形，比例已等于导出比例）→ 铺满整张画布
     // r49z-50：有镜头轨道时按这一帧的绝对秒采样
-    const cm = (typeof camRect === 'function' && habitat.camShow !== false) ? camRect(tAbs) : null;
+    // r49z-76：「显示取景框」只是编辑时的显示开关，不该管导出构图。
+    // 以前这里带了 camShow !== false，一取消勾选，镜头轨道的推拉就在成片里静默失效
+    // （轨道还在、预览还在动，只有导出回到自动构图，很难发现）。
+    // 现在：有镜头轨/有取景框一律按框出图；真的想回自动构图，用「取消取景」。
+    const cm = (typeof camRect === 'function') ? camRect(tAbs) : null;
     if (cm) {
       const sc = Math.min(W / cm.w, H / cm.h);
       const ccx = cm.x + cm.w / 2, ccy = cm.y + cm.h / 2;
@@ -26735,6 +26739,29 @@ showSplitPreview();
     selUnits: () => selUnits().map(a => a.id),
     picking: () => pickMode,
   };
+})();
+</script>
+<script>
+/* r49z-76：桌面版收尾。软件里的「导出视频」走原生 MP4 那条链，不经过网页版的逐帧 WebM 编码，
+   所以「分段」这个下拉在软件里没有作用（软件里的分段由任务文件 .job.json 承担）。
+   留着它只会让人以为在这儿选「3 段」就能三机分工——直接收起来，并在旁边写清去哪儿分段。 */
+(function () {
+  function tidy() {
+    if (!window.__nativeTest) return;   // 网页版：分段照旧可用（桌面版由 native.js 提供 __nativeTest）
+    var el = document.getElementById('habVidSeg');
+    if (!el || el.dataset.nativeTidy) return;
+    el.dataset.nativeTidy = '1';
+    el.style.display = 'none';
+    var note = document.createElement('span');
+    note.className = 'hab-note';
+    note.style.margin = '0 0 0 6px';
+    note.textContent = '（软件版：分段用任务文件 .job.json，不用这里）';
+    if (el.parentElement) el.parentElement.appendChild(note);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tidy);
+  window.addEventListener('load', tidy);
+  tidy();
+  [0, 300, 1200].forEach(function (ms) { setTimeout(tidy, ms); });   // 桌面桥可能晚一拍才挂上
 })();
 </script>
 </body>
