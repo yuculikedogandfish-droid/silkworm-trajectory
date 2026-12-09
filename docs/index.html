@@ -4927,8 +4927,6 @@ if (window.parent !== window) {
       <div class=lay-align>
         <span class=hab-note style=margin:0 0 2px>无缝相邻衔接：勾选相邻的几块，合成一片连着的织场（块缝不再裁黑边）</span>
         <div class=row><button type=button id=habSeamGo>接成一片</button><button type=button id=habSeamEdge>只去缝</button><button type=button id=habSeamOff>取消无缝</button></div>
-        <div class=row><button type=button id=habFillOn>丝织满块框</button><button type=button id=habFillOff>恢复按轮廓织</button></div>
-        <span class=hab-note style=margin:2px 0 0>丝贴边：丝离块边还有一段距离、在块里提前折返，多半是描完轮廓又把块拖大了（轮廓比块框小一圈）。<b>丝织满块框</b>＝选中这些块后点一下，丝一直织到块边，两块并排中间那条暗缝就没了；轮廓只留作编辑参考、随时能恢复，孔洞与缺口照旧。想边更硬、角更直，再把「块角」切到<b>方正</b>。</span>
         <div class=row><label style="flex:1;display:flex;gap:6px;align-items:center;font-size:12px;color:#9aa"><input type=checkbox id=habSeamFlatten> 混角时先摆正（旋转归零）</label></div>
         <div class=row><label>组内间隙</label><input type=number id=habSeamGap min=0 max=3000 step=0.01 value=0 style="width:74px"><select id=habSeamGapUnit style="flex:1"><option value=pt>pt</option><option value=mm>mm</option><option value=px>px</option></select><button type=button id=habSeamGapGo style="white-space:nowrap">应用</button><button type=button id=habSeamGapBack disabled title="排过之后才可用：把这次排缝之前的位姿整套放回来" style="white-space:nowrap">还原到排缝前</button></div>
         <span class=hab-note style=margin:0 id=habSeamGapNote>框选两块以上再填数字：相邻块按这个缝宽重排（可精确到 0.01）。pt / mm 按 96dpi 换算：1pt＝1.33 单位、1mm＝3.78 单位；px 就是场地单位。0＝贴边不留缝。<br>改数字是<b>实时生效</b>的（停手 0.18 秒就重排一次），不用点应用。<br><b>按组各自排</b>：选中里有几个组就分几堆，每堆自己排，组与组之间不动（不会再整片摊开）。组行上的 <b>⋯</b>（或右键组名）可以只排那一组，选中两个组时还能直接<b>互相贴边 / 居中</b>。</span>
@@ -8620,14 +8618,18 @@ showSplitPreview();
     const m = margin || 2;
     if (cell.outline && cell.outline.length >= 3) {
       if (!weaveInPoly(cell.outline, x, y)) return false;
-      if (weavePolyDist(cell.outline, x, y) < m) return false;
+      // r49z-75：自定义轮廓的块，丝要贴着轮廓走。
+      // 以前这里用统一的 2 单位内收，丝在轮廓内一路退让（撞壁点还要再内收 1.0–2.8），
+      // 画面上就是「丝离虚线边还有一小段、提前折返」。轮廓边不是块边，收太紧没有抗锯齿收益，
+      // 只留半根丝的宽度，丝口正好压在轮廓上、不越过。
+      if (weavePolyDist(cell.outline, x, y) < Math.min(m, 0.3)) return false;
     } else {
       // 只去缝档：可织范围也放宽到格框外面，丝才不会被"挡"在格边上堆成一道亮边
       const em = Math.max(0, Number(cell.edgeMargin) || 0);
       // r49z-25c：方正档——丝一直走到格子边上（只留 0.25 给抗锯齿）。
       // 以前一律内收 1.2–1.6，格子的最外一圈永远是空的，两块并排时就是一条发虚的暗带、
       // 角上更是缺一大块，远看整块像圆角。这一档把这圈补满，块边才是硬的直线。
-      const mo = (cell.fillFrame || weaveCornerMode() === 'crisp') ? Math.min(m, 0.25) : m;
+      const mo = weaveCornerMode() === 'crisp' ? Math.min(m, 0.25) : m;
       if (Math.abs(x) > cell.w / 2 - mo + em || Math.abs(y) > cell.h / 2 - mo + em) return false;
     }
     if (cell.notch && Math.hypot(x - cell.notch.cx, y - cell.notch.cy) < cell.notch.r + m) return false;
@@ -8665,14 +8667,8 @@ showSplitPreview();
     const rng = mulberry32(seed >>> 0);
     const base = Math.min(agent.w, agent.h);
     const shape = agent.shape || 'plain';
-    /* r49z-74：丝贴边。块上开了 frameFill 就不再拿自定义轮廓收口——轮廓只留作编辑参考，
-       丝和默认矩形块一样一直织到块边。为什么会需要它：轮廓是「相对块心」的绝对坐标，
-       描完轮廓再把块拖大，轮廓就比块框小一圈（这个工程 48/90 块都这样，平均窄 25.7 px），
-       丝会在块内提前折返，两块并排时中间留一条永远织不到的空隙。孔洞、缺口照旧，不受影响。 */
-    const fillFrame = !!agent.frameFill;
     const cell = { w: agent.w, h: agent.h, shape, ix, iy, notch: null, notchPts: null, islands: [],
-      fillFrame,
-      outline: (!fillFrame && Array.isArray(agent.outline) && agent.outline.length >= 3) ? agent.outline : null };
+      outline: (Array.isArray(agent.outline) && agent.outline.length >= 3) ? agent.outline : null };
     if (shape === 'notch' || shape === 'notchIsland') {
       // 参考图里既有四分之一圆缺角，也有贴边的半圆缺口
       const edge = rng() < 0.55;
@@ -9485,9 +9481,11 @@ showSplitPreview();
       let qy = py1 + Math.sin(h) * st.len + (rng() - 0.5) * wob;
       if (!weaveAllowed(cell, qx, qy, 1.6)) {
         let okB = false;
+        // r49z-75：轮廓块（贴轮廓走）投影到轮廓上，偏移量也收到半根丝以内
+        const onOutline = !!(cell.outline && cell.outline.length >= 3);
         for (let b = 0; b < 5 && !okB; b++) {
           if (bounces++ > 30) break;
-          const c = weaveWallProject(cell, qx, qy, 1.2);
+          const c = weaveWallProject(cell, qx, qy, onOutline ? 0.15 : 1.2);
           let vx = 0, vy = 0;
           if (c) { vx = c.x - qx; vy = c.y - qy; }
           if (!vx && !vy) {
@@ -9500,8 +9498,10 @@ showSplitPreview();
           const cx = c ? c.x : qx + vx * 1.2, cy = c ? c.y : qy + vy * 1.2;
           // ① 碰壁点（略微内收，丝不会糊在裁切线上）
           // r49z-25c：方正档只收 0.35–1.25，丝贴着格边走；自然档保持原来的 1.0–2.8
+          // r49z-75：轮廓块一律只收 0.10–0.40（半根丝），丝口压在轮廓上，边才读得出来
           const crispEdge0 = weaveCornerMode() === 'crisp';
-          const ins0 = crispEdge0 ? (0.35 + rng() * 0.9) : (1.0 + rng() * 1.8);
+          const ins0 = onOutline ? (0.10 + rng() * 0.30)
+            : (crispEdge0 ? (0.35 + rng() * 0.9) : (1.0 + rng() * 1.8));
           push(cx + vx * ins0, cy + vy * ins0);
           // ② 顺壁滑一小段：短、带抖、越滑越往内一点点
           const tx = -vy, ty = vx;
@@ -10001,8 +10001,6 @@ showSplitPreview();
     const key = cellKey + ',' + dens.toFixed(2) + '|b' + unitBal.toFixed(2)
       + 'p' + Math.round(unitBias.x * 100) + ',' + Math.round(unitBias.y * 100)
       + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig
-      // r49z-74：丝贴边开关进 key，否则切了开关还吃旧织场，画面看起来「没变」
-      + '|ff' + (agent.frameFill ? 1 : 0)
       + '|fg' + Math.round(featherGain() * 100);
     const hit = agent.cache.get(key);
     if (hit) return hit;
@@ -18036,7 +18034,7 @@ showSplitPreview();
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-74';
+  window.__habBuild = 'r49z-75';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -18364,8 +18362,6 @@ showSplitPreview();
           outline: (Array.isArray(a.outline) && a.outline.length >= 3)
             ? a.outline.map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }))
             : null,
-          // r49z-74：丝织满块框。只在开了的时候写，旧工程不受影响
-          frameFill: a.frameFill ? 1 : undefined,
           profile: a.profile || null,
           custom: a.custom || { walls: {}, paths: {}, shapes: {} },
           // r49：单元级样式覆盖；四项全 null 表示跟随全局
@@ -19505,8 +19501,6 @@ showSplitPreview();
           outline: (Array.isArray(a.outline) && a.outline.length >= 3)
             ? a.outline.map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }))
             : null,
-          // r49z-74：丝织满块框。只在开了的时候写，旧工程不受影响
-          frameFill: a.frameFill ? 1 : undefined,
           profile: a.profile || null,
           custom: a.custom || { walls: {}, paths: {}, shapes: {} },
           // r49：单元级样式覆盖；四项全 null 表示跟随全局
@@ -19574,8 +19568,6 @@ showSplitPreview();
       strata: Math.max(1, Math.min(3, a.strata || 2)),
       outline: (Array.isArray(a.outline) && a.outline.length >= 3)
         ? a.outline.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })) : null,
-      // r49z-74：丝贴边开关必须跟着进场景，否则导出这条路还是按轮廓收口
-      frameFill: a.frameFill ? 1 : 0,
       custom: a.custom || { walls: {}, paths: {}, shapes: {} },
       // r49：把「这一刻什么时候织、织成什么样」全部烘焙进场景，母版渲染不再自己猜时间
       style: resolveUnitStyle(a),
@@ -21228,8 +21220,6 @@ showSplitPreview();
       seamMode: (typeof u.seamMode === 'string' && u.seamMode === 'edge') ? 'edge' : (u.seam ? 'merge' : null),
       strata: Math.max(1, Math.min(3, u.strata || 2)),
       outline: (Array.isArray(u.outline) && u.outline.length >= 3) ? u.outline : null,
-      // r49z-74：场景里带来的「丝贴边」开关，没它导出会退回按轮廓收口
-      frameFill: u.frameFill ? 1 : 0,
       u: 0, duration: Number.isFinite(u.duration) ? u.duration : 22,
       speedScale: Number.isFinite(u.speedScale) ? u.speedScale : 1, tileField: false,
       // r49：样式与截断方式必须跟着单位走，否则导出会用全局默认重算一遍丝线
@@ -22465,8 +22455,6 @@ showSplitPreview();
           agent.outline = (Array.isArray(wv.outline) && wv.outline.length >= 3)
             ? wv.outline.map(p => ({ x: p.x, y: p.y }))
             : null;
-          // r49z-74：丝贴边开关跟着工程走
-          agent.frameFill = wv.frameFill ? 1 : 0;
           agent.u = Number.isFinite(wv.u) ? wv.u : 0;
           // r49：单元样式。旧工程没有 style → 四项留 null，自动跟随全局
           const st0 = (wv.style && typeof wv.style === 'object') ? wv.style : null;
@@ -26027,43 +26015,12 @@ showSplitPreview();
     say('已取消 '+ws.length+' 块的无缝。', 'ok');
   });
 
-  /* ---------- r49z-74：丝贴边（把轮廓收口关掉，丝织到块边） ---------- */
-  btn('habFillOn', () => {
-    const ws = selAgents().filter(a => a.kind === 'weave');
-    if (!ws.length) { alert('先勾选要贴边的织网单元（框选，或列表里勾）。'); return; }
-    const noOutline = ws.filter(a => !(Array.isArray(a.outline) && a.outline.length >= 3)).length;
-    let n = 0;
-    ws.forEach(a => { if (!a.frameFill) { a.frameFill = 1; n++; } });
-    save(); sig = ''; refresh(true);
-    say('已让 ' + ws.length + ' 块织满块框（新改 ' + n + ' 块）：丝会一直走到块边，不再在块里提前折返'
-      + (noOutline ? '（其中 ' + noOutline + ' 块本来就没画轮廓，视觉上不会有变化）' : '')
-      + '。轮廓没删，随时能恢复；孔洞、缺口不变。想边更硬、角更直，把「块角」切到方正。', 'ok');
-  });
-  btn('habFillOff', () => {
-    const ws = selAgents().filter(a => a.kind === 'weave' && a.frameFill);
-    if (!ws.length) { alert('选中的块本来就在按轮廓织。'); return; }
-    ws.forEach(a => { delete a.frameFill; });
-    save(); sig = ''; refresh(true);
-    say('已把 ' + ws.length + ' 块放回按轮廓织（丝又会在自己的轮廓线内收口）。', 'ok');
-  });
-
   /* ---------- r49z-17：把组内间隙/重叠的读数量出来，挂到 H 上给 Cursor 与自动化用 ---------- */
   (function () {
     const Hq = window.__studioHabitat;
     if (!Hq) return;
     const pick = (ids) => (ids && ids.length ? ids.map(id => byId(id)) : selAgents()).filter(a => a && a.kind === 'weave');
     Hq.seamGaps = (ids) => seamGapStats(pick(ids));            // { overlaps, min, max }（世界单位）
-    // r49z-74：丝贴边开关批量开关（和面板上那两个按钮走同一个字段）
-    Hq.fillFrame = (ids, on) => {
-      const list = pick(ids);
-      let n = 0;
-      list.forEach(a => {
-        if (on) { if (!a.frameFill) { a.frameFill = 1; n++; } }
-        else if (a.frameFill) { delete a.frameFill; n++; }
-      });
-      if (n) { save(); sig = ''; refresh(true); }
-      return { changed: n, total: list.length };
-    };
     // 按 gap 重排：走和面板/实时/组菜单完全同一条路（分堆 → 各组排 → 回正 → 避让）
     Hq.seamLayout = (ids, gap) => {
       const list = pick(ids);
