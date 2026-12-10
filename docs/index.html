@@ -15067,7 +15067,9 @@ null
           const a = chosen();
           if (!a || a.kind !== 'weave') { try { toast('先选中一个织块，再把光斑放上去。', 'warn'); } catch (e) {} return; }
           const o2 = edgeGlowState();
-          habitat.edgeGlow = { amt: o2.amt, band: o2.band, sx: a.x, sy: a.y, r: Math.max(0.12, o2.r) };
+          // 圆心在格中心时，半径必须大于「中心到边的距离」才碰得到边界带；
+          // 默认给 0.75 格宽，保证一上来就能看见效果（想只亮一小段就把圆心拖到边上去、半径调小）
+          habitat.edgeGlow = { amt: o2.amt, band: o2.band, sx: a.x, sy: a.y, r: (o2.r > 0.005 ? o2.r : 0.75) };
           if (er) er.value = String(habitat.edgeGlow.r);
           if (erv) erv.textContent = habitat.edgeGlow.r.toFixed(2);
           pushUndo('光斑定位');
