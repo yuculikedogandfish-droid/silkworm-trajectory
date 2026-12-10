@@ -4837,9 +4837,9 @@ if (window.parent !== window) {
         <div style="margin:2px 0 0">
           <label for="habVidW" style="display:block;font-size:12px;line-height:1.5">自定义宽×高（px）</label>
           <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
-            <input type="number" id="habVidW" value="2240" min="320" max="3840" style="width:64px;min-width:64px;flex:0 0 auto">
+            <input type="number" id="habVidW" value="2240" min="16" style="width:74px;min-width:74px;flex:0 0 auto">
             <span style="opacity:.6;font-size:12px;flex:0 0 auto">×</span>
-            <input type="number" id="habVidH" value="2240" min="240" max="2880" style="width:64px;min-width:64px;flex:0 0 auto">
+            <input type="number" id="habVidH" value="2240" min="16" style="width:74px;min-width:74px;flex:0 0 auto">
           </div>
         </div>
         <p class="hab-note" id="habVidRatio" style="margin:2px 0 0">1:1 · 2240×2240</p>
@@ -8682,7 +8682,12 @@ showSplitPreview();
     return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dft;
   }
   function edgeGlowState() {
-    const o = (habitat && habitat.edgeGlow && typeof habitat.edgeGlow === 'object') ? habitat.edgeGlow : {};
+    // r49z-86：这个文件里有多个作用域各有一份 habitat，渲染侧读不到面板写的那份。
+    // 统一以 window.__egGlow 为最高优先（面板、光斑手柄、自测钩子都往这里写）。
+    const src = (typeof window !== 'undefined' && window.__egGlow && typeof window.__egGlow === 'object')
+      ? window.__egGlow
+      : ((habitat && habitat.edgeGlow && typeof habitat.edgeGlow === 'object') ? habitat.edgeGlow : {});
+    const o = src;
     return {
       amt: edgeGlowNum(o.amt, 0.8, 0, 1),
       band: edgeGlowNum(o.band, 0.18, 0.02, 0.6),
@@ -8758,6 +8763,15 @@ showSplitPreview();
     np0.forEach(nn => { const cv0 = notchCurveOf(nn); for (let i = 0; i < cv0.length; i++) { const p0 = cv0[i], p1 = cv0[(i + 1) % cv0.length]; per += Math.hypot(p1.x - p0.x, p1.y - p0.y); } });
     const strandLen = minWH * 0.30;
     const need = Math.max(1, Math.min(90, Math.round(eg.amt * (per / Math.max(1, strandLen)) * 1.6)));
+    if (window.__egLog) {
+      try {
+        window.__egLogRows = window.__egLogRows || [];
+        if (window.__egLogRows.length < 6) window.__egLogRows.push({
+          amt: eg.amt, r: eg.r, sx: Math.round(eg.sx), sy: Math.round(eg.sy),
+          ox: Math.round(ox), oy: Math.round(oy), cellW: Math.round(cell.w), need,
+        });
+      } catch (e) {}
+    }
     let made = 0, tries = 0;
     while (made < need && tries < need * 16) {
       tries++;
@@ -13084,9 +13098,9 @@ null
       // 宽 320–3840、高 240–2880：两边一起夹，并按比例缩回去，
       // 不能一边顶到上限另一边不动（否则 3000×3000 会变成 3000×2880、取景框跟着变形）
       let Wc = Math.max(1, Math.round(W)), Hc = Math.max(1, Math.round(H));
-      const k = Math.min(1, 3840 / Wc, 2880 / Hc);
-      Wc = Math.max(320, Math.min(3840, Math.round(Wc * k)));
-      Hc = Math.max(240, Math.min(2880, Math.round(Hc * k)));
+      const k = 1;
+      Wc = Math.max(16, Math.round(Wc * k));
+      Hc = Math.max(16, Math.round(Hc * k));
       if (wi) wi.value = String(Wc);
       if (hi) hi.value = String(Hc);
       const follow = !followEl || followEl.checked;
@@ -13293,7 +13307,7 @@ null
       const a0 = arenaSpec();
       const span0 = a0.kind === 'circle' ? a0.r * 2 : Math.max(a0.hw, a0.hh) * 2;
       const base0 = Math.min(world.width, world.height) / (span0 * 1.35);
-      habViewport.zoom = Math.max(0.12, Math.min(8, s0 / base0));
+      habViewport.zoom = Math.max(0.004, Math.min(8, s0 / base0));
       habViewport.panX = (rc.x + rc.w / 2) - world.width / 2 - ((cam0.x + cam0.w / 2)) * s0;
       habViewport.panY = (rc.y + rc.h / 2) - world.height / 2 - ((cam0.y + cam0.h / 2)) * s0;
       updateHabZoomLabel();
@@ -13305,7 +13319,7 @@ null
     const a = arenaSpec();
     const span = a.kind === 'circle' ? a.r * 2 : Math.max(a.hw, a.hh) * 2;
     const baseScale = Math.min(world.width, world.height) / (span * 1.35);
-    habViewport.zoom = Math.max(0.12, Math.min(8, s / baseScale));
+    habViewport.zoom = Math.max(0.004, Math.min(8, s / baseScale));
     habViewport.panX = (rc.x + rc.w / 2) - world.width / 2 - ((b.x0 + b.x1) / 2) * s;
     habViewport.panY = (rc.y + rc.h / 2) - world.height / 2 - ((b.y0 + b.y1) / 2) * s;
     updateHabZoomLabel();
@@ -13381,7 +13395,7 @@ null
     const before = view();
     const wx = (sx - before.cx) / before.s;
     const wy = (sy - before.cy) / before.s;
-    habViewport.zoom = Math.max(0.12, Math.min(8, habViewport.zoom * factor));
+    habViewport.zoom = Math.max(0.004, Math.min(8, habViewport.zoom * factor));
     const after = view();
     habViewport.panX += sx - (after.cx + wx * after.s);
     habViewport.panY += sy - (after.cy + wy * after.s);
@@ -13392,7 +13406,7 @@ null
   window.__applyHabView = function (v) {
     if (!v || typeof v !== 'object') return;
     const z = Number(v.zoom);
-    if (Number.isFinite(z)) habViewport.zoom = Math.max(0.12, Math.min(8, z));
+    if (Number.isFinite(z)) habViewport.zoom = Math.max(0.004, Math.min(8, z));
     if (Number.isFinite(v.panX)) habViewport.panX = v.panX;
     if (Number.isFinite(v.panY)) habViewport.panY = v.panY;
     updateHabZoomLabel();
@@ -13995,7 +14009,7 @@ null
     const a = arenaSpec();
     const span = a.kind === 'circle' ? a.r * 2 : Math.max(a.hw, a.hh) * 2;
     const baseScale = Math.min(v.w, v.h) / (span * 1.35);
-    habViewport.zoom = Math.max(0.12, Math.min(8, want / baseScale));
+    habViewport.zoom = Math.max(0.004, Math.min(8, want / baseScale));
     const scl = baseScale * habViewport.zoom;
     habViewport.panX = -b.cx * scl;
     habViewport.panY = -b.cy * scl;
@@ -15025,7 +15039,66 @@ null
         });
         try { rasterPrewarmSchedule(40); } catch (e) {}
       };
+      // 自测探针：直接问「这一块在给定光斑下能长出几条丝」，不靠像素推断
+      window.__edgeProbe = function (sx, sy, r, amt, band) {
+        try {
+          const list = (habitat.agents || []).filter(a => a && a.kind === 'weave');
+          if (!list.length) return { err: 'no weave' };
+          const a = list.reduce((best, x) => {
+            const d = Math.hypot(x.x - (Number(sx) || 0), x.y - (Number(sy) || 0));
+            return (!best || d < best.d) ? { a: x, d } : best;
+          }, null).a;
+          let cell = null;
+          const ks = Object.keys((a.custom && a.custom.shapes) || {});
+          if (ks.length) {
+            const seg = String(ks[0]).split(',');
+            const c0 = weaveCellContent(a, Number(seg[0]) || 0, Number(seg[1]) || 0);
+            cell = (c0 && c0.cell) || null;
+          }
+          if (!cell) { const c1 = weaveCellContent(a, 0, 0); cell = (c1 && c1.cell) || null; }
+          if (!cell) return { err: 'no cell', keys: ks.slice(0, 4), blockX: a.x, blockY: a.y };
+          const eg = { amt: (amt == null ? 1 : amt), band: (band == null ? 0.15 : band), sx: Number(sx) || 0, sy: Number(sy) || 0, r: Number(r) || 0 };
+          const out = weaveEdgeStrands(cell, a, (a.weave && a.weave.seed) || 1, eg, a.x, a.y);
+          return { blockX: a.x, blockY: a.y, cellW: Math.round(cell.w), cellH: Math.round(cell.h), strands: out.length, eg };
+        } catch (e) { return { err: String(e && e.message || e) }; }
+      };
+      // 自测：自己挑最近的块，把四种配置的条数一次报出来
+      window.__edgeProbeAuto = function () {
+        try {
+          const list = (habitat.agents || []).filter(x => x && x.kind === 'weave');
+          if (!list.length) return { err: 'no weave agents', total: (habitat.agents || []).length };
+          let p = list[0];
+          for (const x of list) { if (Math.abs(x.x) + Math.abs(x.y) < Math.abs(p.x) + Math.abs(p.y)) p = x; }
+          const W = (p.weave && p.weave.w) || 199;
+          const q = (sx, sy, r, b) => __edgeProbe(sx, sy, r, 1, b).strands;
+          return {
+            block: [Math.round(p.x), Math.round(p.y)], w: Math.round(W), agents: list.length,
+            off: q(p.x, p.y, 0, 0.15),
+            center075: q(p.x, p.y, 0.75, 0.15),
+            edge025: q(p.x + W / 2, p.y, 0.25, 0.15),
+            edge040: q(p.x + W / 2, p.y, 0.40, 0.15),
+          };
+        } catch (e) { return { err: String((e && e.message) || e) }; }
+      };
       const ea = document.getElementById('habEdgeAmt');
+      // 调试/自测入口：外部可直接摆光斑（只改内存里的 habitat，不动工程文件）
+      window.__setEdgeSpot = function (sx, sy, r, amt, band) {
+        const o = edgeGlowState();
+        const a1 = (amt == null) ? o.amt : Math.max(0, Math.min(1, Number(amt)));
+        const b1 = (band == null) ? o.band : Math.max(0.02, Math.min(0.6, Number(band)));
+        habitat.edgeGlow = { amt: a1, band: b1, sx: Number(sx) || 0, sy: Number(sy) || 0, r: Math.max(0, Number(r) || 0) };
+        window.__egGlow = habitat.edgeGlow;
+        const erx = document.getElementById('habEdgeR');
+        const ervx = document.getElementById('habEdgeRVal');
+        const eax = document.getElementById('habEdgeAmt');
+        const ebx = document.getElementById('habEdgeBand');
+        if (erx) erx.value = String(habitat.edgeGlow.r);
+        if (ervx) ervx.textContent = (habitat.edgeGlow.r > 0.005) ? habitat.edgeGlow.r.toFixed(2) : '全向';
+        if (eax) eax.value = String(habitat.edgeGlow.amt);
+        if (ebx) ebx.value = String(habitat.edgeGlow.band);
+        try { if (typeof dropAll === 'function') dropAll(); } catch (e) {}
+        return habitat.edgeGlow;
+      };
       const eav = document.getElementById('habEdgeAmtVal');
       const eb = document.getElementById('habEdgeBand');
       const ebv = document.getElementById('habEdgeBandVal');
@@ -15043,6 +15116,7 @@ null
           sx: o.sx, sy: o.sy, r: Math.round(rr * 1000) / 1000,
         };
         if (eav) eav.textContent = habitat.edgeGlow.amt.toFixed(2);
+        window.__egGlow = habitat.edgeGlow;
         if (ebv) ebv.textContent = habitat.edgeGlow.band.toFixed(2);
         if (erv) erv.textContent = (habitat.edgeGlow.r > 0.005) ? habitat.edgeGlow.r.toFixed(2) : '全向';
       };
@@ -15864,12 +15938,20 @@ null
 
   // 返回这一下点在哪个个体上；点空返回 null
   // r49z-45：叠块时优先「正在编辑的块」→ 点在丝上 → 画布上层；纯包围盒最低。
+  // r49z-87：锁定 / 整块隐藏（「隐藏蚕体」把整块关掉）的层，对画布点击一律透明。
+  // 之前只挡了 locked，没挡 bodyVisible===false，所以藏起来的块照样能被点中、还能被拖。
+  function pickableAgent(a) {
+    if (!a) return false;
+    if (a.mode === 'bench') return false;
+    if (a.locked) return false;
+    if (a.bodyVisible === false) return false;
+    return true;
+  }
   function pickCanvasAgent(p) {
     let best = null;
     const editId = (habitat.weaveEdit && habitat.weaveEdit.agentId) || habitat.selected || null;
     habitat.agents.forEach((a, idx) => {
-      if (a.mode === 'bench') return;
-      if (a.locked) return;                       // 锁定层不抢点
+      if (!pickableAgent(a)) return;
       let tier, d;
       if (a.kind === 'weave') {
         const r = weaveInkDist(a, p);
@@ -15883,9 +15965,15 @@ null
         if (d >= 16) return;
         tier = d < 9 ? 2 : 1;                     // 正好点在蚕身上，优先级最高
       }
-      if (!best || tier > best.tier || (tier === best.tier && (d < best.d || (d === best.d && idx > best.idx)))) {
-        best = { agent: a, tier, d, idx };
-      }
+      // r49z-87：同一档里，块小（更贴合）的优先。之前只按「数组靠后＝上层」，
+      // 叠块时大块的包围盒把小块整个盖住，点小块永远选到大块 → 就是「选不中合适的单元格」。
+      const area = Math.max(1, Math.abs((a.w || 60) * (a.h || 60)));
+      const better = !best || tier > best.tier || (tier === best.tier && (
+        tier === 0
+          ? (area < best.area || (area === best.area && idx > best.idx))
+          : (d < best.d || (d === best.d && (area < best.area
+              || (area === best.area && idx > best.idx))))));
+      if (better) best = { agent: a, tier, d, idx, area };
     });
     return best ? best.agent : null;
   }
@@ -16201,7 +16289,8 @@ null
         // 抓住手柄本身就是「我在这一块」的证据：旋转后角点/边中点正好压在边界上，
         // 早先只看矩形命中，几百个像素的框里差几个像素就被判成「点了空白」而退出编辑。
         const hit = pickWeaveHandle(hs, p, tol2) || weaveNotchBodyHandle(a, e.ix, e.iy, p);
-        const insideEdited = !a.locked && (weaveHit(a, p.x, p.y) || !!hit);
+        // r49z-87：编辑中的块被锁定 / 整块隐藏后，一样不能往里面落笔（原来只判了 locked）
+        const insideEdited = pickableAgent(a) && (weaveHit(a, p.x, p.y) || !!hit);
         const otherUnit = insideEdited ? null : (() => {
           const z = pickCanvasAgent(p);
           return (z && z.kind === 'weave' && z.id !== a.id) ? z : null;
@@ -19811,7 +19900,7 @@ null
       tool: habitat.tool || 'worm',
       // 视角：缩放 + 平移，回来还是刚才那一屏
       view: {
-        zoom: Math.max(0.12, Math.min(8, Number(habViewport.zoom) || 1)),
+        zoom: Math.max(0.004, Math.min(8, Number(habViewport.zoom) || 1)),
         panX: Number.isFinite(habViewport.panX) ? habViewport.panX : 0,
         panY: Number.isFinite(habViewport.panY) ? habViewport.panY : 0,
       },
@@ -19953,8 +20042,9 @@ null
   // r49z-34：只读「自定义宽×高」输入框本身；ledResolve 与 habVidDims 都从这里取，避免互相调用
   function customDims() {
     const wi = document.getElementById('habVidW'), hi = document.getElementById('habVidH');
-    const W = Math.max(320, Math.min(3840, parseInt(wi && wi.value, 10) || 2240));
-    const H = Math.max(240, Math.min(2880, parseInt(hi && hi.value, 10) || 2240));
+    // r49z-87：宽高不再设上限，填多少就用多少（老版本是 320–3840 / 240–2880 的硬夹）
+    const W = Math.max(16, parseInt(wi && wi.value, 10) || 2240);
+    const H = Math.max(16, parseInt(hi && hi.value, 10) || 2240);
     return { W: W, H: H };
   }
   // r49z-34：导出分辨率默认＝取景框（同一个数），取消勾选才走下面那排独立档位
@@ -20242,19 +20332,19 @@ null
     function syncVidResUI(from) {
       // 两处分辨率先对齐（from='led' ＝ 这次是屏体那一栏改的；'dims' ＝ 这次是宽高改了）
       const follow = habExportFollowOn();
-      if (follow) {
-        // r49z-34：跟随取景框时，档位只听「屏体分辨率」，这里不搬档、也不改它
-      } else if (from === 'follow') {
-        // 刚取消勾选：把当前取景框的档位抄进导出下拉，作为独立模式的起点（不反向改取景框）
-        mirrorRes(ledResSel, vidResSel);
-      } else if (from === 'dims' && !window.__uiRestoring && follow) {
-        // 注意：这里不能读 habVidDims()——下拉还没切到「自定义」时它读的是预设值，改了等于白改
+      if (from === 'dims' && !window.__uiRestoring) {
+        // r49z-87：手填宽×高＝最高优先。原来这一支写在 `else if (follow)` 后面，
+        // 而「导出=取景框」默认就是勾上的，所以这一支永远走不到 ——
+        // 屏体下拉一直停在 3840×2880，ledResolve 走预设分支，你填 4000×4000 等于没填。
         const wi0 = document.getElementById('habVidW'), hi0 = document.getElementById('habVidH');
         const W0 = Math.max(1, parseInt(wi0 && wi0.value, 10) || 0);
         const H0 = Math.max(1, parseInt(hi0 && hi0.value, 10) || 0);
         const k = resKeyFor(W0, H0);
         if (ledResSel) ledResSel.value = k;
-        if (vidResSel) vidResSel.value = k;
+        if (vidResSel && !follow) vidResSel.value = k;
+      } else if (from === 'follow') {
+        // 刚取消勾选：把当前取景框的档位抄进导出下拉，作为独立模式的起点（不反向改取景框）
+        mirrorRes(ledResSel, vidResSel);
       }
       /* r49z-34：取消「跟随」以后，导出档位和取景框各自独立——
          改导出档位不能再把「屏体分辨率」顶成 custom，改屏体也不能悄悄改掉你选的试片尺寸。 */
@@ -21850,7 +21940,7 @@ null
     // r49z-34：图片 / 视频 / 帧序列的尺寸 = 取景框尺寸，一个数说了算
     if (habExportFollowOn()) {
       const r0 = ledResolve();
-      return { W: Math.max(320, Math.min(3840, r0.w)), H: Math.max(240, Math.min(2880, r0.h)) };
+      return { W: Math.max(16, r0.w), H: Math.max(16, r0.h) };
     }
     const sel = document.getElementById('habVidRes');
     const v = sel ? sel.value : '1920x1440';
@@ -21865,8 +21955,8 @@ null
       H = parseInt(parts[1], 10) || 1440;
     }
     // 夹在合理范围（4K 以内，避免显存/内存爆掉）；保留用户选的具体数值，不擅自改
-    W = Math.max(320, Math.min(3840, W));
-    H = Math.max(240, Math.min(2880, H));
+    W = Math.max(16, W);
+    H = Math.max(16, H);
     return { W, H };
   }
 
