@@ -4687,6 +4687,11 @@ if (window.parent !== window) {
         </div>
       </div>
       <p class="hab-note"><b>滑条 = 改多少</b>（0.00 原样，0.5 约四分之一反向，1.00 约一半反向）；<b>四方图 = 往哪边改</b>：点拖到哪一侧，那一侧就更重、对面就被抽薄，拖在正中间是四角一样密。<b>先有强度，方位才生效</b>（强度 0 时四方图不动画面）。只改丝的走向，不改丝量、粗细和亮度；两者都存进工程。</p>
+      <h3>边缘增益 · 全场</h3>
+      <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="整片工程的开关：打开后所有没单独设置的格子一起长丝；某一格想不一样，到右栏「这一块」单独开。"><input type="checkbox" id="habGEdgeOn"> <span id="habGEdgeOnTxt">全场开</span></label>
+      <div class="row"><label title="贴着选中的边往里多长一层丝：越贴边越密，按「过渡范围」往格心变疏。0 = 关闭。">过渡强度</label><input type="range" id="habGEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-note" id="habGEdgeAmtVal" style="margin:0">0.00</span></div>
+      <div class="row"><label title="从边往里推多深。0.30 ≈ 三成格宽；0.7 以上基本铺到格心。">过渡范围</label><input type="range" id="habGEdgeBand" min="0.04" max="1.6" step="0.01" value="0.30"><span class="hab-note" id="habGEdgeBandVal" style="margin:0">0.30</span></div>
+      <p class="hab-note" style="margin:2px 0 4px">全场只给「长多密、推多深」，点哪条边当光源在右栏「这一块」里选。已单独设置的格子不受这里影响。</p>
       <div class="row"><label>块角</label><select id="habCornerMode">
         <option value="crisp" selected>方正（补角 + 边口收直）</option>
         <option value="corner">只补角（不收紧边口）</option>
@@ -4991,12 +4996,13 @@ if (window.parent !== window) {
         <div class="row"><label title="所有孔洞 / 缺口的渐隐宽度一起放大或收小；之后单个孔的方向锚点仍是在这个倍数上做比例">渐隐总控</label><input type="range" id="habFeatherGain" min="0.1" max="3" step="0.05" value="1"><span class="hab-adj-val" id="habFeatherGainVal">1.00×</span></div>
         <div class="row"><label title="方向锚点的个数：4 个好抓、16 个更细；改数量时会按原来宽窄重采样">渐隐锚点</label><select id="habFeatherDirs"><option value="4">4 个方向</option><option value="8">8 个方向</option><option value="16">16 个方向</option></select><button type="button" class="mini" id="habFeatherReset" title="把这一格所有孔洞 / 缺口的方向倍率全归 1（「渐隐总控」不动）">方向归 1</button></div>
         <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄；双击某个锚点＝这个方向归 1"><input type="checkbox" id="habFeatherEdit"> <span id="habFeatherEditTxt">渐隐方向锚点（8 个点）</span></label>
-        <div class="row" style="margin-top:8px;border-top:1px solid #24272c;padding-top:6px"><label title="挑中的段落上会多长一层丝：越贴着这段越密，往里按「过渡范围」平滑变疏。0 = 关闭，老工程不变。">过渡强度</label><input type="range" id="habEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-adj-val" id="habEdgeAmtVal">0.00</span></div>
+        <h3>这一块的边缘增益</h3>
+        <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="这一格单独开：勾上后只改这一块，左栏「全场」对它不再生效；取消勾选＝这块回到跟随全场。"><input type="checkbox" id="habEdgeOn"> <span id="habEdgeOnTxt">这块跟随全场</span></label>
+        <div class="row"><label title="挑中的段落上会多长一层丝：越贴着这段越密，往里按「过渡范围」平滑变疏。0 = 关闭。">过渡强度</label><input type="range" id="habEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-adj-val" id="habEdgeAmtVal">0.00</span></div>
         <div class="row"><label title="从挑中的段落往里推多深。0.30 ≈ 三成格宽；推到 0.7 以上基本就铺到格心了。">过渡范围</label><input type="range" id="habEdgeBand" min="0.04" max="1.6" step="0.01" value="0.30"><span class="hab-adj-val" id="habEdgeBandVal">0.30</span></div>
         <div class="row" id="habEdgeSegRow"><label title="哪些边当光源。全部 = 你画的每一条边都算；点了「选边」以后在画布上点某条边，那一条就整条算作光源。">边</label><span id="habEdgeSegTxt" style="flex:1;color:#9BB0A4;font-size:11.5px">全部</span></div>
         <div class="row"><button type="button" class="mini" id="habEdgePick" title="按下后，在画布上点你画的外框 / 孔洞 / 缺口：点一下＝整条弧 / 整个孔洞 / 整条直边；再点同一处去掉。按住 Alt 点只挑一小段。Esc 或再按一次退出。">选边</button><button type="button" class="mini" id="habEdgeSegAll" title="不挑了，回到「全部边都算」">全部</button><button type="button" class="mini" id="habEdgeSegNone" title="先清空，再自己一条条点">清空</button></div>
-        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一条（整条弧 / 整个孔洞 / 整条直边），密度就从哪一条往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。</p>
-        <label class="row" style="margin:4px 0 2px;font-size:11.5px" title="勾上＝这两条滑条改的是整片工程的全局值，所有格子一起变（跟着工程存盘）；取消勾选＝只改当前选中的这一块。"> <input type="checkbox" id="habEdgeFollow" checked> <span id="habEdgeFollowTxt">边缘增益：跟随全局（取消勾选＝只改本块）</span></label>
+        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一条（整条弧 / 整个孔洞 / 整条直边），密度就从哪一条往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。选中的块上也会浮出一条同样的迷你条，直接在那儿调。</p>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
@@ -8736,6 +8742,14 @@ showSplitPreview();
     }
     return edgeGlowState();
   }
+  // 临时探针（r49z-108 调试用，稳定后删）
+  window.__egProbe = (a) => ({
+    win: window.__egGlow || null,
+    habit: (typeof habitat !== 'undefined' && habitat && habitat.edgeGlow) || null,
+    state: edgeGlowState(),
+    unit: a ? unitEdgeGlowOf(a) : null,
+    own: (a && a.style && a.style.edgeGlow) || null,
+  });
   /* r49z-104：把一块所有能当「光源」的边界都拆成折线，每一小段都有编号：
        外框   o:i           （第 i 段 = 第 i 个点连到第 i+1 个点）
        孔洞   h{孔号}:i     （圆/椭圆先按 64 段采样成折线，再照折线分段）
@@ -15628,19 +15642,27 @@ null
       const eav = document.getElementById('habEdgeAmtVal');
       const eb = document.getElementById('habEdgeBand');
       const ebv = document.getElementById('habEdgeBandVal');
-      const ef = document.getElementById('habEdgeFollow');
+      const bOn = document.getElementById('habEdgeOn');
+      const bOnTxt = document.getElementById('habEdgeOnTxt');
+      const gOn = document.getElementById('habGEdgeOn');
+      const gOnTxt = document.getElementById('habGEdgeOnTxt');
+      const gAmt = document.getElementById('habGEdgeAmt');
+      const gAmtVal = document.getElementById('habGEdgeAmtVal');
+      const gBand = document.getElementById('habGEdgeBand');
+      const gBandVal = document.getElementById('habGEdgeBandVal');
       const segTxt = document.getElementById('habEdgeSegTxt');
       const pickBtn = document.getElementById('habEdgePick');
       const segAllBtn = document.getElementById('habEdgeSegAll');
       const segNoneBtn = document.getElementById('habEdgeSegNone');
-      let egFollow = !(ef && ef.checked === false);
       let egPickOn = false;
       const egSel = () => { try { const a = chosen(); return (a && a.kind === 'weave') ? a : null; } catch (e) { return null; } };
-      /* r49z-104：面板就两条滑条 + 一个「段落」状态。
-         取当前生效的那份值：勾着跟随全局读工程值，否则读选中块自己的。 */
+      /* r49z-108：左栏＝全场（工程级一份），右栏＝这一块（style.edgeGlow ＝单独设置）。
+         取当前生效的那份值：这块自己有单独设置就读它，否则读全场。 */
+      const egOwn = (a) => (a && a.style && a.style.edgeGlow && typeof a.style.edgeGlow === 'object')
+        ? a.style.edgeGlow : null;
       const egCur = () => {
         const a = egSel();
-        return (!egFollow && a && a.style && a.style.edgeGlow) ? unitEdgeGlowOf(a) : edgeGlowState();
+        return egOwn(a) ? unitEdgeGlowOf(a) : edgeGlowState();
       };
       const egSegTxt = (s, a) => {
         if (s == null) return '全部（你画的每条边都算）';
@@ -15658,12 +15680,21 @@ null
         return names.length + ' 处：' + names.slice(0, 5).join('、') + (names.length > 5 ? ' …' : '');
       };
       const egPaint = () => {
-        const v = egCur();
         const a0 = egSel();
+        const v = egCur();
+        const gg = edgeGlowState();
         if (ea) ea.value = String(v.amt);
         if (eb) eb.value = String(v.band);
         if (eav) eav.textContent = Number(v.amt).toFixed(2);
         if (ebv) ebv.textContent = Number(v.band).toFixed(2);
+        if (bOn) bOn.checked = !!egOwn(a0);
+        if (bOnTxt) bOnTxt.textContent = egOwn(a0) ? '这块单独（不跟全场）' : '这块跟随全场';
+        if (gAmt) gAmt.value = String(gg.amt);
+        if (gBand) gBand.value = String(gg.band);
+        if (gAmtVal) gAmtVal.textContent = Number(gg.amt).toFixed(2);
+        if (gBandVal) gBandVal.textContent = Number(gg.band).toFixed(2);
+        if (gOn) gOn.checked = gg.amt > 0;
+        if (gOnTxt) gOnTxt.textContent = (gg.amt > 0) ? ('全场开 ' + Number(gg.amt).toFixed(2)) : '全场关';
         if (segTxt) segTxt.textContent = egSegTxt(v.segs, a0);
         if (pickBtn) {
           pickBtn.textContent = egPickOn ? '选边中：点一下=整条' : '选边';
@@ -15676,37 +15707,37 @@ null
            所以「拖滑条」「点段落」都不需要整场清缓存；清了反而会把 97 块全部重织一遍（3–4 秒，卡死）。
          - 只改本块时，最多把这个块自己那条缓存清掉；只有切全局那一下才整场清一次。 */
       const egDropOne = (a) => { try { if (a && a.cache && a.cache.clear) a.cache.clear(); } catch (e) {} };
-      const egWrite = (patch, light) => {
-        const a = egSel();
-        const base = egCur();
-        const next = {
-          amt: (patch.amt != null) ? patch.amt : base.amt,
-          band: (patch.band != null) ? patch.band : base.band,
-          segs: (patch.segs !== undefined) ? patch.segs : (base.segs == null ? null : base.segs.slice()),
-        };
-        if (!egFollow && a) {
-          a.style = a.style || {};
-          a.style.edgeGlow = { amt: next.amt, band: next.band, segs: next.segs };
-          egDropOne(a);
-        } else {
-          habitat.edgeGlow = { amt: next.amt, band: next.band, segs: next.segs };
-          window.__egGlow = habitat.edgeGlow;
-        }
-        if (light) {
-          if (eav) eav.textContent = Number(next.amt).toFixed(2);
-          if (ebv) ebv.textContent = Number(next.band).toFixed(2);
-          if (segTxt) segTxt.textContent = egSegTxt(next.segs, a);
-          try { habitat.__forcePaint = true; } catch (e) {}
-        } else {
-          egPaint();
-        }
+      const egNext = (base, patch) => ({
+        amt: (patch.amt != null) ? patch.amt : base.amt,
+        band: (patch.band != null) ? patch.band : base.band,
+        segs: (patch.segs !== undefined) ? patch.segs : (base.segs == null ? null : base.segs.slice()),
+      });
+      // 左栏＝全场：写工程级一份，所有「没单独设置」的格子一起变
+      const egWriteGlobal = (patch) => {
+        const next = egNext(edgeGlowState(), patch);
+        habitat.edgeGlow = next;
+        window.__egGlow = next;
+        try {
+          const list = (habitat && habitat.agents) || [];
+          for (const a of list) if (!egOwn(a)) egDropOne(a);
+        } catch (e) {}
+        egPaint();
       };
-      // 换工程时把「跟随全局」摆回去（面板看着一致，值也确实取全局）
+      // 右栏＝这一块：写这块自己的 style.edgeGlow；起点用全场那组值
+      const egWriteUnit = (patch) => {
+        const a = egSel();
+        if (!a) { try { toast('先选中一个织块，再改这一块。', 'warn'); } catch (e) {} return; }
+        const base0 = egOwn(a) ? unitEdgeGlowOf(a) : edgeGlowState();
+        a.style = a.style || {};
+        a.style.edgeGlow = egNext(base0, patch);
+        egDropOne(a);
+        egPaint();
+      };
+      // 换工程时把选边模式收起来，面板按新工程的全局值刷新
       window.__egFollowReset = () => {
-        egFollow = true;
-        if (ef) ef.checked = true;
         egPickOn = false;
         window.__egPickOn = false;
+        try { egPaint(); } catch (e) {}
       };
       window.__syncEdgeUI = () => { egPaint(); };
       // 画面上的点 → 它落在哪一段上（由主绘制代码在 pointerdown 里调用）
@@ -15738,13 +15769,10 @@ null
             for (const k of unit) if (segs.indexOf(k) < 0) segs.push(k);
           }
         }
-        // 边是每块自己的几何，选边一律落到本块，不能是全局
-        if (egFollow) {
-          egFollow = false;
-          if (ef) ef.checked = false;
-        }
+        // 边是每块自己的几何，选边一律落到本块，不能是全场
+        if (!egOwn(a)) { a.style = a.style || {}; const g0 = edgeGlowState(); a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs }; egDropOne(a); }
         try { pushUndo('边缘增益段落'); } catch (e) {}
-        egWrite({ segs });
+        egWriteUnit({ segs });
         try {
           const nSeg = (egCur().segs || []).length;
           const what = g ? (g.label + '（' + unit.length + ' 小段）') : ('1 小段（' + hit.key + '）');
@@ -15762,50 +15790,60 @@ null
           egPaint();
           try { toast('退出选段落。', 'ok'); } catch (e) {}
         });
-        if (ef) {
-          ef.addEventListener('change', () => {
-            egFollow = ef.checked;
+        if (bOn) {
+          bOn.addEventListener('change', () => {
             const a = egSel();
-            if (!egFollow) {
-              if (!a) { try { toast('先选中一个织块，再改本块。', 'warn'); } catch (e) {} egPaint(); return; }
-              // 切成单块时把全局那组值复制过来，改起来有个起点
+            if (!a) { try { toast('先选中一个织块，再改这一块。', 'warn'); } catch (e) {} egPaint(); return; }
+            if (bOn.checked) {
               const g0 = edgeGlowState();
               a.style = a.style || {};
-              if (!a.style.edgeGlow) a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs };
+              if (!egOwn(a)) a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs };
               egDropOne(a);
-            } else if (a && a.style && a.style.edgeGlow) {
-              delete a.style.edgeGlow;
+              try { pushUndo('这块单独开边缘增益'); } catch (e) {}
+              try { toast('这一块单独设置（不再跟左栏全场）。', 'ok'); } catch (e) {}
+            } else {
+              if (a.style && a.style.edgeGlow) delete a.style.edgeGlow;
               egDropOne(a);
+              try { pushUndo('这块回全场'); } catch (e) {}
+              try { toast('这一块回到跟随全场。', 'ok'); } catch (e) {}
             }
             egPaint();
-            try { toast(egFollow ? '边缘增益：跟随全局（整片共用）。' : '边缘增益：只改选中这一块。', 'ok'); } catch (e) {}
           });
         }
-        // 换选中块要把那块的段落/强度读回来；那块自己有值就把「跟随全局」自动放掉，
-        // 免得面板显示的是全局值、看着像另一块的数据。
-        let egLastId = null;
-        setInterval(() => {
-          const a = egSel();
-          const id = a ? a.id : null;
-          if (id !== egLastId) {
-            egLastId = id;
-            const own = !!(a && a.style && a.style.edgeGlow && typeof a.style.edgeGlow === 'object');
-            egFollow = !own;
-            if (ef) ef.checked = egFollow;
-            egPaint();
-          }
-        }, 400);
+        // 左栏＝全场两条滑条
         const egNum = (el, dft) => {
           const n = el ? parseFloat(el.value) : NaN;
           return Number.isFinite(n) ? n : dft;
         };
+        if (gOn) {
+          gOn.addEventListener('change', () => {
+            try { pushUndo('全场边缘增益开关'); } catch (e) {}
+            const cur = edgeGlowState();
+            egWriteGlobal({ amt: gOn.checked ? (cur.amt > 0 ? cur.amt : 1.2) : 0 });
+          });
+        }
+        if (gAmt) {
+          gAmt.addEventListener('input', () => { egWriteGlobal({ amt: Math.round(egNum(gAmt, 0) * 100) / 100 }); });
+          gAmt.addEventListener('change', () => { try { pushUndo('全场过渡强度'); } catch (e) {} egWriteGlobal({ amt: Math.round(egNum(gAmt, 0) * 100) / 100 }); });
+        }
+        if (gBand) {
+          gBand.addEventListener('input', () => { egWriteGlobal({ band: Math.round(egNum(gBand, 0.3) * 100) / 100 }); });
+          gBand.addEventListener('change', () => { try { pushUndo('全场过渡范围'); } catch (e) {} egWriteGlobal({ band: Math.round(egNum(gBand, 0.3) * 100) / 100 }); });
+        }
+        // 换选中块要把那块的值读回来
+        let egLastId = null;
+        setInterval(() => {
+          const a = egSel();
+          const id = a ? a.id : null;
+          if (id !== egLastId) { egLastId = id; egPaint(); }
+        }, 400);
         if (ea) {
-          ea.addEventListener('input', () => { egWrite({ amt: Math.round(egNum(ea, 0) * 100) / 100 }, true); });
-          ea.addEventListener('change', () => { try { pushUndo('过渡强度'); } catch (e) {} egWrite({ amt: Math.round(egNum(ea, 0) * 100) / 100 }); });
+          ea.addEventListener('input', () => { egWriteUnit({ amt: Math.round(egNum(ea, 0) * 100) / 100 }); });
+          ea.addEventListener('change', () => { try { pushUndo('过渡强度'); } catch (e) {} egWriteUnit({ amt: Math.round(egNum(ea, 0) * 100) / 100 }); });
         }
         if (eb) {
-          eb.addEventListener('input', () => { egWrite({ band: Math.round(egNum(eb, 0.3) * 100) / 100 }); });
-          eb.addEventListener('change', () => { try { pushUndo('过渡范围'); } catch (e) {} egWrite({ band: Math.round(egNum(eb, 0.3) * 100) / 100 }); });
+          eb.addEventListener('input', () => { egWriteUnit({ band: Math.round(egNum(eb, 0.3) * 100) / 100 }); });
+          eb.addEventListener('change', () => { try { pushUndo('过渡范围'); } catch (e) {} egWriteUnit({ band: Math.round(egNum(eb, 0.3) * 100) / 100 }); });
         }
         if (pickBtn) {
           pickBtn.addEventListener('click', () => {
@@ -15813,12 +15851,10 @@ null
             if (!a) { try { toast('先在右栏点一个织块，再选段落。', 'warn'); } catch (e) {} return; }
             egPickOn = !egPickOn;
             window.__egPickOn = egPickOn;
-            if (egPickOn && egFollow) {
-              egFollow = false;
-              if (ef) ef.checked = false;
+            if (egPickOn && !egOwn(a)) {
               const g0 = edgeGlowState();
               a.style = a.style || {};
-              if (!a.style.edgeGlow) a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs };
+              a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs };
               egDropOne(a);
             }
             egPaint();
@@ -15833,16 +15869,79 @@ null
           segAllBtn.addEventListener('click', () => {
             if (!egSel()) { try { toast('先选一个织块。', 'warn'); } catch (e) {} return; }
             try { pushUndo('段落：全部'); } catch (e) {}
-            egWrite({ segs: null });
+            egWriteUnit({ segs: null });
           });
         }
         if (segNoneBtn) {
           segNoneBtn.addEventListener('click', () => {
             if (!egSel()) { try { toast('先选一个织块。', 'warn'); } catch (e) {} return; }
             try { pushUndo('段落：清空'); } catch (e) {}
-            egWrite({ segs: [] });
+            egWriteUnit({ segs: [] });
           });
         }
+        /* r49z-108：格子上也留一条迷你条——选中某块时，贴着这块右上角浮出来，
+           一个开关 + 两条细滑条，改的就是这一块（跟右栏是同一份值）。 */
+        let chip = null;
+        const chipMk = () => {
+          const d = document.createElement('div');
+          d.id = 'habEdgeChip';
+          d.style.cssText = 'position:fixed;z-index:60;display:none;align-items:center;gap:6px;'
+            + 'background:rgba(20,24,22,.92);border:1px solid #2e3a34;border-radius:9px;padding:5px 8px;'
+            + 'box-shadow:0 6px 18px rgba(0,0,0,.45);font-size:11.5px;color:#cfe3d7;backdrop-filter:blur(3px)';
+          d.innerHTML = '<label style="display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap">'
+            + '<input type="checkbox" id="habEdgeChipOn"> 本块增益</label>'
+            + '<span style="opacity:.55">|</span>'
+            + '<label style="display:flex;align-items:center;gap:4px;white-space:nowrap">强度'
+            + '<input type="range" id="habEdgeChipAmt" min="0" max="2" step="0.05" style="width:74px"></label>'
+            + '<label style="display:flex;align-items:center;gap:4px;white-space:nowrap">范围'
+            + '<input type="range" id="habEdgeChipBand" min="0.04" max="1.6" step="0.01" style="width:74px"></label>'
+            + '<button type="button" class="mini" id="habEdgeChipPick" style="padding:1px 6px;font-size:11px">选边</button>';
+          document.body.appendChild(d);
+          const cOn = d.querySelector('#habEdgeChipOn');
+          const cAmt = d.querySelector('#habEdgeChipAmt');
+          const cBand = d.querySelector('#habEdgeChipBand');
+          const cPick = d.querySelector('#habEdgeChipPick');
+          cOn.addEventListener('change', () => { if (bOn) { bOn.checked = cOn.checked; bOn.dispatchEvent(new Event('change', { bubbles: true })); } });
+          cAmt.addEventListener('input', () => egWriteUnit({ amt: Math.round(egNum(cAmt, 0) * 100) / 100 }));
+          cAmt.addEventListener('change', () => { try { pushUndo('本块过渡强度'); } catch (e) {} egWriteUnit({ amt: Math.round(egNum(cAmt, 0) * 100) / 100 }); });
+          cBand.addEventListener('input', () => egWriteUnit({ band: Math.round(egNum(cBand, 0.3) * 100) / 100 }));
+          cBand.addEventListener('change', () => { try { pushUndo('本块过渡范围'); } catch (e) {} egWriteUnit({ band: Math.round(egNum(cBand, 0.3) * 100) / 100 }); });
+          cPick.addEventListener('click', () => { if (pickBtn) pickBtn.click(); });
+          return { d, cOn, cAmt, cBand, cPick };
+        };
+        const chipTick = () => {
+          try {
+            const a = egSel();
+            if (!a || !window.__studioHabitat || !window.__studioHabitat.toClient) { if (chip) chip.d.style.display = 'none'; return; }
+            if (!chip) chip = chipMk();
+            const gg = edgeGlowState();
+            const own = egOwn(a);
+            const v = own ? unitEdgeGlowOf(a) : gg;
+            const on = !!own || gg.amt > 0;
+            if (!on) { chip.d.style.display = 'none'; return; }
+            const w = a.weave || a;
+            const bw = (w && w.w) || a.w || (w && w.custom && w.custom.w) || 0;
+            const bh = (w && w.h) || a.h || (w && w.custom && w.custom.h) || 0;
+            if (!bw || !bh) { chip.d.style.display = 'none'; return; }
+            const p = window.__studioHabitat.toClient(a.x + bw, a.y);
+            const cvr = document.getElementById('habWorld').getBoundingClientRect();
+            let px = p.clientX + 8, py = p.clientY - 6;
+            if (px + 300 > cvr.right) px = Math.max(cvr.left + 6, p.clientX - 300);
+            if (py < cvr.top + 6) py = cvr.top + 6;
+            if (py > cvr.bottom - 44) py = cvr.bottom - 44;
+            chip.d.style.display = 'flex';
+            chip.d.style.left = Math.round(px) + 'px';
+            chip.d.style.top = Math.round(py) + 'px';
+            chip.cOn.checked = !!own;
+            chip.cAmt.value = String(v.amt);
+            chip.cBand.value = String(v.band);
+            chip.cPick.classList.toggle('active', egPickOn);
+            chip.cPick.textContent = egPickOn ? '选边中' : '选边';
+          } catch (e) { if (chip) chip.d.style.display = 'none'; }
+        };
+        window.__egChipTick = chipTick;
+        setInterval(chipTick, 260);
+        if (ea) chipTick();
       }
     })();
     bind('habWeaveStrata', () => {
