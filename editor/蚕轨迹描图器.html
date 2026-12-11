@@ -8993,14 +8993,24 @@ showSplitPreview();
     if (!Number.isFinite(d)) return Infinity;      // 没有可算的边界：这一块不参与过渡
     return Math.max(0, d);
   }
+  /* r49z-114：过渡要「集中在边缘」。以前是 (1-d/W)^1.35，曲线太胖 —— 从边上到格心一路都有三成权重，
+     看着就像整格揉了一层雾。现在改成两段：贴边 20% 的范围里一律满权重（core），
+     剩下的 80% 用 3.2 次幂快速塌到 0。于是密度贴着边塌成一条窄带，再往外迅速稀掉。 */
+  const EG_CORE = 0.20, EG_FALL = 3.2;
+  function egWeightAt(t) {
+    if (!(t >= 0) || t >= 1) return 0;
+    if (t <= EG_CORE) return 1;
+    const u = (t - EG_CORE) / (1 - EG_CORE);
+    return Math.pow(1 - u, EG_FALL);
+  }
   /* r49z-104：只挑中的段落才算光源，密度从这些段落垂直往里衰减。
-     权重 = (1 - 距离/过渡范围)^1.35，不再有光斑、径向减丝、光圈这些叠加项。 */
+     权重 = egWeightAt(距离/过渡范围)，不再有光斑、径向减丝、光圈这些叠加项。 */
   function weaveEdgeGainAt(cell, x, y, eg) {
     if (!eg || !(eg.amt > 0)) return 0;
     const W = eg.band * Math.min(cell.w, cell.h);
     const d = weaveBoundaryDist(cell, x, y, eg);
     if (!(d < W)) return 0;
-    return Math.pow(1 - d / W, 1.35);
+    return egWeightAt(d / W);
   }
 
   /* r49z-82：边缘增益的「新增丝」。用户否决复制丝（会有叠影），也要求线不能断。
@@ -9128,7 +9138,7 @@ showSplitPreview();
     const egRatio = total / Math.max(1, minWH);
     const target = Math.max(14, Math.min(1400,
       Math.round(eg.amt * 520 * Math.pow(Math.max(0.05, egRatio), 0.55))));
-    const bandK = Math.max(0.55, Math.min(2.4, eg.band / 0.20));
+    const bandK = Math.max(0.55, Math.min(1.6, eg.band / 0.20));
     const W = Math.max(1, eg.band * minWH);
     function nearestOnSel(x, y) {
       let bd = Infinity, bx = 0, by = 0;
@@ -9155,8 +9165,8 @@ showSplitPreview();
       if (!weaveAllowed(cell, x0, y0, 1.2)) continue;
       const nb = nearestOnSel(x0, y0);
       if (!nb || !(nb.d < W)) continue;
-      const g = Math.pow(1 - nb.d / W, 1.35);
-      if (rng() > g) continue;
+      const tn = nb.d / W;
+      if (rng() > egWeightAt(tn)) continue;     // r49z-114：贴边 20% 满权重，往外 3.2 次幂塌掉
       // 贴边纤：局部切向（垂直「指到选中边」的方向），7 成半格以内，3 成稍长
       let tx = -(y0 - nb.y), ty = (x0 - nb.x);
       const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
@@ -9166,8 +9176,9 @@ showSplitPreview();
       let dirX = tx * (1 - inward) + ((x0 - nb.x) / (nb.d || 1)) * inward;
       let dirY = ty * (1 - inward) + ((y0 - nb.y) / (nb.d || 1)) * inward;
       let px = x0, py = y0;
-      const longTail = rng() < 0.28;
-      const lenW = minWH * (0.014 + Math.pow(rng(), 2.0) * (longTail ? 0.34 : 0.09)) * bandK;
+      const longTail = rng() < 0.15;
+      /* r49z-114：越贴边的笔越短（织成一层细密），越靠外的笔越长（稀疏长尾）。 */
+      const lenW = minWH * (0.014 + Math.pow(rng(), 2.0) * (longTail ? 0.34 : 0.09)) * bandK * (1 - 0.55 * tn);
       const stepLen = minWH * (0.010 + rng() * 0.006);
       const steps = Math.max(3, Math.min(40, Math.round(lenW / stepLen)));
       const pts = [{ x: px, y: py }];
