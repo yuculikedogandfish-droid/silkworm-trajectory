@@ -4993,9 +4993,9 @@ if (window.parent !== window) {
         <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄；双击某个锚点＝这个方向归 1"><input type="checkbox" id="habFeatherEdit"> <span id="habFeatherEditTxt">渐隐方向锚点（8 个点）</span></label>
         <div class="row" style="margin-top:8px;border-top:1px solid #24272c;padding-top:6px"><label title="挑中的段落上会多长一层丝：越贴着这段越密，往里按「过渡范围」平滑变疏。0 = 关闭，老工程不变。">过渡强度</label><input type="range" id="habEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-adj-val" id="habEdgeAmtVal">0.00</span></div>
         <div class="row"><label title="从挑中的段落往里推多深。0.30 ≈ 三成格宽；推到 0.7 以上基本就铺到格心了。">过渡范围</label><input type="range" id="habEdgeBand" min="0.04" max="1.6" step="0.01" value="0.30"><span class="hab-adj-val" id="habEdgeBandVal">0.30</span></div>
-        <div class="row" id="habEdgeSegRow"><label title="哪些边当光源。全部 = 你画的每一条边都算；点了「选段落」以后在画布上点某条边，就只剩这些段落在过渡。">段落</label><span id="habEdgeSegTxt" style="flex:1;color:#9BB0A4;font-size:11.5px">全部</span></div>
-        <div class="row"><button type="button" class="mini" id="habEdgePick" title="按下后，在画布上点你画的外框 / 孔洞 / 缺口：点一段加进来，再点一次去掉。Esc 或再按一次退出。">选段落</button><button type="button" class="mini" id="habEdgeSegAll" title="不挑了，回到「全部边都算」">全部</button><button type="button" class="mini" id="habEdgeSegNone" title="先清空，再自己一段段点">全不选</button></div>
-        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一段，密度就从哪一段往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。</p>
+        <div class="row" id="habEdgeSegRow"><label title="哪些边当光源。全部 = 你画的每一条边都算；点了「选边」以后在画布上点某条边，那一条就整条算作光源。">边</label><span id="habEdgeSegTxt" style="flex:1;color:#9BB0A4;font-size:11.5px">全部</span></div>
+        <div class="row"><button type="button" class="mini" id="habEdgePick" title="按下后，在画布上点你画的外框 / 孔洞 / 缺口：点一下＝整条弧 / 整个孔洞 / 整条直边；再点同一处去掉。按住 Alt 点只挑一小段。Esc 或再按一次退出。">选边</button><button type="button" class="mini" id="habEdgeSegAll" title="不挑了，回到「全部边都算」">全部</button><button type="button" class="mini" id="habEdgeSegNone" title="先清空，再自己一条条点">清空</button></div>
+        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一条（整条弧 / 整个孔洞 / 整条直边），密度就从哪一条往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。</p>
         <label class="row" style="margin:4px 0 2px;font-size:11.5px" title="勾上＝这两条滑条改的是整片工程的全局值，所有格子一起变（跟着工程存盘）；取消勾选＝只改当前选中的这一块。"> <input type="checkbox" id="habEdgeFollow" checked> <span id="habEdgeFollowTxt">边缘增益：跟随全局（取消勾选＝只改本块）</span></label>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
@@ -8753,15 +8753,15 @@ showSplitPreview();
   }
   function weaveBoundaryPolys(cell) {
     const out = [];
-    if (cell.outline && cell.outline.length >= 3) out.push({ key: 'o', pts: cell.outline });
+    if (cell.outline && cell.outline.length >= 3) out.push({ key: 'o', pts: cell.outline, closed: true });
     const isl = cell.islands || (cell.island ? [cell.island] : []);
     for (let i = 0; i < isl.length; i++) {
       const h = isl[i];
       if (!h) continue;
-      out.push({ key: 'h' + i, pts: h.pts ? notchCurveOf(h) : holePolyline(h, 64) });
+      out.push({ key: 'h' + i, pts: h.pts ? notchCurveOf(h) : holePolyline(h, 64), closed: true });
     }
     const np = allNotchPolys(cell);
-    for (let i = 0; i < np.length; i++) out.push({ key: 'n' + i, pts: notchCurveOf(np[i]) });
+    for (let i = 0; i < np.length; i++) out.push({ key: 'n' + i, pts: notchCurveOf(np[i]), closed: false });
     return out;
   }
   /* 当前编辑/选中的那一块用哪一格：编辑态用正在编辑的格，否则用 0,0（工程里绝大多数只有一格） */
@@ -8822,9 +8822,102 @@ showSplitPreview();
       return weaveBoundaryPolys(cell).map(P => ({
         key: P.key,
         n: P.pts.length,
+        closed: P.closed !== false,
         pts: P.pts.map(q => egLocalToWorld(a, q.x, q.y)),
       }));
     } catch (e) { return []; }
+  };
+  /* r49z-106：一次选中「整条边」，不再逐小段。
+     把一块的边界拆成「一处一处」：孔洞、缺口整条算一处；外框拆成直边与弧——
+       直边  = 连续几个顶点一点弯都没有（转角 < 0.8°）的那一截
+       弧    = 夹在直边之间、或被尖角（转角 ≥ 30°）断开的那一截，一段再按累计 ≤ 90° 切开
+     点画布上任意一小段，就等于选中它所在的那一整处。 */
+  const __egGrp = { key: '', list: null };
+  function egAngDeg(a, b) { let d = (b - a) * 180 / Math.PI; d = ((d + 540) % 360) - 180; return d; }
+  function egGroupsForCell(cell, a) {
+    let key = (a ? a.id : '') + '|' + (a ? Math.round(a.w) + 'x' + Math.round(a.h) : '');
+    try {
+      key += '|' + (cell.outline ? cell.outline.length : 0)
+        + ':' + ((cell.islands && cell.islands.length) || 0)
+        + ':' + ((cell.notches && cell.notches.length) || 0)
+        + ':' + (cell.outline && cell.outline[0] ? Math.round(cell.outline[0].x) + '.' + Math.round(cell.outline[0].y) : '');
+    } catch (e) {}
+    if (key === __egGrp.key && __egGrp.list) return __egGrp.list;
+    const polys = weaveBoundaryPolys(cell);
+    const list = [];
+    let nArc = 0, nStr = 0, nHole = 0, nGap = 0;
+    for (let pi = 0; pi < polys.length; pi++) {
+      const P = polys[pi], pts = P.pts || [], n = pts.length;
+      const pre = P.key + ':';
+      const push = (idxs, label) => {
+        list.push({ poly: P.key, label, segs: idxs.map(i => pre + i) });
+      };
+      if (n < 2) continue;
+      if (P.key[0] === 'h') {                       // 整个孔洞 = 一处
+        const idxs = []; for (let i = 0; i < n; i++) idxs.push(i);
+        push(idxs, '孔洞' + (++nHole)); continue;
+      }
+      if (P.key[0] === 'n') {                       // 整个缺口 = 一处
+        const idxs = []; for (let i = 0; i < n; i++) idxs.push(i);
+        push(idxs, '缺口' + (++nGap)); continue;
+      }
+      if (n < 3) { push([0], '外框边' + (++nStr)); continue; }
+      const dir = [], turn = [];
+      for (let i = 0; i < n; i++) {
+        const p0 = pts[i], p1 = pts[(i + 1) % n];
+        dir.push(Math.atan2(p1.y - p0.y, p1.x - p0.x));
+      }
+      for (let i = 0; i < n; i++) turn.push(egAngDeg(dir[(i - 1 + n) % n], dir[i]));
+      let start = -1;
+      for (let i = 0; i < n; i++) if (Math.abs(turn[i]) >= 25) { start = i; break; }        // 优先从尖角起，边不会被 0 号点切断
+      if (start < 0) for (let i = 0; i < n; i++) if (Math.abs(turn[i]) >= 0.8) { start = i; break; }
+      if (start < 0) start = 0;
+      const ord = [], T = [];
+      for (let k = 0; k < n; k++) { ord.push((start + k) % n); T.push(turn[(start + k) % n]); }
+      const flatK = (k) => Math.abs(T[((k % n) + n) % n]) < 0.8;   // 顶点（第 k 段与第 k+1 段之间）是否一点弯都没有
+      const sharpK = (k) => Math.abs(T[((k % n) + n) % n]) >= 25;  // 尖角：轮廓点少的时候，一条边就只剩一段，靠两头都是尖角认定它是直边
+      let k = 0;
+      while (k < n) {
+        if (!flatK(k + 1) && sharpK(k) && sharpK(k + 1)) {   // 两头都是尖角的一小段 → 整条直边
+          push([ord[k]], '外框直边' + (++nStr));
+          k++;
+        } else if (flatK(k + 1)) {                          // 直边
+          let e = k;
+          while (e + 1 < n && flatK(e + 1)) e++;
+          const idxs = []; for (let j = k; j <= e; j++) idxs.push(ord[j]);
+          push(idxs, '外框直边' + (++nStr));
+          k = e + 1;
+        } else {                                     // 弧：遇直边、尖角、或累计过 90° 就断
+          let e = k, acc = 0;
+          while (e + 1 < n) {
+            const nk = e + 1;
+            if (flatK(nk + 1)) break;
+            const tt = T[nk % n];
+            if (Math.abs(tt) >= 30) break;
+            if (Math.abs(acc) > 8 && Math.abs(acc + tt) > 90) break;
+            acc += tt; e = nk;
+          }
+          const idxs = []; for (let j = k; j <= e; j++) idxs.push(ord[j]);
+          push(idxs, '外框弧' + (++nArc));
+          k = e + 1;
+        }
+      }
+    }
+    __egGrp.key = key; __egGrp.list = list;
+    return list;
+  }
+  window.__egGroupsOf = function (a) {
+    try {
+      if (!a || a.kind !== 'weave') return [];
+      const cell = egCellOf(a);
+      if (!cell) return [];
+      return egGroupsForCell(cell, a);
+    } catch (e) { return []; }
+  };
+  window.__egGroupOf = function (a, segKey) {
+    const list = window.__egGroupsOf(a) || [];
+    for (let i = 0; i < list.length; i++) if (list[i].segs.indexOf(segKey) >= 0) return list[i];
+    return null;
   };
   // 段落选择 → 逐段掩码。null 表示全选（返回 null 让下游走快路）
   function egSegMask(segs, key, n) {    if (!segs) return null;
@@ -14223,32 +14316,48 @@ null
             g2.beginPath();
             g2.moveTo(v.px(pl.pts[0].x), v.py(pl.pts[0].y));
             for (let i = 1; i < pl.pts.length; i++) g2.lineTo(v.px(pl.pts[i].x), v.py(pl.pts[i].y));
+            if (pl.closed !== false) g2.closePath();   // 外框/孔洞是闭环，末点连回首点
             g2.stroke();
           }
         }
-        // 选中：红橙加粗 + 内侧箭头示意（往格子里）
+        // 选中：把连续的几小段并成一条整线（整条弧/整条边一笔画出），每条给一支指向格内的箭头
         g2.setLineDash([]);
         g2.lineWidth = 3.2;
         g2.strokeStyle = 'rgba(255,140,70,0.95)';
-        const hits = [];
-        for (const pl of polys) {
-          const n = (pl.pts ? pl.pts.length : 0) - 1;
-          if (n < 1) continue;
-          for (let i = 0; i < n; i++) {
-            if (sel && sel.indexOf(pl.key + ':' + i) < 0) continue;
-            if (!sel && pickOn) continue; // 「全部」时不高亮，避免整圈全红
-            const p0 = pl.pts[i], p1 = pl.pts[i + 1];
-            g2.beginPath();
-            g2.moveTo(v.px(p0.x), v.py(p0.y));
-            g2.lineTo(v.px(p1.x), v.py(p1.y));
-            g2.stroke();
-            hits.push([p0, p1]);
+        const runs = [];
+        if (sel) {
+          for (const pl of polys) {
+            const m = (pl.pts ? pl.pts.length : 0);
+            if (m < 2) continue;
+            let k = 0;
+            while (k < m) {
+              if (sel.indexOf(pl.key + ':' + k) < 0) { k++; continue; }
+              let e = k;
+              while (e + 1 < m && sel.indexOf(pl.key + ':' + (e + 1)) >= 0) e++;
+              // 整圈都选中（首尾相接）就并成一条闭环，别拆成两截
+              if (k === 0 && e === m - 1) { runs.push({ pl, from: 0, to: m - 1 }); }
+              else runs.push({ pl, from: k, to: e });
+              k = e + 1;
+            }
           }
         }
-        // 每段的法向短箭头（指向块内）
+        for (const R of runs) {
+          const pl = R.pl, m = pl.pts.length;
+          g2.beginPath();
+          g2.moveTo(v.px(pl.pts[R.from].x), v.py(pl.pts[R.from].y));
+          for (let i = R.from + 1; i <= R.to + 1; i++) {
+            const q = pl.pts[i % m];
+            g2.lineTo(v.px(q.x), v.py(q.y));
+          }
+          g2.stroke();
+        }
+        // 每条边一支法向短箭头（指向块内）
         g2.lineWidth = 1.6;
         g2.strokeStyle = 'rgba(255,170,110,0.85)';
-        for (const [p0, p1] of hits.slice(0, 200)) {
+        for (const R of runs.slice(0, 80)) {
+          const pl = R.pl, m = pl.pts.length;
+          const mi = R.from + Math.floor((R.to - R.from) / 2);
+          const p0 = pl.pts[mi % m], p1 = pl.pts[(mi + 1) % m];
           const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
           let dx = p1.x - p0.x, dy = p1.y - p0.y;
           const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
@@ -15533,20 +15642,31 @@ null
         const a = egSel();
         return (!egFollow && a && a.style && a.style.edgeGlow) ? unitEdgeGlowOf(a) : edgeGlowState();
       };
-      const egSegTxt = (s) => {
+      const egSegTxt = (s, a) => {
         if (s == null) return '全部（你画的每条边都算）';
-        if (!s.length) return '一段都没选（不会长丝）';
-        return s.length + ' 段：' + s.slice(0, 6).join('、') + (s.length > 6 ? ' …' : '');
+        if (!s.length) return '一处都没选（不会长丝）';
+        // r49z-106：显示「几处 + 名字」，不再是串编号
+        const list = (a && window.__egGroupsOf) ? (window.__egGroupsOf(a) || []) : [];
+        const names = [];
+        for (const g of list) {
+          let c = 0;
+          for (const k of g.segs) if (s.indexOf(k) >= 0) c++;
+          if (!c) continue;
+          names.push(c === g.segs.length ? g.label : (g.label + '（部分）'));
+        }
+        if (!names.length) return s.length + ' 小段：' + s.slice(0, 6).join('、') + (s.length > 6 ? ' …' : '');
+        return names.length + ' 处：' + names.slice(0, 5).join('、') + (names.length > 5 ? ' …' : '');
       };
       const egPaint = () => {
         const v = egCur();
+        const a0 = egSel();
         if (ea) ea.value = String(v.amt);
         if (eb) eb.value = String(v.band);
         if (eav) eav.textContent = Number(v.amt).toFixed(2);
         if (ebv) ebv.textContent = Number(v.band).toFixed(2);
-        if (segTxt) segTxt.textContent = egSegTxt(v.segs);
+        if (segTxt) segTxt.textContent = egSegTxt(v.segs, a0);
         if (pickBtn) {
-          pickBtn.textContent = egPickOn ? '正在选段落：点画布上的边' : '选段落';
+          pickBtn.textContent = egPickOn ? '选边中：点一下=整条' : '选边';
           pickBtn.classList.toggle('active', egPickOn);
         }
         try { paintWorld(); } catch (e) {}
@@ -15575,7 +15695,7 @@ null
         if (light) {
           if (eav) eav.textContent = Number(next.amt).toFixed(2);
           if (ebv) ebv.textContent = Number(next.band).toFixed(2);
-          if (segTxt) segTxt.textContent = egSegTxt(next.segs);
+          if (segTxt) segTxt.textContent = egSegTxt(next.segs, a);
           try { habitat.__forcePaint = true; } catch (e) {}
         } else {
           egPaint();
@@ -15590,26 +15710,35 @@ null
       };
       window.__syncEdgeUI = () => { egPaint(); };
       // 画面上的点 → 它落在哪一段上（由主绘制代码在 pointerdown 里调用）
-      window.__egPickAt = (p) => {
+      window.__egPickAt = (p, ev) => {
         if (!egPickOn) return false;
         const a = egSel();
         if (!a) {
-          try { toast('先在右栏点一个织块，再选段落。', 'warn'); } catch (e) {}
+          try { toast('先在右栏点一个织块，再选边。', 'warn'); } catch (e) {}
           return false;
         }
         const tol = 12 / Math.max(0.001, (view().s || 1));
         const hit = window.__egSegHit ? window.__egSegHit(a, p.x, p.y, tol) : null;
         if (!hit) return false;
+        // r49z-106：默认一次选中「整条边」（整段弧 / 整个孔洞 / 整条直边）；
+        // 想只挑一小段就按住 Alt 点。老习惯逐段点的人不用改流程。
+        const g = (!ev || !ev.altKey) && window.__egGroupOf ? window.__egGroupOf(a, hit.key) : null;
+        const unit = g ? g.segs : [hit.key];
         const base = egCur();
         let segs = (base.segs == null) ? null : base.segs.slice();
         if (segs == null) {
-          // 原来是「全部」：第一次点＝只留这一段，再往下就是一段段加减
-          segs = [hit.key];
+          // 原来是「全部」：第一次点＝只留这一处
+          segs = unit.slice();
         } else {
-          const at = segs.indexOf(hit.key);
-          if (at >= 0) segs.splice(at, 1); else segs.push(hit.key);
+          let have = 0;
+          for (const k of unit) if (segs.indexOf(k) >= 0) have++;
+          if (have === unit.length) {                 // 这一处已经全选 → 整处去掉
+            segs = segs.filter(k => unit.indexOf(k) < 0);
+          } else {                                    // 否则补齐整处
+            for (const k of unit) if (segs.indexOf(k) < 0) segs.push(k);
+          }
         }
-        // 段落是每块自己的几何，选段落一律落到本块，不能是全局
+        // 边是每块自己的几何，选边一律落到本块，不能是全局
         if (egFollow) {
           egFollow = false;
           if (ef) ef.checked = false;
@@ -15617,8 +15746,9 @@ null
         try { pushUndo('边缘增益段落'); } catch (e) {}
         egWrite({ segs });
         try {
-          const n = (egCur().segs || []).length;
-          toast('已选中 ' + n + ' 段当光源（再点同一段可去掉）。', 'ok');
+          const nSeg = (egCur().segs || []).length;
+          const what = g ? (g.label + '（' + unit.length + ' 小段）') : ('1 小段（' + hit.key + '）');
+          toast('选中 ' + what + ' 当光源，共 ' + nSeg + ' 小段。再点同一处可去掉；Alt+点只挑一小段。', 'ok');
         } catch (e) {}
         return true;
       };
@@ -15694,8 +15824,8 @@ null
             egPaint();
             try {
               toast(egPickOn
-                ? '选段落：在画布上点你画的边（点一段加进来，再点一次去掉）。Esc 退出。'
-                : '退出选段落。', 'ok');
+                ? '选边：在画布上点一下＝整条弧 / 整个孔洞 / 整条直边；再点同一处去掉。Alt+点只挑一小段。Esc 退出。'
+                : '退出选边。', 'ok');
             } catch (e) {}
           });
         }
@@ -16755,7 +16885,7 @@ null
     const p = screenToHab(ev);
     // r49z-104：选段落模式——点画布上的某条边，把这一段加/减进「过渡光源」
     if (window.__egPickOn && typeof window.__egPickAt === 'function') {
-      if (window.__egPickAt(p)) { ev.preventDefault(); return; }
+      if (window.__egPickAt(p, ev)) { ev.preventDefault(); return; }
     }
     // r49z-59：渐隐方向锚点常常比块框还靠外，正好压在取景框的边角上。
     // 取景框分支在手柄之前，会把「拖锚点」抢成「拖取景框」。所以先认编辑手柄。
