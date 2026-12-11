@@ -11712,7 +11712,11 @@ null
       const delay = weaveHash01(i, j, seed) * 0.06;
       const lu = Math.max(0, Math.min(1, (u - delay) / (1 - delay || 1)));
       const eShow = habitat.weaveEdit;
-      const wallsVisible = !habitat.composing && !habitat.__miniPass && !!habitat.showGeom;
+      /* r49z-110：「显示外框与壁」的开关已经从界面撤掉（showGeom 恒 false），
+         但「编辑这一格」里人工画的壁如果也不画，双击收尾那一刻线就从屏幕上消失——
+         看不到壁在哪、也没法右键删点。所以编辑态临时放行，退出编辑、成品预览、导出都不画。 */
+      const wallsVisible = !habitat.composing && !habitat.__miniPass && !habitat.finalPreview
+        && (!!habitat.showGeom || !!(habitat.weaveEdit && habitat.weaveEdit.agentId));
       ctx.save();
       // r49z-18：ctx.clip() 在块多时很贵（124 块实测一帧十几毫秒）。生长阶段的离屏缓冲
       // 本身只覆盖可见区（visW/visH 已扣掉 gap），贴回去不可能越界，可以不裁；
@@ -15709,8 +15713,16 @@ null
           pickBtn.textContent = egPickOn ? '选边中：点一下=整条' : '选边';
           pickBtn.classList.toggle('active', egPickOn);
         }
-        try { paintWorld(); } catch (e) {}
+        egAskPaint();
       };
+      /* r49z-110：拖滑条时 input 一秒能来上百次，每次同步重画整场（几十上百块）会明显发滞。
+         面板文字照旧立刻更新，画面合并到下一帧只画一次。 */
+      var egPaintRaf = 0;
+      function egAskPaint() {
+        if (egPaintRaf) return;
+        egPaintRaf = requestAnimationFrame(() => { egPaintRaf = 0; try { paintWorld(); } catch (e) {} });
+      }
+      window.__egFlushPaint = () => { if (egPaintRaf) { cancelAnimationFrame(egPaintRaf); egPaintRaf = 0; } try { paintWorld(); } catch (e) {} };
       /* 关键性能点（r49z-104 第二版）：
          - 缓存键里本来就带了 amt/band/segs，改值以后新的一格会自己重算，
            所以「拖滑条」「点段落」都不需要整场清缓存；清了反而会把 97 块全部重织一遍（3–4 秒，卡死）。
