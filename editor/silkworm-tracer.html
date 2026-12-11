@@ -342,6 +342,34 @@
   .hab-film-body { padding: 4px 16px 14px; display: flex; flex-wrap: wrap; gap: 16px 28px; }
   .hab-film-col { flex: 1 1 280px; min-width: 240px; }
   .hab-film-col h3 { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #84918D; margin: 0 0 8px; }
+  /* r49z-112：「取景框与运镜」并进「镜头时间轴」同一个区——不再各占一条分隔带，
+     而是时间轴卡片里一行可折叠的子条（虚线分隔），收起时间轴时一起收。 */
+  .hab-seq .hab-film-dock {
+    background: transparent; border-top: 1px dashed rgba(230,236,233,0.10);
+    max-height: 26vh; overflow: auto;
+  }
+  .hab-seq .hab-film-dock > summary { padding: 5px 14px; font-size: 11.5px; color: #b9c8c1; }
+  .hab-seq .hab-film-dock > summary::before {
+    content: '▸'; font-size: 9px; opacity: .75; transition: transform .12s;
+  }
+  .hab-seq .hab-film-dock[open] > summary::before { content: '▾'; }
+  .hab-seq .hab-film-body { padding: 2px 14px 8px; }
+  /* 并进来以后整条是 1400px 宽：取景框排成一条，不要占满整行的堆叠表单 */
+  .hab-seq .hab-film-col { flex: 0 1 auto; min-width: 0; }
+  .hab-seq .hab-film-col .row label { flex: 0 0 auto; }
+  .hab-seq .hab-film-col h3 { margin-bottom: 5px; }
+  .hab-cam-line { flex-wrap: wrap; gap: 8px 10px; margin: 0; }
+  .hab-cam-line input[type="text"] { flex: 0 0 62px; width: 62px; text-align: right; font-variant-numeric: tabular-nums; padding: 3px 6px; }
+  .hab-cam-chk { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #cfe0d5; cursor: pointer; white-space: nowrap; }
+  .hab-cam-chk input { flex: 0 0 auto; }
+  .hab-cam-lb { font-size: 11.5px; color: #9fb0a8; white-space: nowrap; }
+  .hab-cam-u { font-size: 11px; opacity: .6; white-space: nowrap; }
+  .hab-cam-sep { width: 1px; height: 14px; background: rgba(230,236,233,0.16); }
+  .hab-cam-notes { gap: 4px 14px; margin: 6px 0 0; }
+  .hab-cam-notes span { font-size: 11px; color: #84918D; line-height: 1.5; }
+  .hab-cam-notes #habCamConv { display: none; }   /* 与下面「取景框：…」重复，只留一句 */
+  .hab-cam-notes span:last-child { color: #b9c8c1; }
+  .hab-seq.folded .hab-film-dock { display: none; }
   header .preview-zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
   header .preview-zoom input[type="range"] { width: 88px; accent-color: var(--accent); }
   .hab-top h2 { font-size: 15px; font-weight: 560; letter-spacing: 0.04em; }
@@ -4796,7 +4824,7 @@ if (window.parent !== window) {
       <button type="button" id="habLedCmd">复制母版渲染命令</button>
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
-      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框：画布右上工具条上的「取景框」勾选框开关显示，框的中心 / 宽高 / 精度在场地下方「取景框与运镜」里改；镜头关键帧与编组收缝都在下方「镜头时间轴」（标题栏右端可「收起时间轴」，收没收起会记住）。</p>
+      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框：画布右上工具条上的「取景框」勾选框开关显示；框的中心 / 宽高 / 精度在下方「镜头时间轴」那一块里（标题行下面那条「取景框与运镜」，点开就能改），镜头关键帧与编组收缝也在同一块里（「收起」按钮可整块折起，收没收起会记住）。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出＝取景框（<b id="habExportFollowDims">2240×2240</b>）<span style="opacity:.55"> · 不勾＝单独选试片</span></span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
@@ -5146,60 +5174,7 @@ if (window.parent !== window) {
       <button type="button" id="habRedo">重做（Ctrl+Shift+Z）</button>
     </aside>
   </div>
-  <details class="hab-film-dock" id="habFilmDock">
-    <summary>取景框与运镜<span class="hab-film-sum">平时收起 · 点这里展开：框中心 / 宽高 / 精度（关键帧与收缝在下方「镜头时间轴」里改）</span></summary>
-    <div class="hab-film-body">
-      <div class="hab-film-col" style="display:none">
-        <h3>编组收缝（不改丝路）</h3>
-        <p class="hab-note">每个编组里的块从「衔接开始」滑到「衔接结束」，逐渐贴成无缝。只平移，不旋转、不改尺寸、不重织。格内丝路原样跟着走；贴上以后只在边界把丝搭在一起。</p>
-        <label class="row"><input type="checkbox" id="habJoinOn"> 播放时编组逐渐贴紧</label>
-        <div class="row"><label>衔接开始</label><input type="text" id="habJoinT0" inputmode="decimal" value="0" style="width:72px;font-variant-numeric:tabular-nums"> 秒<button type="button" id="habJoinMark0">用当前时刻</button></div>
-        <div class="row"><label>衔接结束</label><input type="text" id="habJoinT1" inputmode="decimal" value="8" style="width:72px;font-variant-numeric:tabular-nums"> 秒<button type="button" id="habJoinMark1">用当前时刻</button></div>
-        <p class="hab-note" id="habJoinNote">未开启。先在右侧把要贴紧的块编成一组。</p>
-      </div>
-      <div class="hab-film-col">
-        <h3>取景框</h3>
-        <div class="row" style="margin:0;align-items:center;gap:8px;flex-wrap:wrap">
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span>框内拖动＝平移</span></label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span>框跟着块群走</span></label>
-        </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap">
-          <button type="button" id="habCamFit">把块群装进框</button>
-          <button type="button" id="habCamReset">取消取景（自动适配）</button>
-        </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-          <label style="flex:0 0 auto">框中心</label>
-          <span style="font-size:11px;opacity:.6;flex:0 0 auto">X</span><input type="text" id="habCamX" inputmode="decimal" title="取景框中心 X" style="width:66px;font-variant-numeric:tabular-nums">
-          <span style="font-size:11px;opacity:.6;flex:0 0 auto">Y</span><input type="text" id="habCamY" inputmode="decimal" title="取景框中心 Y" style="width:66px;font-variant-numeric:tabular-nums">
-        </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-          <label style="flex:0 0 auto">框宽×高</label>
-          <input type="text" id="habCamW" inputmode="decimal" title="导出像素宽" style="width:66px;font-variant-numeric:tabular-nums">
-          <span style="opacity:.6;flex:0 0 auto">×</span>
-          <input type="text" id="habCamH" inputmode="decimal" title="导出像素高" style="width:66px;font-variant-numeric:tabular-nums">
-          <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
-        </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-          <label style="flex:0 0 auto">精度</label>
-          <span style="font-size:11px;opacity:.6;flex:0 0 auto">1 单位＝</span>
-          <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素" style="width:66px;font-variant-numeric:tabular-nums">
-          <span style="font-size:11px;opacity:.6;flex:0 0 auto">px</span>
-        </div>
-        <p class="hab-note" id="habCamConv" style="margin:2px 0 0">—</p>
-        <p class="hab-note" id="habCamInfo" style="margin:2px 0 0">—</p>
-        <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
-      </div>
-      <div class="hab-film-col" style="display:none">
-        <h3>镜头关键帧</h3>
-        <p class="hab-note">轴就是场地底栏那条模拟时间。拖到某一秒，点「记下」；导出视频按这些键插值运镜。不改块、不改丝。</p>
-        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
-          <button type="button" id="habCamKeyAdd" title="把当前取景框记到模拟时间轴这一秒">记下这一帧镜头</button>
-          <button type="button" id="habCamKeyDel">删最近镜头键</button>
-        </div>
-        <span class="hab-note" id="habCamKeyList" style="margin:0;font-size:11px">镜头轨道：无</span>
-      </div>
-    </div>
-  </details>
+
   <!-- r49z-58：镜头时间轴 v2（Blender 式 dopesheet）：分组工具栏 / 快捷提示 / 三色轨道 / 键属性卡 -->
   <div class="hab-seq" id="habSeq">
     <div class="hab-seq-head">
@@ -5223,6 +5198,56 @@ if (window.parent !== window) {
       <span class="hab-seq-sum" id="habSeqSum">—</span>
       <button type="button" class="hab-seq-fold" id="habSeqFold" title="收起 / 展开时间轴：标题栏和按钮留着，画布折起来给场地腾地方（记住你的选择）">收起</button>
     </div>
+    <details class="hab-film-dock" id="habFilmDock">
+      <summary>取景框与运镜<span class="hab-film-sum">导出构图就按这个框出图</span></summary>
+      <div class="hab-film-body">
+        <div class="hab-film-col" style="display:none">
+          <h3>编组收缝（不改丝路）</h3>
+          <p class="hab-note">每个编组里的块从「衔接开始」滑到「衔接结束」，逐渐贴成无缝。只平移，不旋转、不改尺寸、不重织。格内丝路原样跟着走；贴上以后只在边界把丝搭在一起。</p>
+          <label class="row"><input type="checkbox" id="habJoinOn"> 播放时编组逐渐贴紧</label>
+          <div class="row"><label>衔接开始</label><input type="text" id="habJoinT0" inputmode="decimal" value="0" style="width:72px;font-variant-numeric:tabular-nums"> 秒<button type="button" id="habJoinMark0">用当前时刻</button></div>
+          <div class="row"><label>衔接结束</label><input type="text" id="habJoinT1" inputmode="decimal" value="8" style="width:72px;font-variant-numeric:tabular-nums"> 秒<button type="button" id="habJoinMark1">用当前时刻</button></div>
+          <p class="hab-note" id="habJoinNote">未开启。先在右侧把要贴紧的块编成一组。</p>
+        </div>
+        <div class="hab-film-col hab-cam-strip">
+          <div class="row hab-cam-line">
+            <label class="hab-cam-chk"><input type="checkbox" id="habCamGrab"> 框内拖动＝平移</label>
+            <label class="hab-cam-chk"><input type="checkbox" id="habCamFollow" checked> 框跟着块群走</label>
+            <button type="button" id="habCamFit">把块群装进框</button>
+            <button type="button" id="habCamReset">取消取景</button>
+            <span class="hab-cam-sep"></span>
+            <span class="hab-cam-lb">框中心</span>
+            <span class="hab-cam-u">X</span><input type="text" id="habCamX" inputmode="decimal" title="取景框中心 X">
+            <span class="hab-cam-u">Y</span><input type="text" id="habCamY" inputmode="decimal" title="取景框中心 Y">
+            <span class="hab-cam-sep"></span>
+            <span class="hab-cam-lb">框宽×高</span>
+            <input type="text" id="habCamW" inputmode="decimal" title="导出像素宽">
+            <span class="hab-cam-u">×</span>
+            <input type="text" id="habCamH" inputmode="decimal" title="导出像素高">
+            <span class="hab-cam-u">px</span>
+            <span class="hab-cam-sep"></span>
+            <span class="hab-cam-lb">精度</span>
+            <span class="hab-cam-u">1 单位＝</span>
+            <input type="text" id="habCamPx" inputmode="decimal" title="每 1 世界单位占多少像素">
+            <span class="hab-cam-u">px</span>
+          </div>
+          <div class="row hab-cam-line hab-cam-notes">
+            <span id="habCamConv">—</span>
+            <span id="habCamInfo">—</span>
+            <span id="habCamLive">取景框：（还没框）</span>
+          </div>
+        </div>
+        <div class="hab-film-col" style="display:none">
+          <h3>镜头关键帧</h3>
+          <p class="hab-note">轴就是场地底栏那条模拟时间。拖到某一秒，点「记下」；导出视频按这些键插值运镜。不改块、不改丝。</p>
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+            <button type="button" id="habCamKeyAdd" title="把当前取景框记到模拟时间轴这一秒">记下这一帧镜头</button>
+            <button type="button" id="habCamKeyDel">删最近镜头键</button>
+          </div>
+          <span class="hab-note" id="habCamKeyList" style="margin:0;font-size:11px">镜头轨道：无</span>
+        </div>
+      </div>
+    </details>
     <div class="hab-seq-hint">
       <b>打帧</b>：拖好取景框 → 点「＋ 打帧」或双击镜头轨空白　·　<b>改时刻</b>：拖菱形，或选中后按 ← →（Shift 一次 1 s）　·　<b>删键</b>：右键菱形或 Delete　·　<b>看动画</b>：拖标尺 / 播放头，画面按轨道实时插值
     </div>
@@ -20445,9 +20470,12 @@ null
       const bar = document.querySelector('.hab-top');
       const timeBar = document.querySelector('.hab-time');
       const dock = document.getElementById('habFilmDock');
+      // r49z-112：取景框并进时间轴以后，「取景框与运镜」那一截已经算在 #habSeq 的高度里，
+      // 再单独扣一次就会把场地压短两次。这里只量整块时间轴（含折叠开着的取景框）。
+      const seqBox = document.getElementById('habSeq');
       const barH = bar ? bar.getBoundingClientRect().height : 56;
       const timeH = timeBar ? timeBar.getBoundingClientRect().height : 44;
-      const dockH = dock ? dock.getBoundingClientRect().height : 0;
+      const dockH = seqBox ? seqBox.getBoundingClientRect().height : (dock ? dock.getBoundingClientRect().height : 0);
       // 顶部条 + 镜头板 + 时间条，剩下给舞台
       const avail = Math.max(420, window.innerHeight - barH - timeH - dockH - 4);
       const h = Math.round(Math.min(cap, avail));
@@ -20460,6 +20488,9 @@ null
     window.addEventListener('resize', fitStageHeight);
     const dockEl = document.getElementById('habFilmDock');
     if (dockEl) dockEl.addEventListener('toggle', fitStageHeight);
+    // 收起 / 展开时间轴也会改变 #habSeq 的高度，场地跟着重新算一次
+    const seqFoldBtn = document.getElementById('habSeqFold');
+    if (seqFoldBtn) seqFoldBtn.addEventListener('click', () => setTimeout(fitStageHeight, 0));
     // r49z-33：读档时把上次的「场地高度上限」放回去（滑条 + 实际高度一起）
     window.__applyStageCap = (v) => {
       const n = Math.max(460, Math.min(1400, Math.round(Number(v) || 0)));
