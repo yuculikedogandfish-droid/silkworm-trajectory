@@ -5040,6 +5040,7 @@ if (window.parent !== window) {
         <div class="row"><label title="挑中的段落上会多长一层丝：越贴着这段越密，往里按「过渡范围」平滑变疏。0 = 关闭。">过渡强度</label><input type="range" id="habEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-adj-val" id="habEdgeAmtVal">0.00</span></div>
         <div class="row"><label title="从挑中的段落往里推多深。0.30 ≈ 三成格宽；推到 0.7 以上基本就铺到格心了。">过渡范围</label><input type="range" id="habEdgeBand" min="0.04" max="1.6" step="0.01" value="0.30"><span class="hab-adj-val" id="habEdgeBandVal">0.30</span></div>
         <div class="row" id="habEdgeSegRow"><label title="哪些边当光源。全部 = 你画的每一条边都算；点了「选边」以后在画布上点某条边，那一条就整条算作光源。">边</label><span id="habEdgeSegTxt" style="flex:1;color:#9BB0A4;font-size:11.5px">全部</span></div>
+        <div class="row"><label title="按这一块自己的尺寸算出来的实际值：弧长 = 参与过渡的边总长；笔数按「每单位长度同样密」给，所以块面越大笔数越多（上限 4200 只是防卡）；带宽 = 过渡范围折成这一块的实际宽度。">按块面算</label><span id="habEdgeStat" style="flex:1;color:#9BB0A4;font-size:11.5px">—</span></div>
         <div class="row"><button type="button" class="mini" id="habEdgePick" title="按下后，在画布上点你画的外框 / 孔洞 / 缺口：点一下＝整条弧 / 整个孔洞 / 整条直边；再点同一处去掉。按住 Alt 点只挑一小段。Esc 或再按一次退出。">选边</button><button type="button" class="mini" id="habEdgeSegAll" title="不挑了，回到「全部边都算」">全部</button><button type="button" class="mini" id="habEdgeSegNone" title="先清空，再自己一条条点">清空</button></div>
         <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一条（整条弧 / 整个孔洞 / 整条直边），密度就从哪一条往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。选中的块上也会浮出一条同样的迷你条，直接在那儿调。</p>
         <h3>这一块的丝线外观</h3>
@@ -9013,14 +9014,43 @@ showSplitPreview();
     const none = new Array(n).fill(false);                    // 整条是直边/多边形：不参与
     return none;
   }
-  function weaveBoundaryDist(cell, x, y, eg) {
+  /* r49z-118：把「哪些边界段参与 + 每段长度」缓存一次。
+     以前 weaveBoundaryDist 每来一个取样点就把整块边界重算一遍，提亮层每一小段都要问一次，
+     一块要问上千次 —— 这是边缘增益里最贵的一段。同一格 + 同一套选边，结果不会变。 */
+  let __egSrcCell = null, __egSrcSig = '', __egSrc = null;
+  function egSrc(cell, eg) {
+    const sig = (eg && eg.segs) ? (eg.segs.length + '|' + eg.segs.join(',')) : 'all';
+    if (__egSrcCell === cell && __egSrcSig === sig && __egSrc) return __egSrc;
     const polys = weaveBoundaryPolys(cell);
-    let d = Infinity;
-    for (let i = 0; i < polys.length; i++) {
-      const P = polys[i];
+    const items = [], segs = [];
+    let total = 0;
+    for (let pi = 0; pi < polys.length; pi++) {
+      const P = polys[pi], n0 = P.pts.length;
       const m = egPolyMask(eg, P);
-      if (m && m.indexOf(true) < 0) continue;      // 这一条整条都没被选中／整条都是直的
-      d = Math.min(d, weavePolyDist(P.pts, x, y, m));
+      let any = false;
+      if (m) { for (let i = 0; i < n0; i++) if (m[i]) { any = true; break; } }
+      else any = true;                       // m 为 null＝整条都算
+      if (!any) continue;
+      items.push({ pts: P.pts, m: m });
+      for (let i = 0; i < n0; i++) {
+        if (m && !m[i]) continue;
+        const p0 = P.pts[i], p1 = P.pts[(i + 1) % n0];
+        const L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (!(L > 1e-6)) continue;
+        segs.push({ p0: p0, p1: p1, L: L, key: P.key });
+        total += L;
+      }
+    }
+    __egSrcCell = cell; __egSrcSig = sig;
+    __egSrc = { items: items, segs: segs, total: total, sig: sig };
+    return __egSrc;
+  }
+  function weaveBoundaryDist(cell, x, y, eg) {
+    const src = egSrc(cell, eg);
+    let d = Infinity;
+    for (let i = 0; i < src.items.length; i++) {
+      const it = src.items[i];
+      d = Math.min(d, weavePolyDist(it.pts, x, y, it.m));
     }
     if (!Number.isFinite(d)) return Infinity;      // 没有可算的边界：这一块不参与过渡
     return Math.max(0, d);
@@ -9035,6 +9065,62 @@ showSplitPreview();
     return Math.exp(-EG_FALL * Math.pow(u, EG_FALLP));
   }
   function egWidth(cell, eg) { return Math.max(1, eg.band * Math.min(cell.w, cell.h) * EG_WK); }
+  /* r49z-118：笔数改成「按选中边的弧长线性定标」，不再吃固定 1700 的上限。
+     上一版是 amt×1600×ratio^0.55 再夹到 1700 —— 弧长的 0.55 次幂本来就压得狠，
+     再撞上限，等于「外框一整圈」和「一个小孔」拿到同样多笔，外框那条边每单位长度的
+     密度只有小孔的四分之一（实测 0.82 vs 3.80 笔/单位），所以大块的自定义外框怎么看都弱。
+     现在：笔数 = amt × 2.95 × 弧长（单位长度密度恒定），块面越大自动给越多；
+     上限 4200 只当性能阀，不再当节流阀。
+     过渡范围拉宽时面积变大，按 sqrt 补一点墨（最多 1.9 倍），免得边被摊薄。 */
+  const EG_PERLEN = 2.95, EG_MAX = 6000;
+  function egPlan(cell, eg) {
+    const minWH = Math.max(1, Math.min(cell.w, cell.h));
+    let total = 0;
+    try { total = egSrc(cell, eg).total || 0; } catch (e) { total = 0; }
+    const band = Math.max(0.04, Number(eg.band) || 0);
+    /* r49z-118：范围拉宽＝要盖的面积变大，按 0.62 次幂补墨（最多 2.6 倍）。
+       上一版按 sqrt 补，等于「一拉宽边缘就变淡」—— 你在这块上把范围拉到 1.6 就是为了更铺得开，
+       结果贴边反而从 6709 掉到 5544。现在拉宽只影响「推多深」，贴边那条不会变淡。 */
+    const bandBoost = Math.min(2.6, Math.max(1, Math.pow(band / 0.25, 0.62)));
+    const raw = (Number(eg.amt) || 0) * EG_PERLEN * total * bandBoost;
+    const target = Math.max(16, Math.min(EG_MAX, Math.round(raw)));
+    const W = Math.max(1, band * minWH * EG_WK);
+    return { total: total, target: target, W: W, bandBoost: bandBoost, capped: raw > EG_MAX };
+  }
+  /* 面板读数用：把这一块**所有格**加起来（一块可能切成好几格，每格各算各的弧长/笔数）。
+     格子名单直接读渲染缓存里的 key（'ix,iy,…'），跟画面真正在画的那些格一致。 */
+  window.__egPlanOf = function (a) {
+    try {
+      if (!a || a.kind !== 'weave') return null;
+      const eg = unitEdgeGlowOf(a);
+      const keys = new Set();
+      try {
+        if (a.cache && a.cache.forEach) a.cache.forEach((v, k) => {
+          const m = /^(\d+),(\d+),/.exec(String(k));
+          if (m) keys.add(m[1] + ',' + m[2]);
+        });
+      } catch (e) {}
+      if (!keys.size) keys.add('0,0');
+      const list = Array.from(keys);
+      let total = 0, target = 0, cap = false, W = 0, minWH = 0, n = 0;
+      for (let i = 0; i < list.length; i++) {
+        const q = list[i].split(',');
+        const c = weaveCellContent(a, Number(q[0]) || 0, Number(q[1]) || 0);
+        const cell = c && c.cell;
+        if (!cell) continue;
+        const mw = Math.min(cell.w, cell.h);
+        minWH = Math.max(minWH, mw);
+        if (!eg || !(eg.amt > 0)) continue;
+        const p = egPlan(cell, eg);
+        if (!(p.total > 0)) continue;
+        total += p.total; target += p.target; cap = cap || p.capped; n++;
+        W = Math.max(W, p.W);
+      }
+      const off = !eg || !(eg.amt > 0);
+      return { total: total, target: target, capped: cap, W: W,
+        minWH: Math.round(minWH), cells: n || list.length, off: off };
+    } catch (e) { return null; }
+  };
   /* r49z-104：只挑中的段落才算光源，密度从这些段落垂直往里衰减。
      权重 = egWeightAt(距离/过渡范围)，不再有光斑、径向减丝、光圈这些叠加项。 */
   function weaveEdgeGainAt(cell, x, y, eg) {
@@ -9146,28 +9232,15 @@ showSplitPreview();
     if (!eg || !(eg.amt > 0)) return out;
     const rng = mulberry32((seed ^ 0x7b1d3c9f) >>> 0);
     const minWH = Math.min(cell.w, cell.h);
-    const polys = weaveBoundaryPolys(cell);
-    const segsList = [];
-    let total = 0;
-    for (let pi = 0; pi < polys.length; pi++) {
-      const P = polys[pi], n0 = P.pts.length;
-      const m = egPolyMask(eg, P);
-      for (let i = 0; i < n0; i++) {
-        if (m && !m[i]) continue;
-        const p0 = P.pts[i], p1 = P.pts[(i + 1) % n0];
-        const L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-        if (!(L > 1e-6)) continue;
-        segsList.push({ p0: p0, p1: p1, L: L, key: P.key });
-        total += L;
-      }
-    }
+    const segsList = egSrc(cell, eg).segs;          // r49z-118：走同一份缓存，不再重算一遍边界
+    const total = egSrc(cell, eg).total;
     if (!total) return out;
-    /* 条数按「选中边的总长」分配，用 0.55 次幂压缩（r49z-111）：短的弧也能出到近百笔。 */
-    const egRatio = total / Math.max(1, minWH);
-    const target = Math.max(14, Math.min(1700,
-      Math.round(eg.amt * 1600 * Math.pow(Math.max(0.05, egRatio), 0.55))));
+    /* r49z-118：条数按「选中边的总长」线性给（每单位长度密度恒定），
+       外框那一整圈不会再被固定上限吃掉；上限 6000 只是性能阀。 */
+    const plan = egPlan(cell, eg);
+    const target = plan.target;
     const bandK = Math.max(0.55, Math.min(1.6, eg.band / 0.20));
-    const W = egWidth(cell, eg);
+    const W = plan.W;
     /* r49z-113 → 115：不再「撒满整格、再挑离边近的」（九成取样都浪费，分布还靠运气）。
        现在直接从选中的段落上按长度抽一个起点，再沿内向法线按 egWeightAt 抽一个深度：
        贴边的点天然最多，深处的点被权重直接掐掉 —— 所以边上密、远处几乎没有。 */
@@ -9241,9 +9314,10 @@ showSplitPreview();
         pts.push({ x: px, y: py });
       }
       if (pts.length >= 3) {
-        /* r49z-117：浓度随离边距离连续回落（不再在 0.18W 处跳一档），贴墙最实、往外平滑变淡。 */
-        const aFib = (0.26 + rng() * 0.26) * (1 + 0.85 * (1 - tn) * (1 - tn));
-        out.push({ pts: pts, a: Math.min(0.9, aFib) });
+        /* r49z-118：贴壁那层再实一点（起点浓度抬高、越贴边越接近饱和）——
+           外框是长在一整块已经很密的丝上的，同样的墨量在小孔旁边看得出来、在外框上就看不出来。 */
+        const aFib = (0.30 + rng() * 0.28) * (1 + 0.95 * (1 - tn) * (1 - tn));
+        out.push({ pts: pts, a: Math.min(0.94, aFib) });
         made++;
       }
     }
@@ -10669,7 +10743,7 @@ showSplitPreview();
       {
         const egS = unitEdgeGlowOf(agent);
         if (egS && egS.amt > 0 && egS.band > 0 && paths.length) {
-          const K = Math.min(4, egS.amt) * 0.85;
+          const K = Math.min(4, egS.amt) * 1.0;   // r49z-118：同一套权重下提亮再强一档
           const woven = [];
           for (let pi = 0; pi < paths.length; pi++) {
             const p = paths[pi];
@@ -10682,7 +10756,7 @@ showSplitPreview();
               const mid = seg[seg.length >> 1];
               const g = weaveEdgeGainAt(cell, mid.x, mid.y, egS, agent.x, agent.y);
               if (g <= 0.001) { woven.push({ pts: seg, seed: p.seed, b: p.b, a: p.a }); continue; }
-              woven.push({ pts: seg, seed: p.seed, b: p.b, a: Math.min(0.75, p.a * (1 + K * g)) });
+              woven.push({ pts: seg, seed: p.seed, b: p.b, a: Math.min(0.88, p.a * (1 + K * g)) });
             }
           }
           paths.length = 0;
@@ -15785,6 +15859,7 @@ null
       const gBand = document.getElementById('habGEdgeBand');
       const gBandVal = document.getElementById('habGEdgeBandVal');
       const segTxt = document.getElementById('habEdgeSegTxt');
+      const egStat = document.getElementById('habEdgeStat');
       const pickBtn = document.getElementById('habEdgePick');
       const segAllBtn = document.getElementById('habEdgeSegAll');
       const segNoneBtn = document.getElementById('habEdgeSegNone');
@@ -15830,6 +15905,27 @@ null
         if (gOn) gOn.checked = gg.amt > 0;
         if (gOnTxt) gOnTxt.textContent = (gg.amt > 0) ? ('全场开 ' + Number(gg.amt).toFixed(2)) : '全场关';
         if (segTxt) segTxt.textContent = egSegTxt(v.segs, a0);
+        if (egStat) {
+          /* r49z-118：读数要算一遍这一块的边界，拖滑条时先不算，停手 200ms 再刷新，免得拖起来发滞。 */
+          clearTimeout(egStatTimer);
+          egStatTimer = setTimeout(() => {
+            let t = '—';
+            try {
+              const a1 = egSel();
+              const pl = a1 && window.__egPlanOf ? window.__egPlanOf(a1) : null;
+              if (pl && pl.off) t = '关着（强度 0）';
+              else if (pl && !(pl.total > 0)) t = '这条边没有弧段（直边 / 多边形不算，点选用它才认）';
+              else if (pl) {
+                t = '弧长 ' + Math.round(pl.total) + ' · ' + pl.target + ' 笔'
+                  + (pl.capped ? '（撞上限）' : '')
+                  + (pl.cells > 1 ? ' · ' + pl.cells + ' 格' : '')
+                  + ' · 带宽 ' + Math.round(pl.W)
+                  + '（格短边 ' + pl.minWH + ' 的 ' + Math.round(pl.W / Math.max(1, pl.minWH) * 100) + '%）';
+              }
+            } catch (e) {}
+            try { egStat.textContent = t; } catch (e) {}
+          }, 200);
+        }
         if (pickBtn) {
           pickBtn.textContent = egPickOn ? '选边中：点一下=整条' : '选边';
           pickBtn.classList.toggle('active', egPickOn);
@@ -15839,6 +15935,7 @@ null
       /* r49z-110：拖滑条时 input 一秒能来上百次，每次同步重画整场（几十上百块）会明显发滞。
          面板文字照旧立刻更新，画面合并到下一帧只画一次。 */
       var egPaintRaf = 0;
+      var egStatTimer = 0;
       function egAskPaint() {
         if (egPaintRaf) return;
         egPaintRaf = requestAnimationFrame(() => { egPaintRaf = 0; try { paintWorld(); } catch (e) {} });
@@ -19409,7 +19506,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-80';
+  window.__habBuild = 'r49z-118';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
