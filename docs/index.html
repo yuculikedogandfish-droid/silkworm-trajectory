@@ -11769,8 +11769,10 @@ null
       // 人工画的壁：只在“编辑这一格”时显示；画成圆滑曲线（不是折线），
       // 成品、导出的视频/图片/母版里都不出现
       if (wallsVisible && content.customWalls && content.customWalls.length) {
-        ctx.strokeStyle = 'rgba(236,242,238,0.62)';
-        ctx.lineWidth = Math.max(1, 1.2 * v.s);
+        /* r49z-110：壁现在只在编辑态出现，所以画得亮一点、粗一点——
+           以前 0.62 alpha 的冷白在暗丝上几乎看不出，画完等于没画。 */
+        ctx.strokeStyle = 'rgba(255,238,186,0.92)';
+        ctx.lineWidth = Math.max(1.4, 1.7 * v.s);
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         content.customWalls.forEach(line => {
@@ -11794,7 +11796,7 @@ null
           ctx.stroke();
           // 顶点提示（编辑态才有的小点，告诉你右键可以删）
           if (eShow && !habitat.__miniPass) {
-            ctx.fillStyle = 'rgba(236,242,238,0.5)';
+            ctx.fillStyle = 'rgba(255,238,186,0.95)';
             src.forEach(q => {
               ctx.fillRect(v.px(ox + q.x) - 1.5, v.py(oy + q.y) - 1.5, 3, 3);
             });
