@@ -4991,22 +4991,12 @@ if (window.parent !== window) {
         <div class="row"><label title="所有孔洞 / 缺口的渐隐宽度一起放大或收小；之后单个孔的方向锚点仍是在这个倍数上做比例">渐隐总控</label><input type="range" id="habFeatherGain" min="0.1" max="3" step="0.05" value="1"><span class="hab-adj-val" id="habFeatherGainVal">1.00×</span></div>
         <div class="row"><label title="方向锚点的个数：4 个好抓、16 个更细；改数量时会按原来宽窄重采样">渐隐锚点</label><select id="habFeatherDirs"><option value="4">4 个方向</option><option value="8">8 个方向</option><option value="16">16 个方向</option></select><button type="button" class="mini" id="habFeatherReset" title="把这一格所有孔洞 / 缺口的方向倍率全归 1（「渐隐总控」不动）">方向归 1</button></div>
         <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄；双击某个锚点＝这个方向归 1"><input type="checkbox" id="habFeatherEdit"> <span id="habFeatherEditTxt">渐隐方向锚点（8 个点）</span></label>
-        <div class="row" style="margin-top:8px;border-top:1px solid #24272c;padding-top:6px"><label title="落在这条带里的丝会按概率再补一份：越靠边越密，往内部平滑衰减。0 = 关闭，老工程不变。">边缘增益</label><input type="range" id="habEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-adj-val" id="habEdgeAmtVal">0.00</span></div>
-        <div class="row" style="margin-top:4px"><label title="过渡贴着哪条边算：默认只看你画的外框里弯的那几段和孔洞/缺口的弧边；第二档把外框的直段也算进来。格子自己的矩形四边两种都不算。">边界来源</label><select id="habEdgeScope">
-          <option value="2" selected>仅弧线边（默认）</option>
-          <option value="1">自定义边段（外框每条边＋孔洞）</option>
-        </select></div>
-        <div class="row" id="habEdgeSkipRow" style="display:none;align-items:flex-start;flex-wrap:wrap;gap:6px;margin-top:2px">
-          <label title="点一下＝这一条画出来的边不再参与边充增益；再点一下恢复。几何本身一点不动：外框照样挡丝、孔洞照样空着，只是这一层不贴着它堆密度。">本块参与</label>
-          <span id="habEdgeSkipList" style="display:flex;flex-wrap:wrap;gap:4px"></span>
-        </div>
-        <div class="row" style="margin-top:2px"><label title="光斑半径，按格宽的比例算。0 = 全向（整条边界都亮）；大于 0 时只亮圆心附近的边界，往外平滑过渡。">光斑半径</label><input type="range" id="habEdgeR" min="0" max="1.2" step="0.01" value="0"><span class="hab-adj-val" id="habEdgeRVal">全向</span><button type="button" class="mini" id="habEdgeCenter" title="把光斑圆心放到当前选中块的中心；放好之后拖圆心就能挪光斑">定位到选中块</button></div>
-        <div class="row"><label title="这条带有多宽，按格宽的比例算。默认 0.18（约 1/5 格）。">增益射程</label><input type="range" id="habEdgeBand" min="0.04" max="1.6" step="0.01" value="0.45"><span class="hab-adj-val" id="habEdgeBandVal">0.45</span></div>
-        <div class="row"><label title="射程拉到中心附近以后，用这条曲线控制「由边到心」变疏的快慢：小于 1 = 边上密一段再迅速变疏（锋芒更利），大于 1 = 从边一路缓缓降到心里（光晕更柔）。">过渡曲线</label><input type="range" id="habEdgePow" min="0.35" max="3" step="0.05" value="1.6"><span class="hab-adj-val" id="habEdgePowVal">1.60</span></div>
-        <div class="row"><label title="直接在光斑范围内按概率拿掉底丝：边壁不动，越靠中心拿得越多（0 = 不删）。这是「由密变疏」的正刀，亮暗是网眼疏密带出来的，不是叠亮度。">径向减丝</label><input type="range" id="habEdgeThin" min="0" max="0.97" step="0.01" value="0"><span class="hab-adj-val" id="habEdgeThinVal">0.00</span></div>
-        <div class="row"><label title="光圈：沿边界往里连续衰减的一道柔光（不加丝）。丝再密也只是一条窄线，宽度和渐变靠这条；0 = 关。">光圈强度</label><input type="range" id="habEdgeHalo" min="0" max="1.5" step="0.02" value="0"><span class="hab-adj-val" id="habEdgeHaloVal">0.00</span></div>
-        <p class="hab-mini-note" style="margin:2px 0 0 0">只看「离边界多近」和「离光斑中心多近」，直的弯的、孔洞缺口外框一视同仁。射程约 0.5 时刚好铺到中心，再大就整片带底光。</p>
-        <label class="row" style="margin:4px 0 2px;font-size:11.5px" title="勾上＝这些滑条改的是整片工程的全局值，所有格子一起变（跟着工程存盘）；取消勾选＝只改当前选中的这一块，写成本块独立设置，再勾上就恢复跟随全局。"><input type="checkbox" id="habEdgeFollow" checked> <span id="habEdgeFollowTxt">边缘增益：跟随全局（取消勾选＝只改本块）</span></label>
+        <div class="row" style="margin-top:8px;border-top:1px solid #24272c;padding-top:6px"><label title="挑中的段落上会多长一层丝：越贴着这段越密，往里按「过渡范围」平滑变疏。0 = 关闭，老工程不变。">过渡强度</label><input type="range" id="habEdgeAmt" min="0" max="2" step="0.05" value="0"><span class="hab-adj-val" id="habEdgeAmtVal">0.00</span></div>
+        <div class="row"><label title="从挑中的段落往里推多深。0.30 ≈ 三成格宽；推到 0.7 以上基本就铺到格心了。">过渡范围</label><input type="range" id="habEdgeBand" min="0.04" max="1.6" step="0.01" value="0.30"><span class="hab-adj-val" id="habEdgeBandVal">0.30</span></div>
+        <div class="row" id="habEdgeSegRow"><label title="哪些边当光源。全部 = 你画的每一条边都算；点了「选段落」以后在画布上点某条边，就只剩这些段落在过渡。">段落</label><span id="habEdgeSegTxt" style="flex:1;color:#9BB0A4;font-size:11.5px">全部</span></div>
+        <div class="row"><button type="button" class="mini" id="habEdgePick" title="按下后，在画布上点你画的外框 / 孔洞 / 缺口：点一段加进来，再点一次去掉。Esc 或再按一次退出。">选段落</button><button type="button" class="mini" id="habEdgeSegAll" title="不挑了，回到「全部边都算」">全部</button><button type="button" class="mini" id="habEdgeSegNone" title="先清空，再自己一段段点">全不选</button></div>
+        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一段，密度就从哪一段往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。</p>
+        <label class="row" style="margin:4px 0 2px;font-size:11.5px" title="勾上＝这两条滑条改的是整片工程的全局值，所有格子一起变（跟着工程存盘）；取消勾选＝只改当前选中的这一块。"> <input type="checkbox" id="habEdgeFollow" checked> <span id="habEdgeFollowTxt">边缘增益：跟随全局（取消勾选＝只改本块）</span></label>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
@@ -8702,158 +8692,197 @@ showSplitPreview();
     const n = Number(v);
     return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dft;
   }
+  /* r49z-104：边缘增益简化成「选段落 → 往里过渡」。
+     操作者自己画的每一条边都有一个段落编号（外框 o:i、孔洞 h孔:i、缺口 n缺口:i），
+     挑中的段落当光源，密度从这些段落垂直往里衰减。只有两个滑条：过渡范围、过渡强度。
+     segs = null 表示「全部段落都算」（老工程/默认就是这个，不选也照旧整条边界过渡）。 */
+  function egSegsNorm(v) {
+    if (v == null) return null;
+    if (v === 'all') return null;
+    if (!Array.isArray(v)) return null;
+    const out = [];
+    for (let i = 0; i < v.length; i++) {
+      const s = String(v[i] || '');
+      if (/^[ohn]\d*:\d+$/.test(s) && out.indexOf(s) < 0) out.push(s);
+    }
+    return out;
+  }
   function edgeGlowState() {
     // r49z-86：这个文件里有多个作用域各有一份 habitat，渲染侧读不到面板写的那份。
-    // 统一以 window.__egGlow 为最高优先（面板、光斑手柄、自测钩子都往这里写）。
+    // 统一以 window.__egGlow 为最高优先（面板、自测钩子都往这里写）。
     const src = (typeof window !== 'undefined' && window.__egGlow && typeof window.__egGlow === 'object')
       ? window.__egGlow
       : ((habitat && habitat.edgeGlow && typeof habitat.edgeGlow === 'object') ? habitat.edgeGlow : {});
     const o = src;
     return {
       amt: edgeGlowNum(o.amt, 0, 0, 2),
-      band: edgeGlowNum(o.band, 0.45, 0.02, 1.6),
-      sx: edgeGlowNum(o.sx, 0, -1e7, 1e7),
-      sy: edgeGlowNum(o.sy, 0, -1e7, 1e7),
-      r: edgeGlowNum(o.r, 0, 0, 1e7),
-      /* r49z-93：过渡曲线。射程拉到中心以后，靠这个指数控制「由边到心」的疏密形状：
-         <1 边上密一段再快速变疏（边缘更锐，像锋芒），>1 从边开始就一路缓降（更像光晕）。 */
-      pow: edgeGlowNum(o.pow != null ? o.pow : ((typeof window !== 'undefined' && window.__egPow != null) ? window.__egPow : (habitat && habitat.edgeGlowPow)), 1.6, 0.35, 3),
-      thin: edgeGlowNum(o.thin != null ? o.thin : ((typeof window !== 'undefined' && window.__egThin != null) ? window.__egThin : (habitat && habitat.edgeGlowThin)), 0, 0, 0.97),
-      halo: edgeGlowNum(o.halo != null ? o.halo : ((typeof window !== 'undefined' && window.__egHalo != null) ? window.__egHalo : (habitat && habitat.edgeGlowHalo)), 0, 0, 1.5),
-      /* r49z-101：边界来源。默认 2＝只贴着外框弧线段 + 孔洞/缺口的弧边过渡，
-         不再让每个格子沿矩形四边亮一圈。 */
-      scope: edgeGlowNum(o.scope != null ? o.scope : ((typeof window !== 'undefined' && window.__egScope != null) ? window.__egScope : (habitat && habitat.edgeGlowScope)), 2, 0, 2),
-      skip: null,
+      band: edgeGlowNum(o.band, 0.30, 0.02, 1.6),
+      segs: egSegsNorm(o.segs),
+      /* 下面几项是旧版「光斑 + 曲线 + 减丝 + 光圈」留下的位，现在固定成中性值，
+         老工程里存的值不再生效，代码路径也就不用到处判断有没有。 */
+      pow: 1.35, thin: 0, halo: 0, r: 0, sx: 0, sy: 0, scope: 1, skip: null,
     };
   }
   function unitEdgeGlowOf(a) {
     const o = (a && a.style) || {};
     const g = o.edgeGlow;
     if (g && typeof g === 'object') {
-      const sk = (g.skip && typeof g.skip === 'object') ? g.skip : null;
       return {
-        amt: edgeGlowNum(g.amt, 0, 0, 4),
-        band: edgeGlowNum(g.band, 0.18, 0.02, 1.6),
-        sx: edgeGlowNum(g.sx, 0, -1e7, 1e7),
-        sy: edgeGlowNum(g.sy, 0, -1e7, 1e7),
-        r: edgeGlowNum(g.r, 0, 0, 1e7),
-        pow: edgeGlowNum(g.pow, 1.2, 0.35, 3),
-        thin: edgeGlowNum(g.thin, 0, 0, 0.97),
-        halo: edgeGlowNum(g.halo, 0, 0, 1.5),
-        scope: edgeGlowNum(g.scope, 2, 0, 2),
-        /* r49z-102：本块「哪些画出来的边参与这一层」。只影响边缘增益的判定，
-           几何本身（外框挡丝、孔洞空出来）一点不动。
-           skip = { out: true 表示外框不参与, hole: [孔洞序号…], notch: [缺口序号…] } */
-        skip: sk ? {
-          out: !!sk.out,
-          hole: Array.isArray(sk.hole) ? sk.hole.map(v => v | 0) : [],
-          notch: Array.isArray(sk.notch) ? sk.notch.map(v => v | 0) : [],
-        } : null,
+        amt: edgeGlowNum(g.amt, 0, 0, 2),
+        band: edgeGlowNum(g.band, 0.30, 0.02, 1.6),
+        segs: egSegsNorm(g.segs),
+        pow: 1.35, thin: 0, halo: 0, r: 0, sx: 0, sy: 0, scope: 1, skip: null,
       };
     }
     return edgeGlowState();
   }
-  /* r49z-101「边界来源」：用户要的是只贴着自定义外框的弧线一带和孔洞的弧边过渡，
-     不要每个格子都沿自己的矩形四边亮一圈。scope：
-       0 = 全部边界（格子矩形四边 + 外框 + 孔洞 + 缺口，旧行为）
-       1 = 只有自定义外框 + 孔洞 + 缺口（格子矩形四边不算）
-       2 = 只有外框/缺口曲线里的「弧线段」+ 孔洞（椭圆本身就是弧）——默认 */
-  function weaveArcMask(poly) {
-    const n = poly.length;
-    const m = new Array(n).fill(false);
-    if (n < 5) return m;                    // 四点＝直角矩形框，没有弧
-    const turn = new Array(n).fill(0);
-    for (let i = 0; i < n; i++) {
-      const p0 = poly[(i - 1 + n) % n], p1 = poly[i], p2 = poly[(i + 1) % n];
-      const a1 = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-      const a2 = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-      let da = ((a2 - a1 + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      turn[i] = Math.abs(da) * 180 / Math.PI;
+  /* r49z-104：把一块所有能当「光源」的边界都拆成折线，每一小段都有编号：
+       外框   o:i           （第 i 段 = 第 i 个点连到第 i+1 个点）
+       孔洞   h{孔号}:i     （圆/椭圆先按 64 段采样成折线，再照折线分段）
+       缺口   n{缺口号}:i
+     eg.segs = null → 全部段落都算（老工程/不选时的默认）；数组 → 只有这几段当光源。 */
+  function holePolyline(h, n) {
+    const rx = holeRXY(h)[0], ry = holeRXY(h)[1];
+    const N = Math.max(12, n || 64);
+    const pts = [];
+    for (let i = 0; i < N; i++) {
+      const t = (i / N) * Math.PI * 2;
+      pts.push({ x: h.cx + Math.cos(t) * rx, y: h.cy + Math.sin(t) * ry });
     }
-    for (let i = 0; i < n; i++) {
-      const t0 = turn[i], t1 = turn[(i + 1) % n];
-      m[i] = (t0 > 3 && t0 < 45 && t1 > 3 && t1 < 45);   // 弧＝连续小转角；直角≈90°，直边≈0°
+    return pts;
+  }
+  function weaveBoundaryPolys(cell) {
+    const out = [];
+    if (cell.outline && cell.outline.length >= 3) out.push({ key: 'o', pts: cell.outline });
+    const isl = cell.islands || (cell.island ? [cell.island] : []);
+    for (let i = 0; i < isl.length; i++) {
+      const h = isl[i];
+      if (!h) continue;
+      out.push({ key: 'h' + i, pts: h.pts ? notchCurveOf(h) : holePolyline(h, 64) });
+    }
+    const np = allNotchPolys(cell);
+    for (let i = 0; i < np.length; i++) out.push({ key: 'n' + i, pts: notchCurveOf(np[i]) });
+    return out;
+  }
+  /* 当前编辑/选中的那一块用哪一格：编辑态用正在编辑的格，否则用 0,0（工程里绝大多数只有一格） */
+  function egCellOf(a) {
+    try {
+      const e = (typeof habitat !== 'undefined' && habitat && habitat.weaveEdit && habitat.weaveEdit.agentId === a.id)
+        ? habitat.weaveEdit : null;
+      const c = weaveCellContent(a, e ? (e.ix | 0) : 0, e ? (e.iy | 0) : 0);
+      return (c && c.cell) || null;
+    } catch (err) { return null; }
+  }
+  /* 世界坐标 → 块内坐标（块可以旋转），段落拾取和描边都用它 */
+  function egWorldToLocal(a, wx, wy) {
+    const r = Number(a.rot) || 0;
+    const cs = Math.cos(-r), sn = Math.sin(-r);
+    const dx = wx - a.x, dy = wy - a.y;
+    return { x: dx * cs - dy * sn, y: dx * sn + dy * cs };
+  }
+  function egLocalToWorld(a, lx, ly) {
+    const r = Number(a.rot) || 0;
+    const cs = Math.cos(r), sn = Math.sin(r);
+    return { x: a.x + lx * cs - ly * sn, y: a.y + lx * sn + ly * cs };
+  }
+  // 点在哪一段上：返回 { key:'o:3' | 'h0:5' | 'n1:2', d }
+  function egSegAt(cell, x, y, tol) {
+    const polys = weaveBoundaryPolys(cell);
+    let best = null;
+    for (let i = 0; i < polys.length; i++) {
+      const P = polys[i], n0 = P.pts.length;
+      for (let j = 0; j < n0; j++) {
+        const p0 = P.pts[j], p1 = P.pts[(j + 1) % n0];
+        const vx = p1.x - p0.x, vy = p1.y - p0.y;
+        const L2 = vx * vx + vy * vy;
+        if (!(L2 > 1e-9)) continue;   // 闭合折线首尾重合的那一段是退化段，不参与拾取
+        let t = ((x - p0.x) * vx + (y - p0.y) * vy) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const dd = Math.hypot(x - (p0.x + vx * t), y - (p0.y + vy * t));
+        if (dd <= tol && (!best || dd < best.d)) best = { key: P.key + ':' + j, d: dd };
+      }
+    }
+    return best;
+  }
+  // 给面板/画布用：段落拾取 + 把边界折线换算成世界坐标（用于描出选中段）
+  window.__egSegHit = function (a, wx, wy, tol) {
+    try {
+      if (!a || a.kind !== 'weave') return null;
+      const cell = egCellOf(a);
+      if (!cell) return null;
+      const p = egWorldToLocal(a, wx, wy);
+      return egSegAt(cell, p.x, p.y, Math.max(0.5, tol || 2));
+    } catch (e) { return null; }
+  };
+  window.__egPolysWorld = function (a) {
+    try {
+      if (!a || a.kind !== 'weave') return [];
+      const cell = egCellOf(a);
+      if (!cell) return [];
+      return weaveBoundaryPolys(cell).map(P => ({
+        key: P.key,
+        n: P.pts.length,
+        pts: P.pts.map(q => egLocalToWorld(a, q.x, q.y)),
+      }));
+    } catch (e) { return []; }
+  };
+  // 段落选择 → 逐段掩码。null 表示全选（返回 null 让下游走快路）
+  function egSegMask(segs, key, n) {    if (!segs) return null;
+    const m = new Array(n).fill(false);
+    const pre = key + ':';
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.slice(0, pre.length) !== pre) continue;
+      const k = parseInt(s.slice(pre.length), 10);
+      if (k >= 0 && k < n) m[k] = true;
     }
     return m;
   }
   function weaveBoundaryDist(cell, x, y, eg) {
-    const scope = (eg && eg.scope != null) ? eg.scope : 0;
-    const arcOnly = scope >= 2;
-    const sk = (eg && eg.skip) || null;
+    const segs = (eg && eg.segs) || null;
+    const polys = weaveBoundaryPolys(cell);
     let d = Infinity;
-    if (cell.outline && cell.outline.length >= 3) {
-      if (!(sk && sk.out)) d = Math.min(d, weavePolyDist(cell.outline, x, y, arcOnly ? weaveArcMask(cell.outline) : null));
-    } else if (scope === 0) {
-      d = Math.min(d, Math.min(cell.w / 2 - Math.abs(x), cell.h / 2 - Math.abs(y)));
-    }
-    const islands = cell.islands || (cell.island ? [cell.island] : []);
-    for (let i = 0; i < islands.length; i++) {
-      if (sk && sk.hole && sk.hole.indexOf(i) >= 0) continue;      // 这一块的这个孔不参与
-      d = Math.min(d, holeDistOut(islands[i], x, y));
-    }
-    const np = allNotchPolys(cell);
-    for (let i = 0; i < np.length; i++) {
-      if (sk && sk.notch && sk.notch.indexOf(i) >= 0) continue;    // 这一块的这个缺口不参与
-      const cv = notchCurveOf(np[i]);
-      d = Math.min(d, weavePolyDist(cv, x, y, arcOnly ? weaveArcMask(cv) : null));
+    for (let i = 0; i < polys.length; i++) {
+      const P = polys[i];
+      const m = egSegMask(segs, P.key, P.pts.length);
+      if (m && m.indexOf(true) < 0) continue;      // 这一条整条都没被选中
+      d = Math.min(d, weavePolyDist(P.pts, x, y, m));
     }
     if (!Number.isFinite(d)) return Infinity;      // 没有可算的边界：这一块不参与过渡
     return Math.max(0, d);
   }
-  // 边缘增益权重：0..1。ox/oy = 这一块的世界坐标（光斑用世界坐标定义）
-  function weaveEdgeGainAt(cell, x, y, eg, ox, oy) {
+  /* r49z-104：只挑中的段落才算光源，密度从这些段落垂直往里衰减。
+     权重 = (1 - 距离/过渡范围)^1.35，不再有光斑、径向减丝、光圈这些叠加项。 */
+  function weaveEdgeGainAt(cell, x, y, eg) {
     if (!eg || !(eg.amt > 0)) return 0;
     const W = eg.band * Math.min(cell.w, cell.h);
     const d = weaveBoundaryDist(cell, x, y, eg);
     if (!(d < W)) return 0;
-    /* r49z-93：曲线指数可调。W 现在可以拉过中心（band 到 1.6 格），
-       所以这一项就从「一条窄亮边」变成「由边到心连续变疏」的整片过渡。 */
-    const w = Math.pow(1 - d / W, eg.pow > 0 ? eg.pow : 1.2);
-    if (!(eg.r > 0.005)) return w;                     // 全向
-    // eg.r 现在按「格宽倍数」存（0.45 = 0.45 个格宽），不再是世界单位
-    const R = eg.r * Math.min(cell.w, cell.h);
-    const dx = (x + ox) - eg.sx, dy = (y + oy) - eg.sy;
-    const t = Math.hypot(dx, dy) / Math.max(1e-6, R);
-    if (t >= 1.15) return 0;
-    const s = t <= 0.45 ? 1 : 1 - (t - 0.45) / 0.7;
-    return w * Math.max(0, s);
+    return Math.pow(1 - d / W, 1.35);
   }
 
   /* r49z-82：边缘增益的「新增丝」。用户否决复制丝（会有叠影），也要求线不能断。
      所以每条都是独立的一整条：从壁边起笔 → 先顺壁走一段 → 逐渐向丝内弯 →
      撞到别的界限就顺壁拐一下继续（不断线）→ 步数用完收口。
-     条数 = 强度 × 10 条封顶；起点必须在边界带内，且按「带 × 光斑」的权重抽签。 */
+     条数按「选中段落的长度 ÷ 一条丝的长度」估，再乘强度与范围。 */
   function weaveEdgeStrands(cell, agent, seed, eg, ox, oy) {
     const out = [];
-    if (!eg || !(eg.amt > 0)) return out;    const rng = mulberry32((seed ^ 0x5bf03635) >>> 0);
+    if (!eg || !(eg.amt > 0)) return out;
+    const rng = mulberry32((seed ^ 0x5bf03635) >>> 0);
     const minWH = Math.min(cell.w, cell.h);
     const band = eg.band * minWH;
-    /* r49z-84：条数按「边界总长 ÷ 一条丝的长度」算，所以大块多、小块少、
-       带宽/强度一起线性变化。以前固定 10 条封顶，小块还行，大块就看不出来。 */
     let per = 0;
-    const scopeS = (eg.scope != null) ? eg.scope : 0;
-    const arcS = scopeS >= 2;
-    const skS = eg.skip || null;
-    if (cell.outline && cell.outline.length >= 3) {
-      const mS = arcS ? weaveArcMask(cell.outline) : null;
-      if (!(skS && skS.out)) {
-        for (let i = 0, n0 = cell.outline.length; i < n0; i++) {
-          if (mS && !mS[i]) continue;
-          const p0 = cell.outline[i], p1 = cell.outline[(i + 1) % n0];
-          per += Math.hypot(p1.x - p0.x, p1.y - p0.y);
-        }
+    const segsS = eg.segs || null;
+    const polysS = weaveBoundaryPolys(cell);
+    for (let i = 0; i < polysS.length; i++) {
+      const P = polysS[i], n0 = P.pts.length;
+      const mS = egSegMask(segsS, P.key, n0);
+      for (let j = 0; j < n0; j++) {
+        if (mS && !mS[j]) continue;
+        const p0 = P.pts[j], p1 = P.pts[(j + 1) % n0];
+        per += Math.hypot(p1.x - p0.x, p1.y - p0.y);
       }
-    } else if (scopeS === 0) per += 2 * (cell.w + cell.h);
-    const isl0 = cell.islands || (cell.island ? [cell.island] : []);
-    isl0.forEach((h, hi) => {
-      if (skS && skS.hole && skS.hole.indexOf(hi) >= 0) return;
-      const r0 = holeRXY(h); per += Math.PI * (r0[0] + r0[1]);
-    });
-    const np0 = allNotchPolys(cell);
-    np0.forEach((nn, ni) => {
-      if (skS && skS.notch && skS.notch.indexOf(ni) >= 0) return;
-      const cv0 = notchCurveOf(nn); for (let i = 0; i < cv0.length; i++) { const p0 = cv0[i], p1 = cv0[(i + 1) % cv0.length]; per += Math.hypot(p1.x - p0.x, p1.y - p0.y); }
-    });
+    }
     const strandLen = minWH * 0.30;
     /* r49z-93：射程拉开以后，光靠「边上那一条」的条数铺不满整片，
        所以条数跟着射程一起放大（0.25 格为基准，最多 2.6 倍、上限 260 条）——
@@ -8921,6 +8950,80 @@ showSplitPreview();
         pts.push({ x: px, y: py });
       }
       if (pts.length >= 6) { out.push(pts); made++; }
+    }
+    return out;
+  }
+
+  /* r49z-104：从「选中的段落」起飞的一层丝——起点就落在这一段上，沿内向法线走，
+     长度重尾（多数短、少数扫到格心），所以密到疏完全由点到段的距离决定。
+     条数只跟选中段落的长度和过渡强度走：段选得少，长的丝也少。 */
+  function weaveEdgeFibers(cell, agent, seed, eg, ox, oy) {
+    const out = [];
+    if (!eg || !(eg.amt > 0)) return out;
+    const rng = mulberry32((seed ^ 0x7b1d3c9f) >>> 0);
+    const minWH = Math.min(cell.w, cell.h);
+    const polys = weaveBoundaryPolys(cell);
+    const segsList = [];
+    let total = 0;
+    for (let pi = 0; pi < polys.length; pi++) {
+      const P = polys[pi], n0 = P.pts.length;
+      const m = egSegMask(eg.segs, P.key, n0);
+      for (let i = 0; i < n0; i++) {
+        if (m && !m[i]) continue;
+        const p0 = P.pts[i], p1 = P.pts[(i + 1) % n0];
+        const L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (!(L > 1e-6)) continue;
+        segsList.push({ p0: p0, p1: p1, L: L });
+        total += L;
+      }
+    }
+    if (!total) return out;
+    const target = Math.max(8, Math.min(3000, Math.round(eg.amt * (total / (minWH * 0.010)) * 0.55)));
+    const bandK = Math.max(0.6, Math.min(1.8, eg.band / 0.3));
+    let made = 0, tries = 0;
+    while (made < target && tries < target * 6) {
+      tries++;
+      let r = rng() * total, seg = segsList[0];
+      for (let i = 0; i < segsList.length; i++) {
+        if (r <= segsList[i].L) { seg = segsList[i]; break; }
+        r -= segsList[i].L;
+      }
+      const t = rng();
+      const sx = seg.p0.x + (seg.p1.x - seg.p0.x) * t;
+      const sy = seg.p0.y + (seg.p1.y - seg.p0.y) * t;
+      let tx = seg.p1.x - seg.p0.x, ty = seg.p1.y - seg.p0.y;
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      let nx = -ty, ny = tx;
+      if ((0 - sx) * nx + (0 - sy) * ny < 0) { nx = -nx; ny = -ny; }   // 法线朝块心
+      const inset = minWH * (0.003 + rng() * 0.012);
+      let px = sx + nx * inset, py = sy + ny * inset;
+      if (!weaveAllowed(cell, px, py, 0.4)) continue;
+      const lenW = minWH * (0.05 + Math.pow(rng(), 2.2) * 1.05) * bandK;
+      const stepLen = minWH * (0.008 + rng() * 0.005);
+      const steps = Math.max(5, Math.round(lenW / stepLen));
+      const inA = Math.atan2(ny, nx);
+      let h = inA + (rng() - 0.5) * 0.85;
+      const pts = [{ x: px, y: py }];
+      for (let i = 0; i < steps; i++) {
+        const dh = ((inA - h + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        h += dh * 0.10 + (rng() - 0.5) * 0.16;
+        let qx = px + Math.cos(h) * stepLen, qy = py + Math.sin(h) * stepLen;
+        if (!weaveAllowed(cell, qx, qy, 0.30)) {
+          const cc = weaveWallProject(cell, qx, qy, 1.0);
+          if (!cc) break;
+          const ax = cc.x - qx, ay = cc.y - qy;
+          if (!ax && !ay) break;
+          h = Math.atan2(ay, ax) - Math.PI * 0.5;
+          qx = px + Math.cos(h) * stepLen; qy = py + Math.sin(h) * stepLen;
+          if (!weaveAllowed(cell, qx, qy, 0.30)) break;
+        }
+        px = qx; py = qy;
+        pts.push({ x: px, y: py });
+      }
+      if (pts.length >= 4) {
+        out.push({ pts: pts, a: 0.12 + rng() * 0.16 });
+        made++;
+      }
     }
     return out;
   }
@@ -10269,7 +10372,7 @@ showSplitPreview();
       + 'p' + Math.round(unitBias.x * 100) + ',' + Math.round(unitBias.y * 100)
       + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig
       + '|fg' + Math.round(featherGain() * 100)
-      + '|eg' + (() => { const e = unitEdgeGlowOf(agent); const sk = e.skip; return [e.amt, e.band, e.r, e.sx, e.sy, e.pow, e.thin, e.halo, e.scope].join(',') + (sk ? '|s' + (sk.out ? 1 : 0) + '.' + (sk.hole || []).join('.') + '|' + (sk.notch || []).join('.') : ''); })();
+      + '|eg' + (() => { const e = unitEdgeGlowOf(agent); const sg = e.segs; return [e.amt, e.band].join(',') + '|s' + (sg == null ? '*' : sg.join('.')); })();
     const hit = agent.cache.get(key);
     if (hit) return hit;
     const seed = (((agent.seed >>> 0) ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263)) ^ 0x9e3779b9) >>> 0;
@@ -10324,33 +10427,17 @@ showSplitPreview();
           });
         });
       }
-      /* r49z-99：亮由密来表达 —— 在「射程带（含光斑）」里加真丝。
-         做法：拿基础丝路同一个生成器（weaveThread）多摇几批，只保留「大半长度落在带内」的那些，
-         所以形状还是原来的长丝、走向自然，不是短纤拼出来的壳；alpha 与基础丝同口径（不提亮）。
-         操作者用「光斑半径 + 定位到选中块」圈哪条边、多深，就只在那一段长密。 */
+      /* r49z-104：段落当光源 —— 从选中的那几段边上起笔，往格子里长一层丝。
+         跟「光斑」无关：哪一段被挑中，密度就从哪一段往里退。 */
       {
-        const egD = unitEdgeGlowOf(agent);
-        if (egD && egD.amt > 0 && egD.band > 0 && !blank) {
-          const target = Math.max(2, Math.round(Math.min(4, egD.amt) * Math.min(140, bandCount) * 0.5));
-          let made = 0, tr = 0;
-          while (made < target && tr < target * 10) {
-            tr++;
-            const segsD = weaveThread(cell, agent, (seed + tr * 2654435761) >>> 0, customWalls, tr, bandCount);
-            for (let si = 0; si < segsD.length; si++) {
-              const segD = segsD[si];
-              const p2 = Array.isArray(segD) ? segD : segD.pts;
-              if (!p2 || p2.length < 8) continue;
-              let hit = 0, cnt = 0;
-              for (let q = 0; q < p2.length; q += 3) {
-                cnt++;
-                if (weaveEdgeGainAt(cell, p2[q].x, p2[q].y, egD, agent.x, agent.y) > 0.30) hit++;
-              }
-              if (!cnt || hit / cnt < 0.62) continue;
-              const mulD = Array.isArray(segD) ? 1 : (segD.mul != null ? segD.mul : 1);
-              paths.push({ pts: p2, seed, b: tr, a: (0.13 + weaveHash01(tr, tr + 31, seed) * 0.22) * (0.72 + covN * 0.5) * mulD * densK });
-              made++;
-              if (made >= target) break;
-            }
+        const egF = unitEdgeGlowOf(agent);
+        if (egF && egF.amt > 0 && egF.band > 0 && !blank) {
+          const fibers = weaveEdgeFibers(cell, agent, seed, egF, agent.x, agent.y);
+          for (let i = 0; i < fibers.length; i++) {
+            paths.push({
+              pts: fibers[i].pts, seed, b: 0,
+              a: fibers[i].a * (0.72 + covN * 0.5) * densK,
+            });
           }
         }
       }
@@ -12560,28 +12647,22 @@ null
     if ('camTrack' in data) habitat.camTrack = Array.isArray(data.camTrack) ? data.camTrack : [];
     if (Number.isFinite(data.featherGain) && data.featherGain > 0) habitat.featherGain = Math.max(0.1, Math.min(3, data.featherGain));
     if (Number.isFinite(data.featherDirs)) habitat.featherDirs = (data.featherDirs === 4 || data.featherDirs === 16) ? data.featherDirs : 8;
-    // r49z-81 / r49z-100：边缘增益（光斑探照）跟着工程走——工程级＝全局默认，单格 style.edgeGlow 才算覆盖
+    // r49z-104：边缘增益＝「选中的段落当光源，往里过渡」。工程级一份，单格 style.edgeGlow 才算覆盖
     if (data.edgeGlow && typeof data.edgeGlow === 'object') {
-      const eg0 = data.edgeGlow;
+      const n0 = edgeGlowState();
+      const g0 = data.edgeGlow;
+      const segs0 = ('segs' in g0)
+        ? (Array.isArray(g0.segs) ? g0.segs.map(String).filter(Boolean) : null)
+        : null;
       habitat.edgeGlow = {
-        amt: edgeGlowNum(eg0.amt, 0, 0, 2),
-        band: edgeGlowNum(eg0.band, 0.45, 0.02, 1.6),
-        sx: edgeGlowNum(eg0.sx, 0, -1e7, 1e7),
-        sy: edgeGlowNum(eg0.sy, 0, -1e7, 1e7),
-        r: edgeGlowNum(eg0.r, 0, 0, 1e7),
-        pow: edgeGlowNum(eg0.pow, 1.6, 0.35, 3),
-        thin: edgeGlowNum(eg0.thin, 0, 0, 0.97),
-        halo: edgeGlowNum(eg0.halo, 0, 0, 1.5),
-        scope: edgeGlowNum(eg0.scope, 2, 0, 2),
+        amt: edgeGlowNum(g0.amt, 0, 0, 2),
+        band: edgeGlowNum(g0.band, n0.band, 0.04, 1.6),
+        segs: segs0,
       };
-    } else habitat.edgeGlow = { amt: 0, band: 0.45, sx: 0, sy: 0, r: 0, pow: 1.6, thin: 0, halo: 0, scope: 2 };
-    // r49z-100：渲染侧优先读 window.__egGlow，换工程时必须同步过去，否则会沿用上一个工程的光斑
+    } else habitat.edgeGlow = { amt: 0, band: 0.30, segs: null };
+    // r49z-100：渲染侧优先读 window.__egGlow，换工程时必须同步过去，否则会沿用上一个工程的设置
     try {
       window.__egGlow = habitat.edgeGlow;
-      window.__egPow = habitat.edgeGlow.pow;
-      window.__egThin = habitat.edgeGlow.thin;
-      window.__egHalo = habitat.edgeGlow.halo;
-      window.__egScope = habitat.edgeGlow.scope;
       /* r49z-103：换工程一律回「跟随全局」，否则上次留下的「只改本块」会让面板读成单块、看着像另一个值 */
       if (typeof window.__egFollowReset === 'function') window.__egFollowReset();
       if (typeof window.__syncEdgeUI === 'function') window.__syncEdgeUI();
@@ -14090,33 +14171,80 @@ null
     window.__camReadAt = now;
     try { syncCamUI(); } catch (e) {}
   }
-  // 边缘增益光斑：把圆心和半径画在画布上（虚线圆 + 十字），拖动时能看见自己拖到哪
+  // r49z-104：边缘增益的「段落」在画布上标出来——选中的那几段红橙加粗，其余你画的边淡绿细线。
+  // 只在「选段落」模式下显示，免得平时挡手；开了过渡强度但没进选段落，只把选中的段描一遍。
   (function () {
     const _pw = paintWorld;
     paintWorld = function () {
       _pw.apply(this, arguments);
       try {
-        const eg = edgeGlowState();
-        if (!(eg.r > 0.005) || !(eg.amt > 0)) return;
-        const v = view();
-        let wmin = 199;
+        const pickOn = !!window.__egPickOn;
         const a = (habitat.agents && habitat.weaveEdit)
           ? habitat.agents.find(x => x.id === habitat.weaveEdit.agentId) : null;
-        if (a && a.kind === 'weave') wmin = Math.min(a.w, a.h);
-        const cxp = v.px(eg.sx), cyp = v.py(eg.sy);
-        const rr = eg.r * wmin * (v.s || 1);
-        if (!(rr >= 3)) return;
+        if (!a || a.kind !== 'weave') return;
+        const eg = (a.style && a.style.edgeGlow) ? unitEdgeGlowOf(a) : edgeGlowState();
+        if (!pickOn && !(eg.amt > 0)) return;
+        const polys = window.__egPolysWorld ? window.__egPolysWorld(a) : [];
+        if (!polys || !polys.length) return;
+        const v = view();
+        const sel = eg.segs;
         const g2 = world.getContext('2d');
         g2.save();
-        g2.setLineDash([6, 5]);
-        g2.lineWidth = 1.4;
-        g2.strokeStyle = 'rgba(120,210,255,0.9)';
-        g2.beginPath(); g2.arc(cxp, cyp, rr, 0, Math.PI * 2); g2.stroke();
+        g2.lineJoin = 'round';
+        g2.lineCap = 'round';
+        // 未选中：淡绿细线
+        if (pickOn) {
+          g2.setLineDash([3, 4]);
+          g2.lineWidth = 1.1;
+          g2.strokeStyle = 'rgba(130,210,170,0.42)';
+          for (const pl of polys) {
+            if (!pl.pts || pl.pts.length < 2) continue;
+            g2.beginPath();
+            g2.moveTo(v.px(pl.pts[0].x), v.py(pl.pts[0].y));
+            for (let i = 1; i < pl.pts.length; i++) g2.lineTo(v.px(pl.pts[i].x), v.py(pl.pts[i].y));
+            g2.stroke();
+          }
+        }
+        // 选中：红橙加粗 + 内侧箭头示意（往格子里）
         g2.setLineDash([]);
-        g2.beginPath();
-        g2.moveTo(cxp - 6, cyp); g2.lineTo(cxp + 6, cyp);
-        g2.moveTo(cxp, cyp - 6); g2.lineTo(cxp, cyp + 6);
-        g2.stroke();
+        g2.lineWidth = 3.2;
+        g2.strokeStyle = 'rgba(255,140,70,0.95)';
+        const hits = [];
+        for (const pl of polys) {
+          const n = (pl.pts ? pl.pts.length : 0) - 1;
+          if (n < 1) continue;
+          for (let i = 0; i < n; i++) {
+            if (sel && sel.indexOf(pl.key + ':' + i) < 0) continue;
+            if (!sel && pickOn) continue; // 「全部」时不高亮，避免整圈全红
+            const p0 = pl.pts[i], p1 = pl.pts[i + 1];
+            g2.beginPath();
+            g2.moveTo(v.px(p0.x), v.py(p0.y));
+            g2.lineTo(v.px(p1.x), v.py(p1.y));
+            g2.stroke();
+            hits.push([p0, p1]);
+          }
+        }
+        // 每段的法向短箭头（指向块内）
+        g2.lineWidth = 1.6;
+        g2.strokeStyle = 'rgba(255,170,110,0.85)';
+        for (const [p0, p1] of hits.slice(0, 200)) {
+          const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
+          let dx = p1.x - p0.x, dy = p1.y - p0.y;
+          const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+          let nx = -dy, ny = dx;
+          const cxw = a.x + a.w / 2, cyw = a.y + a.h / 2;
+          if ((cxw - mx) * nx + (cyw - my) * ny < 0) { nx = -nx; ny = -ny; }
+          const ln = Math.min(26, Math.max(10, L * 0.4)) / Math.max(0.05, v.s || 1);
+          const x0 = v.px(mx), y0 = v.py(my);
+          const x1 = v.px(mx + nx * ln), y1 = v.py(my + ny * ln);
+          g2.beginPath(); g2.moveTo(x0, y0); g2.lineTo(x1, y1); g2.stroke();
+          g2.beginPath();
+          g2.moveTo(x1, y1);
+          g2.lineTo(x1 - nx * 4 - ny * 2.4, y1 - ny * 4 + nx * 2.4);
+          g2.moveTo(x1, y1);
+          g2.lineTo(x1 - nx * 4 + ny * 2.4, y1 - ny * 4 - nx * 2.4);
+          g2.stroke();
+        }
         g2.restore();
       } catch (e) {}
     };
@@ -15367,242 +15495,191 @@ null
         } catch (e) { return { err: String((e && e.message) || e) }; }
       };
       const ea = document.getElementById('habEdgeAmt');
-      // 调试/自测入口：外部可直接摆光斑（只改内存里的 habitat，不动工程文件）
-      window.__setEdgeSpot = function (sx, sy, r, amt, band) {
-        const o = edgeGlowState();
-        const a1 = (amt == null) ? o.amt : Math.max(0, Math.min(4, Number(amt)));
-        const b1 = (band == null) ? o.band : Math.max(0.02, Math.min(1.6, Number(band)));
-        habitat.edgeGlow = { amt: a1, band: b1, sx: Number(sx) || 0, sy: Number(sy) || 0, r: Math.max(0, Number(r) || 0) };
-        window.__egGlow = habitat.edgeGlow;
-        const erx = document.getElementById('habEdgeR');
-        const ervx = document.getElementById('habEdgeRVal');
-        const eax = document.getElementById('habEdgeAmt');
-        const ebx = document.getElementById('habEdgeBand');
-        if (erx) erx.value = String(habitat.edgeGlow.r);
-        if (ervx) ervx.textContent = (habitat.edgeGlow.r > 0.005) ? habitat.edgeGlow.r.toFixed(2) : '全向';
-        if (eax) eax.value = String(habitat.edgeGlow.amt);
-        if (ebx) ebx.value = String(habitat.edgeGlow.band);
-        try { if (typeof dropAll === 'function') dropAll(); } catch (e) {}
-        return habitat.edgeGlow;
-      };
       const eav = document.getElementById('habEdgeAmtVal');
       const eb = document.getElementById('habEdgeBand');
       const ebv = document.getElementById('habEdgeBandVal');
-      const er = document.getElementById('habEdgeR');
-      const erv = document.getElementById('habEdgeRVal');
-      const ec = document.getElementById('habEdgeCenter');
-      const ep = document.getElementById('habEdgePow');
-      const epv = document.getElementById('habEdgePowVal');
-      const et = document.getElementById('habEdgeThin');
-      const etv = document.getElementById('habEdgeThinVal');
-      const eh = document.getElementById('habEdgeHalo');
-      const ehv = document.getElementById('habEdgeHaloVal');
-      const es = document.getElementById('habEdgeScope');
       const ef = document.getElementById('habEdgeFollow');
+      const segTxt = document.getElementById('habEdgeSegTxt');
+      const pickBtn = document.getElementById('habEdgePick');
+      const segAllBtn = document.getElementById('habEdgeSegAll');
+      const segNoneBtn = document.getElementById('habEdgeSegNone');
       let egFollow = !(ef && ef.checked === false);
+      let egPickOn = false;
       const egSel = () => { try { const a = chosen(); return (a && a.kind === 'weave') ? a : null; } catch (e) { return null; } };
-      const egPaint = (v) => {
-        if (eav) eav.textContent = Number(v.amt).toFixed(2);
-        if (ebv) ebv.textContent = Number(v.band).toFixed(2);
-        if (epv) epv.textContent = Number(v.pow).toFixed(2);
-        if (etv) etv.textContent = Number(v.thin).toFixed(2);
-        if (ehv) ehv.textContent = Number(v.halo).toFixed(2);
-        if (erv) erv.textContent = (v.r > 0.005) ? Number(v.r).toFixed(2) : '全向';
-      };
-      const egReadInputs = () => {
-        const o = edgeGlowState();
-        const rd = (el, dft, lo, hi) => {
-          if (!el) return dft;
-          const n = parseFloat(el.value);
-          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dft;
-        };
-        return {
-          amt: Math.round(rd(ea, o.amt, 0, 2) * 1000) / 1000,
-          band: Math.round(rd(eb, o.band, 0.04, 1.6) * 1000) / 1000,
-          sx: o.sx, sy: o.sy,
-          r: Math.round(rd(er, o.r, 0, 1.2) * 1000) / 1000,
-          pow: Math.round(rd(ep, o.pow, 0.35, 3) * 100) / 100,
-          thin: Math.round(rd(et, o.thin, 0, 0.97) * 100) / 100,
-          halo: Math.round(rd(eh, o.halo, 0, 1.5) * 100) / 100,
-          scope: es ? (String(es.value) === '1' ? 1 : 2) : 2,
-        };
-      };
-      // r49z-100：跟随全局 → 写工程级 habitat.edgeGlow；取消跟随 → 只写选中块的 style.edgeGlow
-      const egApply = () => {
-        const v = egReadInputs();
+      /* r49z-104：面板就两条滑条 + 一个「段落」状态。
+         取当前生效的那份值：勾着跟随全局读工程值，否则读选中块自己的。 */
+      const egCur = () => {
         const a = egSel();
-        if (!egFollow && a) {
-          a.style = a.style || {};
-          const keepSkip = (a.style.edgeGlow && a.style.edgeGlow.skip) || null;   // 排除表不被滑条冲掉
-          a.style.edgeGlow = { amt: v.amt, band: v.band, sx: v.sx, sy: v.sy, r: v.r, pow: v.pow, thin: v.thin, halo: v.halo, scope: v.scope, skip: keepSkip };
-        } else {
-          habitat.edgeGlow = { amt: v.amt, band: v.band, sx: v.sx, sy: v.sy, r: v.r, pow: v.pow, thin: v.thin, halo: v.halo, scope: v.scope };
-          habitat.edgeGlowPow = v.pow;
-          habitat.edgeGlowThin = v.thin;
-          habitat.edgeGlowHalo = v.halo;
-          habitat.edgeGlowScope = v.scope;
-          window.__egGlow = habitat.edgeGlow;
-          window.__egPow = v.pow;
-          window.__egThin = v.thin;
-          window.__egHalo = v.halo;
-          window.__egScope = v.scope;
-        }
-        egPaint(v);
-        return v;
+        return (!egFollow && a && a.style && a.style.edgeGlow) ? unitEdgeGlowOf(a) : edgeGlowState();
       };
-      const sync = () => { egApply(); };
-      // 面板读回：跟随全局时读全局值；只改本块时读选中块自己的值
-      /* r49z-102：本块「哪些画出来的边参与」。点掉的那条不再参与边缘增益的判定，
-         但几何不变（外框照样挡丝、孔洞照样空着）。只作用于当前选中的这一块。 */
-      const egSkipBox = document.getElementById('habEdgeSkipList');
-      const egSkipRow = document.getElementById('habEdgeSkipRow');
-      const renderEgSkip = () => {
-        if (!egSkipBox || !egSkipRow) return;
-        const a = egSel();
-        if (!a) { egSkipRow.style.display = 'none'; return; }
-        const hasOut = !!(a.outline && a.outline.length >= 3);
-        const sh = (a.custom && a.custom.shapes) || {};
-        const key = Object.keys(sh)[0];
-        const manual = key ? (sh[key] || {}) : {};
-        const holes = Array.isArray(manual.islands) ? manual.islands : [];
-        const nots = Array.isArray(manual.notches) ? manual.notches : [];
-        if (!hasOut && !holes.length && !nots.length) { egSkipRow.style.display = 'none'; return; }
-        const g = a.style && a.style.edgeGlow;
-        const skip = (g && g.skip) || { out: false, hole: [], notch: [] };
-        const chips = [];
-        if (hasOut) chips.push({ k: 'out', i: '', t: '外框', off: !!skip.out });
-        holes.forEach((h, i) => chips.push({ k: 'hole', i, t: '孔洞' + (holes.length > 1 ? (i + 1) : ''), off: (skip.hole || []).indexOf(i) >= 0 }));
-        nots.forEach((nn, i) => chips.push({ k: 'notch', i, t: '缺口' + (nots.length > 1 ? (i + 1) : ''), off: (skip.notch || []).indexOf(i) >= 0 }));
-        egSkipBox.innerHTML = chips.map(c => '<button type="button" class="mini' + (c.off ? ' off' : '') +
-          '" data-egk="' + c.k + '" data-egi="' + c.i + '" title="点一下切换这条边参不参与">' + c.t + '</button>').join('');
-        egSkipRow.style.display = 'flex';
+      const egSegTxt = (s) => {
+        if (s == null) return '全部（你画的每条边都算）';
+        if (!s.length) return '一段都没选（不会长丝）';
+        return s.length + ' 段：' + s.slice(0, 6).join('、') + (s.length > 6 ? ' …' : '');
       };
-      window.__egRenderSkip = renderEgSkip;
-      // 换工程时把「跟随全局」摆回去（面板看着一致，值也确实取全局）
-      window.__egFollowReset = () => { egFollow = true; if (ef) ef.checked = true; };
-      if (egSkipBox) {
-        egSkipBox.addEventListener('click', (ev) => {
-          const b = ev.target.closest ? ev.target.closest('button[data-egk]') : null;
-          if (!b) return;
-          const a = egSel();
-          if (!a) return;
-          const g0 = edgeGlowState();
-          a.style = a.style || {};
-          if (!a.style.edgeGlow) {
-            // 本块原来跟随全局：先把它固化成独立设置，再挂排除表
-            a.style.edgeGlow = {
-              amt: g0.amt, band: g0.band, sx: g0.sx, sy: g0.sy, r: g0.r,
-              pow: g0.pow, thin: g0.thin, halo: g0.halo, scope: g0.scope,
-              skip: { out: false, hole: [], notch: [] },
-            };
-            if (ef && ef.checked) { ef.checked = false; egFollow = false; }
-          } else if (!a.style.edgeGlow.skip) {
-            a.style.edgeGlow.skip = { out: false, hole: [], notch: [] };
-          }
-          const sk = a.style.edgeGlow.skip;
-          const k = b.dataset.egk;
-          const idx = (b.dataset.egi === '' || b.dataset.egi == null) ? null : parseInt(b.dataset.egi, 10);
-          let on = false;
-          if (k === 'out') { sk.out = !sk.out; on = !sk.out; }
-          else {
-            const key = (k === 'hole') ? 'hole' : 'notch';
-            sk[key] = sk[key] || [];
-            const at = sk[key].indexOf(idx);
-            if (at >= 0) sk[key].splice(at, 1); else sk[key].push(idx);
-            on = sk[key].indexOf(idx) < 0;
-          }
-          try { pushUndo('本块用到的边'); } catch (e) {}
-          try { dropAll(); } catch (e) {}
-          renderEgSkip();
-          try { toast(on ? '这条边恢复参与边缘增益。' : '这条边不再参与边缘增益（几何不变）。', 'ok'); } catch (e) {}
-        });
-      }
-      window.__syncEdgeUI = () => {
-        const a = egSel();
-        const v = (!egFollow && a && a.style && a.style.edgeGlow) ? unitEdgeGlowOf(a) : edgeGlowState();
+      const egPaint = () => {
+        const v = egCur();
         if (ea) ea.value = String(v.amt);
         if (eb) eb.value = String(v.band);
-        if (ep) ep.value = String(v.pow);
-        if (et) et.value = String(v.thin);
-        if (eh) eh.value = String(v.halo);
-        if (er) er.value = String(v.r);
-        if (es) es.value = String(v.scope | 0);
-        egPaint(v);
-        renderEgSkip();
+        if (eav) eav.textContent = Number(v.amt).toFixed(2);
+        if (ebv) ebv.textContent = Number(v.band).toFixed(2);
+        if (segTxt) segTxt.textContent = egSegTxt(v.segs);
+        if (pickBtn) {
+          pickBtn.textContent = egPickOn ? '正在选段落：点画布上的边' : '选段落';
+          pickBtn.classList.toggle('active', egPickOn);
+        }
+        try { paintWorld(); } catch (e) {}
+      };
+      const egWrite = (patch) => {
+        const a = egSel();
+        const base = egCur();
+        const next = {
+          amt: (patch.amt != null) ? patch.amt : base.amt,
+          band: (patch.band != null) ? patch.band : base.band,
+          segs: (patch.segs !== undefined) ? patch.segs : (base.segs == null ? null : base.segs.slice()),
+        };
+        if (!egFollow && a) {
+          a.style = a.style || {};
+          a.style.edgeGlow = { amt: next.amt, band: next.band, segs: next.segs };
+        } else {
+          habitat.edgeGlow = { amt: next.amt, band: next.band, segs: next.segs };
+          window.__egGlow = habitat.edgeGlow;
+        }
+        try { dropAll(); } catch (e) {}
+        egPaint();
+      };
+      // 换工程时把「跟随全局」摆回去（面板看着一致，值也确实取全局）
+      window.__egFollowReset = () => {
+        egFollow = true;
+        if (ef) ef.checked = true;
+        egPickOn = false;
+        window.__egPickOn = false;
+      };
+      window.__syncEdgeUI = () => { egPaint(); };
+      // 画面上的点 → 它落在哪一段上（由主绘制代码在 pointerdown 里调用）
+      window.__egPickAt = (p) => {
+        if (!egPickOn) return false;
+        const a = egSel();
+        if (!a) {
+          try { toast('先在右栏点一个织块，再选段落。', 'warn'); } catch (e) {}
+          return false;
+        }
+        const tol = 12 / Math.max(0.001, (view().s || 1));
+        const hit = window.__egSegHit ? window.__egSegHit(a, p.x, p.y, tol) : null;
+        if (!hit) return false;
+        const base = egCur();
+        let segs = (base.segs == null) ? null : base.segs.slice();
+        if (segs == null) {
+          // 原来是「全部」：第一次点＝只留这一段，再往下就是一段段加减
+          segs = [hit.key];
+        } else {
+          const at = segs.indexOf(hit.key);
+          if (at >= 0) segs.splice(at, 1); else segs.push(hit.key);
+        }
+        // 段落是每块自己的几何，选段落一律落到本块，不能是全局
+        if (egFollow) {
+          egFollow = false;
+          if (ef) ef.checked = false;
+        }
+        try { pushUndo('边缘增益段落'); } catch (e) {}
+        egWrite({ segs });
+        try {
+          const n = (egCur().segs || []).length;
+          toast('已选中 ' + n + ' 段当光源（再点同一段可去掉）。', 'ok');
+        } catch (e) {}
+        return true;
       };
       if (ea) {
-        const o0 = edgeGlowState();
-        ea.value = String(o0.amt);
-        if (eb) eb.value = String(o0.band);
-        if (ep) ep.value = String(o0.pow);
-        if (et) et.value = String(o0.thin);
-        if (eh) eh.value = String(o0.halo);
-        if (er) er.value = String(o0.r);
-        if (es) es.value = String(o0.scope | 0);
-        egPaint(o0);
-        renderEgSkip();
+        egPaint();
+        // Esc 退出选段落
+        window.addEventListener('keydown', (ev) => {
+          if (ev.key !== 'Escape' || !egPickOn) return;
+          egPickOn = false;
+          window.__egPickOn = false;
+          egPaint();
+          try { toast('退出选段落。', 'ok'); } catch (e) {}
+        });
         if (ef) {
           ef.addEventListener('change', () => {
             egFollow = ef.checked;
             const a = egSel();
             if (!egFollow) {
-              if (!a) try { toast('先选中一个织块，再改本块。', 'warn'); } catch (e) {}
-              window.__syncEdgeUI();
-            } else {
-              if (a && a.style && a.style.edgeGlow) { delete a.style.edgeGlow; try { dropAll(); } catch (e) {} }
-              window.__syncEdgeUI();
+              if (!a) { try { toast('先选中一个织块，再改本块。', 'warn'); } catch (e) {} egPaint(); return; }
+              // 切成单块时把全局那组值复制过来，改起来有个起点
+              const g0 = edgeGlowState();
+              a.style = a.style || {};
+              if (!a.style.edgeGlow) a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs };
+              try { dropAll(); } catch (e) {}
+            } else if (a && a.style && a.style.edgeGlow) {
+              delete a.style.edgeGlow;
+              try { dropAll(); } catch (e) {}
             }
+            egPaint();
             try { toast(egFollow ? '边缘增益：跟随全局（整片共用）。' : '边缘增益：只改选中这一块。', 'ok'); } catch (e) {}
           });
         }
-        // 取消跟随全局后，换选中块要把那块的值得读回来
+        // 换选中块要把那块的段落/强度读回来；那块自己有值就把「跟随全局」自动放掉，
+        // 免得面板显示的是全局值、看着像另一块的数据。
         let egLastId = null;
         setInterval(() => {
           const a = egSel();
           const id = a ? a.id : null;
           if (id !== egLastId) {
             egLastId = id;
-            if (!egFollow) window.__syncEdgeUI(); else renderEgSkip();
+            const own = !!(a && a.style && a.style.edgeGlow && typeof a.style.edgeGlow === 'object');
+            egFollow = !own;
+            if (ef) ef.checked = egFollow;
+            egPaint();
           }
-        }, 500);
-        ea.addEventListener('input', () => { sync(); });
-        ea.addEventListener('change', () => { sync(); pushUndo('边缘增益'); dropAll(); });
-        if (es) {
-          es.addEventListener('change', () => { sync(); pushUndo('边界来源'); dropAll(); });
+        }, 400);
+        const egNum = (el, dft) => {
+          const n = el ? parseFloat(el.value) : NaN;
+          return Number.isFinite(n) ? n : dft;
+        };
+        if (ea) {
+          ea.addEventListener('input', () => { egWrite({ amt: Math.round(egNum(ea, 0) * 100) / 100 }); });
+          ea.addEventListener('change', () => { try { pushUndo('过渡强度'); } catch (e) {} egWrite({ amt: Math.round(egNum(ea, 0) * 100) / 100 }); });
         }
         if (eb) {
-          eb.addEventListener('input', () => { sync(); });
-          eb.addEventListener('change', () => { sync(); pushUndo('增益射程'); dropAll(); });
+          eb.addEventListener('input', () => { egWrite({ band: Math.round(egNum(eb, 0.3) * 100) / 100 }); });
+          eb.addEventListener('change', () => { try { pushUndo('过渡范围'); } catch (e) {} egWrite({ band: Math.round(egNum(eb, 0.3) * 100) / 100 }); });
         }
-        if (ep) {
-          ep.addEventListener('input', () => { sync(); });
-          ep.addEventListener('change', () => { sync(); pushUndo('过渡曲线'); dropAll(); });
+        if (pickBtn) {
+          pickBtn.addEventListener('click', () => {
+            const a = egSel();
+            if (!a) { try { toast('先在右栏点一个织块，再选段落。', 'warn'); } catch (e) {} return; }
+            egPickOn = !egPickOn;
+            window.__egPickOn = egPickOn;
+            if (egPickOn && egFollow) {
+              egFollow = false;
+              if (ef) ef.checked = false;
+              const g0 = edgeGlowState();
+              a.style = a.style || {};
+              if (!a.style.edgeGlow) a.style.edgeGlow = { amt: g0.amt, band: g0.band, segs: g0.segs };
+              try { dropAll(); } catch (e) {}
+            }
+            egPaint();
+            try {
+              toast(egPickOn
+                ? '选段落：在画布上点你画的边（点一段加进来，再点一次去掉）。Esc 退出。'
+                : '退出选段落。', 'ok');
+            } catch (e) {}
+          });
         }
-        if (eh) {
-          eh.addEventListener('input', () => { sync(); });
-          eh.addEventListener('change', () => { sync(); pushUndo('光圈强度'); dropAll(); });
+        if (segAllBtn) {
+          segAllBtn.addEventListener('click', () => {
+            if (!egSel()) { try { toast('先选一个织块。', 'warn'); } catch (e) {} return; }
+            try { pushUndo('段落：全部'); } catch (e) {}
+            egWrite({ segs: null });
+          });
         }
-        if (et) {
-          et.addEventListener('input', () => { sync(); });
-          et.addEventListener('change', () => { sync(); pushUndo('径向减丝'); dropAll(); });
+        if (segNoneBtn) {
+          segNoneBtn.addEventListener('click', () => {
+            if (!egSel()) { try { toast('先选一个织块。', 'warn'); } catch (e) {} return; }
+            try { pushUndo('段落：清空'); } catch (e) {}
+            egWrite({ segs: [] });
+          });
         }
-        if (er) {
-          er.addEventListener('input', () => { sync(); });
-          er.addEventListener('change', () => { sync(); pushUndo('光斑半径'); dropAll(); });
-        }
-        if (ec) ec.addEventListener('click', () => {
-          const a = chosen();
-          if (!a || a.kind !== 'weave') { try { toast('先选中一个织块，再把光斑放上去。', 'warn'); } catch (e) {} return; }
-          const o2 = edgeGlowState();
-          // 圆心在格中心时，半径必须大于「中心到边的距离」才碰得到边界带；
-          // 默认给 0.75 格宽，保证一上来就能看见效果（想只亮一小段就把圆心拖到边上去、半径调小）
-          habitat.edgeGlow = { amt: o2.amt, band: o2.band, sx: a.x, sy: a.y, r: (o2.r > 0.005 ? o2.r : 0.75) };
-          if (er) er.value = String(habitat.edgeGlow.r);
-          if (erv) erv.textContent = habitat.edgeGlow.r.toFixed(2);
-          pushUndo('光斑定位');
-          dropAll();
-          try { toast('光斑圆心已放到这一块的中心，拖「光斑半径」看效果。', 'ok'); } catch (e) {}
-        });
       }
     })();
     bind('habWeaveStrata', () => {
@@ -16643,19 +16720,9 @@ null
       return;
     }
     const p = screenToHab(ev);
-    // 边缘增益的光斑：半径 > 0 时，抓住圆心就能拖（16px 内算抓住）
-    {
-      const eg0 = edgeGlowState();
-      if (eg0.r > 0.005 && eg0.amt > 0) {
-        const vv0 = view();
-        const d0 = Math.hypot(eg0.sx - p.x, eg0.sy - p.y) * (vv0.s || 1);
-        if (d0 <= 16) {
-          window.__egSpotDrag = true;
-          try { world.setPointerCapture(ev.pointerId); } catch (e) {}
-          ev.preventDefault();
-          return;
-        }
-      }
+    // r49z-104：选段落模式——点画布上的某条边，把这一段加/减进「过渡光源」
+    if (window.__egPickOn && typeof window.__egPickAt === 'function') {
+      if (window.__egPickAt(p)) { ev.preventDefault(); return; }
     }
     // r49z-59：渐隐方向锚点常常比块框还靠外，正好压在取景框的边角上。
     // 取景框分支在手柄之前，会把「拖锚点」抢成「拖取景框」。所以先认编辑手柄。
@@ -17249,14 +17316,6 @@ null
   });
 
   world.addEventListener('pointermove', (ev) => {
-    if (window.__egSpotDrag) {
-      const ps = screenToHab(ev);
-      const eg1 = edgeGlowState();
-      habitat.edgeGlow = { amt: eg1.amt, band: eg1.band, sx: ps.x, sy: ps.y, r: eg1.r };
-      try { window.__egSpotMoved = true; } catch (e) {}
-      ev.preventDefault();
-      return;
-    }
     const d = habitat.drag;
     if (!d) {
       // 不在拖拽时：光标停在手柄上就高亮 + 顺手提示"拖这里改什么"
@@ -17373,44 +17432,11 @@ null
   }, true);
   world.addEventListener('dblclick', (ev) => {
     // 光斑：双击圆内 = 回到全向
-    {
-      const egD = edgeGlowState();
-      if (egD.r > 0.005) {
-        const pD = screenToHab(ev), vD = view();
-        let wmD = 199;
-        const aD = (habitat.agents && habitat.weaveEdit)
-          ? habitat.agents.find(x => x.id === habitat.weaveEdit.agentId) : null;
-        if (aD && aD.kind === 'weave') wmD = Math.min(aD.w, aD.h);
-        const rpxD = egD.r * wmD * (vD.s || 1);
-        const dD = Math.hypot(egD.sx - pD.x, egD.sy - pD.y) * (vD.s || 1);
-        if (dD <= Math.max(18, rpxD)) {
-          habitat.edgeGlow = { amt: egD.amt, band: egD.band, sx: egD.sx, sy: egD.sy, r: 0 };
-          const erD = document.getElementById('habEdgeR');
-          const ervD = document.getElementById('habEdgeRVal');
-          if (erD) erD.value = '0';
-          if (ervD) ervD.textContent = '全向';
-          try { toast('光斑已回到全向。', 'ok'); } catch (e) {}
-          try { if (typeof dropAll === 'function') dropAll(); } catch (e) {}
-          ev.preventDefault();
-          ev.stopPropagation();
-          return;
-        }
-      }
-    }
     if (habitat.newOutline) { finishOutlineUnit(); return; }
     if (habitat.weaveEdit && habitat.weaveEdit.agentId) finishWeaveEditLine();
   });
 
   world.addEventListener('pointerup', () => {
-    if (window.__egSpotDrag) {
-      window.__egSpotDrag = false;
-      if (window.__egSpotMoved) {
-        window.__egSpotMoved = false;
-        try { pushUndo('光斑位置'); } catch (e) {}
-        try { if (typeof dropAll === 'function') dropAll(); } catch (e) {}
-      }
-      return;
-    }
     const d = habitat.drag;
     if (!d) return;
     if (d.kind === 'pan') {
@@ -20098,30 +20124,6 @@ null
 
   /* ===== 无限画布：滚轮缩放 / 平移 / 适应场地 ===== */
   world.addEventListener('wheel', (ev) => {
-    // 光斑：在圆内滚轮直接改半径（不改画面缩放）
-    {
-      const egW = edgeGlowState();
-      if (egW.r > 0.005 && egW.amt > 0) {
-        const pW = screenToHab(ev), vW = view();
-        let wmW = 199;
-        const aW = (habitat.agents && habitat.weaveEdit)
-          ? habitat.agents.find(x => x.id === habitat.weaveEdit.agentId) : null;
-        if (aW && aW.kind === 'weave') wmW = Math.min(aW.w, aW.h);
-        const rpxW = egW.r * wmW * (vW.s || 1);
-        const dW = Math.hypot(egW.sx - pW.x, egW.sy - pW.y) * (vW.s || 1);
-        if (dW <= Math.max(18, rpxW)) {
-          const nr = Math.max(0.02, Math.min(1.2, Math.round((egW.r + (ev.deltaY < 0 ? 0.04 : -0.04)) * 100) / 100));
-          habitat.edgeGlow = { amt: egW.amt, band: egW.band, sx: egW.sx, sy: egW.sy, r: nr };
-          const erW = document.getElementById('habEdgeR');
-          const ervW = document.getElementById('habEdgeRVal');
-          if (erW) erW.value = String(nr);
-          if (ervW) ervW.textContent = nr.toFixed(2);
-          ev.preventDefault();
-          ev.stopPropagation();
-          return;
-        }
-      }
-    }
     const rect = world.getBoundingClientRect();
     const sx = (ev.clientX - rect.left) * (world.width / rect.width);
     const sy = (ev.clientY - rect.top) * (world.height / rect.height);
@@ -23387,29 +23389,19 @@ null
     habitat.tool = (typeof data.tool === 'string' && data.tool) ? data.tool : 'worm';
     habitat.orphans = Array.isArray(data.orphanSilk) ? data.orphanSilk : [];
     habitat.reference = data.reference || null;
-    // r49z-100：边缘增益（工程级＝全局默认；每块自己的 style.edgeGlow 才算单格覆盖）
+    // r49z-104：边缘增益（工程级＝全局默认；每块自己的 style.edgeGlow 才算单格覆盖）
     if (data.edgeGlow && typeof data.edgeGlow === 'object') {
-      const eg1 = data.edgeGlow;
+      const g1 = data.edgeGlow;
       habitat.edgeGlow = {
-        amt: edgeGlowNum(eg1.amt, 0, 0, 2),
-        band: edgeGlowNum(eg1.band, 0.45, 0.02, 1.6),
-        sx: edgeGlowNum(eg1.sx, 0, -1e7, 1e7),
-        sy: edgeGlowNum(eg1.sy, 0, -1e7, 1e7),
-        r: edgeGlowNum(eg1.r, 0, 0, 1e7),
-        pow: edgeGlowNum(eg1.pow, 1.6, 0.35, 3),
-        thin: edgeGlowNum(eg1.thin, 0, 0, 0.97),
-        halo: edgeGlowNum(eg1.halo, 0, 0, 1.5),
-        scope: edgeGlowNum(eg1.scope, 2, 0, 2),
+        amt: edgeGlowNum(g1.amt, 0, 0, 2),
+        band: edgeGlowNum(g1.band, 0.30, 0.04, 1.6),
+        segs: ('segs' in g1) ? (Array.isArray(g1.segs) ? g1.segs.map(String).filter(Boolean) : null) : null,
       };
     } else {
-      habitat.edgeGlow = { amt: 0, band: 0.45, sx: 0, sy: 0, r: 0, pow: 1.6, thin: 0, halo: 0, scope: 2 };
+      habitat.edgeGlow = { amt: 0, band: 0.30, segs: null };
     }
     try {
       window.__egGlow = habitat.edgeGlow;
-      window.__egPow = habitat.edgeGlow.pow;
-      window.__egThin = habitat.edgeGlow.thin;
-      window.__egHalo = habitat.edgeGlow.halo;
-      window.__egScope = habitat.edgeGlow.scope;
       /* r49z-103：换工程一律回「跟随全局」，否则上次留下的「只改本块」会让面板读成单块、看着像另一个值 */
       if (typeof window.__egFollowReset === 'function') window.__egFollowReset();
       if (typeof window.__syncEdgeUI === 'function') window.__syncEdgeUI();
