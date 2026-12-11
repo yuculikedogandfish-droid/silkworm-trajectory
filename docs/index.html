@@ -9115,46 +9115,64 @@ showSplitPreview();
         const p0 = P.pts[i], p1 = P.pts[(i + 1) % n0];
         const L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
         if (!(L > 1e-6)) continue;
-        segsList.push({ p0: p0, p1: p1, L: L });
+        segsList.push({ p0: p0, p1: p1, L: L, key: P.key });
         total += L;
       }
     }
     if (!total) return out;
-    /* 条数刻意压得很少：这一层是「边上多一点密度」的提示，不是再造一层网。
-       97 块的工程里每格多几百条长丝，界面会直接卡住（r49z-104 首版就踩了这个坑）。 */
-    /* 条数按「选中边的总长」分配，用 0.55 次幂压缩（r49z-111）：短的弧也能出到近百笔，
-       整圈周长则撞到 200 的天花板，不会把整块糊死。上限由 70 提到 200。 */
+    /* 条数按「选中边的总长」分配，用 0.55 次幂压缩（r49z-111）：短的弧也能出到近百笔。 */
+    /* r49z-113：以前所有丝都从边上起笔、再往格子里走 —— 走多远是随机的，所以整格被均匀加了一层，
+       「贴边密、往里疏」根本长不出来（实测各距离带的墨量都是 +50~60%）。现在改成：
+       先在格里按「离选中边多远」抽签（权重 = (1-d/W)^1.35），抽中的位置才画一笔短短的贴边纤，
+       密度天然跟着权重衰减，才是真正的过渡。 */
     const egRatio = total / Math.max(1, minWH);
-    const target = Math.max(8, Math.min(200,
-      Math.round(eg.amt * 90 * Math.pow(Math.max(0.05, egRatio), 0.55))));
-    const bandK = Math.max(0.6, Math.min(1.5, eg.band / 0.3));
-    let made = 0, tries = 0;
-    while (made < target && tries < target * 6) {
-      tries++;
-      let r = rng() * total, seg = segsList[0];
-      for (let i = 0; i < segsList.length; i++) {
-        if (r <= segsList[i].L) { seg = segsList[i]; break; }
-        r -= segsList[i].L;
+    const target = Math.max(14, Math.min(1400,
+      Math.round(eg.amt * 520 * Math.pow(Math.max(0.05, egRatio), 0.55))));
+    const bandK = Math.max(0.55, Math.min(2.4, eg.band / 0.20));
+    const W = Math.max(1, eg.band * minWH);
+    function nearestOnSel(x, y) {
+      let bd = Infinity, bx = 0, by = 0;
+      for (let i = 0; i < polys.length; i++) {
+        const P = polys[i], n0 = P.pts.length, m = egSegMask(eg.segs, P.key, n0);
+        if (m && m.indexOf(true) < 0) continue;
+        for (let j = 0; j < n0; j++) {
+          if (m && !m[j]) continue;
+          const a0 = P.pts[j], b0 = P.pts[(j + 1) % n0];
+          const dx = b0.x - a0.x, dy = b0.y - a0.y, L2 = dx * dx + dy * dy || 1;
+          let t = ((x - a0.x) * dx + (y - a0.y) * dy) / L2;
+          t = Math.max(0, Math.min(1, t));
+          const qx = a0.x + dx * t, qy = a0.y + dy * t;
+          const d = Math.hypot(x - qx, y - qy);
+          if (d < bd) { bd = d; bx = qx; by = qy; }
+        }
       }
-      const t = rng();
-      const sx = seg.p0.x + (seg.p1.x - seg.p0.x) * t;
-      const sy = seg.p0.y + (seg.p1.y - seg.p0.y) * t;
-      let tx = seg.p1.x - seg.p0.x, ty = seg.p1.y - seg.p0.y;
+      return bd === Infinity ? null : { d: bd, x: bx, y: by };
+    }
+    let made = 0, tries = 0;
+    while (made < target && tries < target * 30) {
+      tries++;
+      const x0 = (rng() - 0.5) * (cell.w - 4), y0 = (rng() - 0.5) * (cell.h - 4);
+      if (!weaveAllowed(cell, x0, y0, 1.2)) continue;
+      const nb = nearestOnSel(x0, y0);
+      if (!nb || !(nb.d < W)) continue;
+      const g = Math.pow(1 - nb.d / W, 1.35);
+      if (rng() > g) continue;
+      // 贴边纤：局部切向（垂直「指到选中边」的方向），7 成半格以内，3 成稍长
+      let tx = -(y0 - nb.y), ty = (x0 - nb.x);
       const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-      let nx = -ty, ny = tx;
-      if ((0 - sx) * nx + (0 - sy) * ny < 0) { nx = -nx; ny = -ny; }   // 法线朝块心
-      const inset = minWH * (0.003 + rng() * 0.012);
-      let px = sx + nx * inset, py = sy + ny * inset;
-      if (!weaveAllowed(cell, px, py, 0.4)) continue;
-      const lenW = minWH * (0.03 + Math.pow(rng(), 2.4) * 0.55) * bandK;
-      const stepLen = minWH * (0.014 + rng() * 0.008);
+      if (rng() < 0.5) { tx = -tx; ty = -ty; }
+      // 往里掺一点：长的那三成会慢慢往里弯
+      const inward = 0.10 + rng() * 0.30;
+      let dirX = tx * (1 - inward) + ((x0 - nb.x) / (nb.d || 1)) * inward;
+      let dirY = ty * (1 - inward) + ((y0 - nb.y) / (nb.d || 1)) * inward;
+      let px = x0, py = y0;
+      const longTail = rng() < 0.28;
+      const lenW = minWH * (0.014 + Math.pow(rng(), 2.0) * (longTail ? 0.34 : 0.09)) * bandK;
+      const stepLen = minWH * (0.010 + rng() * 0.006);
       const steps = Math.max(3, Math.min(40, Math.round(lenW / stepLen)));
-      const inA = Math.atan2(ny, nx);
-      let h = inA + (rng() - 0.5) * 0.85;
       const pts = [{ x: px, y: py }];
       for (let i = 0; i < steps; i++) {
-        const dh = ((inA - h + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        h += dh * 0.10 + (rng() - 0.5) * 0.16;
+        let h = Math.atan2(dirY, dirX) + (rng() - 0.5) * 0.20;
         let qx = px + Math.cos(h) * stepLen, qy = py + Math.sin(h) * stepLen;
         if (!weaveAllowed(cell, qx, qy, 0.30)) {
           const cc = weaveWallProject(cell, qx, qy, 1.0);
@@ -9165,11 +9183,14 @@ showSplitPreview();
           qx = px + Math.cos(h) * stepLen; qy = py + Math.sin(h) * stepLen;
           if (!weaveAllowed(cell, qx, qy, 0.30)) break;
         }
+        // 走的时候慢慢把方向收回「切向」
+        dirX = dirX * 0.94 + Math.cos(h) * 0.06;
+        dirY = dirY * 0.94 + Math.sin(h) * 0.06;
         px = qx; py = qy;
         pts.push({ x: px, y: py });
       }
-      if (pts.length >= 4) {
-        out.push({ pts: pts, a: 0.12 + rng() * 0.16 });
+      if (pts.length >= 3) {
+        out.push({ pts: pts, a: 0.22 + rng() * 0.30 });
         made++;
       }
     }
@@ -10594,7 +10615,7 @@ showSplitPreview();
          往里逐段回落。结构仍是原来的长丝，所以不会有「加了一层壳」的假感。 */
       {
         const egS = unitEdgeGlowOf(agent);
-        if (egS && egS.amt > 0 && egS.band > 0 && paths.length && window.__egAlphaBoost === 1) {
+        if (egS && egS.amt > 0 && egS.band > 0 && paths.length) {
           const K = Math.min(4, egS.amt) * 0.85;
           const woven = [];
           for (let pi = 0; pi < paths.length; pi++) {
