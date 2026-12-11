@@ -8993,21 +8993,23 @@ showSplitPreview();
     if (!Number.isFinite(d)) return Infinity;      // 没有可算的边界：这一块不参与过渡
     return Math.max(0, d);
   }
-  /* r49z-114：过渡要「集中在边缘」。以前是 (1-d/W)^1.35，曲线太胖 —— 从边上到格心一路都有三成权重，
-     看着就像整格揉了一层雾。现在改成两段：贴边 20% 的范围里一律满权重（core），
-     剩下的 80% 用 3.2 次幂快速塌到 0。于是密度贴着边塌成一条窄带，再往外迅速稀掉。 */
-  const EG_CORE = 0.20, EG_FALL = 3.2;
+  /* r49z-115：再收一层。两处改动：
+     ① 过渡范围的标定乘 0.55 —— 同样的滑条值，过渡带只有原来一半多宽（范围滑条照样能往上拉）；
+     ② 权重换成「贴边 10% 满权重 + 指数衰减」：中段就掉到三成，末段几乎是 0，
+        所以远离边的地方基本不长东西，而不是留一层薄雾。 */
+  const EG_WK = 0.45, EG_CORE = 0.10, EG_FALL = 5.5, EG_FALLP = 1.25;
   function egWeightAt(t) {
     if (!(t >= 0) || t >= 1) return 0;
     if (t <= EG_CORE) return 1;
     const u = (t - EG_CORE) / (1 - EG_CORE);
-    return Math.pow(1 - u, EG_FALL);
+    return Math.exp(-EG_FALL * Math.pow(u, EG_FALLP));
   }
+  function egWidth(cell, eg) { return Math.max(1, eg.band * Math.min(cell.w, cell.h) * EG_WK); }
   /* r49z-104：只挑中的段落才算光源，密度从这些段落垂直往里衰减。
      权重 = egWeightAt(距离/过渡范围)，不再有光斑、径向减丝、光圈这些叠加项。 */
   function weaveEdgeGainAt(cell, x, y, eg) {
     if (!eg || !(eg.amt > 0)) return 0;
-    const W = eg.band * Math.min(cell.w, cell.h);
+    const W = egWidth(cell, eg);
     const d = weaveBoundaryDist(cell, x, y, eg);
     if (!(d < W)) return 0;
     return egWeightAt(d / W);
@@ -9131,56 +9133,54 @@ showSplitPreview();
     }
     if (!total) return out;
     /* 条数按「选中边的总长」分配，用 0.55 次幂压缩（r49z-111）：短的弧也能出到近百笔。 */
-    /* r49z-113：以前所有丝都从边上起笔、再往格子里走 —— 走多远是随机的，所以整格被均匀加了一层，
-       「贴边密、往里疏」根本长不出来（实测各距离带的墨量都是 +50~60%）。现在改成：
-       先在格里按「离选中边多远」抽签（权重 = (1-d/W)^1.35），抽中的位置才画一笔短短的贴边纤，
-       密度天然跟着权重衰减，才是真正的过渡。 */
     const egRatio = total / Math.max(1, minWH);
     const target = Math.max(14, Math.min(1400,
-      Math.round(eg.amt * 520 * Math.pow(Math.max(0.05, egRatio), 0.55))));
+      Math.round(eg.amt * 820 * Math.pow(Math.max(0.05, egRatio), 0.55))));
     const bandK = Math.max(0.55, Math.min(1.6, eg.band / 0.20));
-    const W = Math.max(1, eg.band * minWH);
-    function nearestOnSel(x, y) {
-      let bd = Infinity, bx = 0, by = 0;
-      for (let i = 0; i < polys.length; i++) {
-        const P = polys[i], n0 = P.pts.length, m = egSegMask(eg.segs, P.key, n0);
-        if (m && m.indexOf(true) < 0) continue;
-        for (let j = 0; j < n0; j++) {
-          if (m && !m[j]) continue;
-          const a0 = P.pts[j], b0 = P.pts[(j + 1) % n0];
-          const dx = b0.x - a0.x, dy = b0.y - a0.y, L2 = dx * dx + dy * dy || 1;
-          let t = ((x - a0.x) * dx + (y - a0.y) * dy) / L2;
-          t = Math.max(0, Math.min(1, t));
-          const qx = a0.x + dx * t, qy = a0.y + dy * t;
-          const d = Math.hypot(x - qx, y - qy);
-          if (d < bd) { bd = d; bx = qx; by = qy; }
-        }
-      }
-      return bd === Infinity ? null : { d: bd, x: bx, y: by };
+    const W = egWidth(cell, eg);
+    /* r49z-113 → 115：不再「撒满整格、再挑离边近的」（九成取样都浪费，分布还靠运气）。
+       现在直接从选中的段落上按长度抽一个起点，再沿内向法线按 egWeightAt 抽一个深度：
+       贴边的点天然最多，深处的点被权重直接掐掉 —— 所以边上密、远处几乎没有。 */
+    const cum = [];
+    let accLen = 0;
+    for (let i = 0; i < segsList.length; i++) { accLen += segsList[i].L; cum.push(accLen); }
+    function pickOnEdge() {
+      const r = rng() * accLen;
+      let lo = 0, hi = cum.length - 1;
+      while (lo < hi) { const md = (lo + hi) >> 1; if (cum[md] < r) lo = md + 1; else hi = md; }
+      const S = segsList[lo];
+      const t = Math.max(0, Math.min(1, (r - (cum[lo] - S.L)) / S.L));
+      return { x: S.p0.x + (S.p1.x - S.p0.x) * t, y: S.p0.y + (S.p1.y - S.p0.y) * t,
+        dx: (S.p1.x - S.p0.x) / S.L, dy: (S.p1.y - S.p0.y) / S.L };
     }
     let made = 0, tries = 0;
-    while (made < target && tries < target * 30) {
+    while (made < target && tries < target * 14) {
       tries++;
-      const x0 = (rng() - 0.5) * (cell.w - 4), y0 = (rng() - 0.5) * (cell.h - 4);
-      if (!weaveAllowed(cell, x0, y0, 1.2)) continue;
-      const nb = nearestOnSel(x0, y0);
-      if (!nb || !(nb.d < W)) continue;
-      const tn = nb.d / W;
-      if (rng() > egWeightAt(tn)) continue;     // r49z-114：贴边 20% 满权重，往外 3.2 次幂塌掉
-      // 贴边纤：局部切向（垂直「指到选中边」的方向），7 成半格以内，3 成稍长
-      let tx = -(y0 - nb.y), ty = (x0 - nb.x);
-      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-      if (rng() < 0.5) { tx = -tx; ty = -ty; }
-      // 往里掺一点：长的那三成会慢慢往里弯
-      const inward = 0.10 + rng() * 0.30;
-      let dirX = tx * (1 - inward) + ((x0 - nb.x) / (nb.d || 1)) * inward;
-      let dirY = ty * (1 - inward) + ((y0 - nb.y) / (nb.d || 1)) * inward;
-      let px = x0, py = y0;
-      const longTail = rng() < 0.15;
+      const pb = pickOnEdge();
+      let tx = pb.dx, ty = pb.dy;
+      let nx = -ty, ny = tx;
+      const eps = Math.max(0.8, minWH * 0.02);
+      const okA = weaveAllowed(cell, pb.x + nx * eps, pb.y + ny * eps, 0.4);
+      const okB = weaveAllowed(cell, pb.x - nx * eps, pb.y - ny * eps, 0.4);
+      if (!okA && !okB) continue;
+      if (!okA || (okB && rng() < 0.5)) { nx = -nx; ny = -ny; }
+      /* r49z-115：深度直接按指数分布抽（不再「抽了再按权重筛」）：
+         均值 0.32W，一半落在 0.22W 以内，到 W 时只剩 4%。所以边上密、远处几乎没有，
+         而且每笔只花一个 rng，不会因为反复筛而把条数吃掉。 */
+      const u0 = rng();
+      const depth = Math.min(W, -Math.log(1 - u0 * 0.995) * W * 0.32);
+      const tn = depth / W;
+      let px = pb.x + nx * depth, py = pb.y + ny * depth;
+      if (!weaveAllowed(cell, px, py, 0.5)) continue;
+      const sgn = rng() < 0.5 ? -1 : 1;
+      const inward = 0.06 + rng() * 0.22;
+      let dirX = tx * sgn * (1 - inward) + nx * inward;
+      let dirY = ty * sgn * (1 - inward) + ny * inward;
+      const longTail = rng() < 0.10;
       /* r49z-114：越贴边的笔越短（织成一层细密），越靠外的笔越长（稀疏长尾）。 */
-      const lenW = minWH * (0.014 + Math.pow(rng(), 2.0) * (longTail ? 0.34 : 0.09)) * bandK * (1 - 0.55 * tn);
+      const lenW = minWH * (0.014 + Math.pow(rng(), 2.0) * (longTail ? 0.30 : 0.085)) * bandK * (1 - 0.55 * tn);
       const stepLen = minWH * (0.010 + rng() * 0.006);
-      const steps = Math.max(3, Math.min(40, Math.round(lenW / stepLen)));
+      const steps = Math.max(3, Math.min(26, Math.round(lenW / stepLen)));
       const pts = [{ x: px, y: py }];
       for (let i = 0; i < steps; i++) {
         let h = Math.atan2(dirY, dirX) + (rng() - 0.5) * 0.20;
