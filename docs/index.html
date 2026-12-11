@@ -369,7 +369,8 @@
   .hab-cam-notes span { font-size: 11px; color: #84918D; line-height: 1.5; }
   .hab-cam-notes #habCamConv { display: none; }   /* 与下面「取景框：…」重复，只留一句 */
   .hab-cam-notes span:last-child { color: #b9c8c1; }
-  .hab-seq.folded .hab-film-dock { display: none; }
+  .hab-seq.folded .hab-film-dock { display: block; }   /* 时间轴收起时这条子条仍然在，不然取景框像是没了 */
+  .hab-seq.folded .hab-film-dock > summary { padding-bottom: 8px; }
   header .preview-zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
   header .preview-zoom input[type="range"] { width: 88px; accent-color: var(--accent); }
   .hab-top h2 { font-size: 15px; font-weight: 560; letter-spacing: 0.04em; }
@@ -13800,6 +13801,21 @@ null
               } catch (e) { return ''; }
             })()
         : '取景框：（还没框）';
+    }
+    // r49z-112：子条标题上直接带当前框的读数，收起时也能一眼看到框是多少
+    const filmSum = document.querySelector('#habFilmDock .hab-film-sum');
+    if (filmSum) {
+      try {
+        const c3 = camPreviewRect();
+        const rr3 = ledResolve();
+        if (c3 && rr3) {
+          const per3 = Math.round(rr3.w / Math.max(1e-6, c3.w) * 100) / 100;
+          filmSum.textContent = rr3.w + '×' + rr3.h + ' px · 精度 ' + per3 + ' px/单位 · '
+            + (habitat.camFollow !== false ? '跟块群' : '手动锁定');
+        } else {
+          filmSum.textContent = '导出构图就按这个框出图';
+        }
+      } catch (e) { filmSum.textContent = '导出构图就按这个框出图'; }
     }
   }
 
