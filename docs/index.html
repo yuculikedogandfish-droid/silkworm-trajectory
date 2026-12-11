@@ -604,6 +604,15 @@
     border: 1px solid rgba(230,236,233,.15);
   }
   .hab-viewport-tools button { min-width: 32px; }
+  /* r49z-109：取景框开关放在画布工具条最显眼的位置 */
+  .hab-viewport-tools .hab-camshow {
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 8px 0 4px; height: 30px; border-radius: 5px; cursor: pointer;
+    font-size: 12px; color: #cfe0d5; white-space: nowrap;
+    border: 1px solid rgba(230,236,233,.15); background: rgba(255,255,255,.03);
+  }
+  .hab-viewport-tools .hab-camshow:hover { background: rgba(255,255,255,.07); }
+  .hab-viewport-tools .hab-camshow input { accent-color: #7fe0a8; }
   #habZoomLabel {
     min-width: 48px; text-align: center;
     color: #9BB0A4; font-variant-numeric: tabular-nums;
@@ -4602,12 +4611,12 @@ if (window.parent !== window) {
     <button type="button" id="habOpenLeft" aria-pressed="false">收起环境</button>
     <button type="button" id="habOpenRight" aria-pressed="false">收起个体</button>
   </div>
-  <div class="hab-rec-bar">
+  <div class="hab-rec-bar" style="display:none">
     <details id="habRecBox" class="hab-rec">
       <summary><b>从图片识别版式</b><span class="hab-rec-sum">识别直边与圆弧；可补块、调层</span></summary>
       <div class="hab-rec-body">
         <label class="hab-rec-drop" id="habRecDrop">
-          <input type="file" id="habRecFile" accept="image/*" hidden>
+          <input type="file" id="habRecFile" accept="image/*" hidden disabled>
           <span class="hab-rec-drop-ico">＋</span>
           <span id="habRecDropText">点击选择图片，或把图片直接拖到这里</span>
         </label>
@@ -4702,11 +4711,11 @@ if (window.parent !== window) {
       <p class="hab-note">角上那几笔补丝的<b>浓淡</b>。<b>0%</b>＝不补角（四角回到丝的天然圆角，边口带仍然照画）；<b>100%</b>＝默认；<b>150–300%</b>＝角上的丝更实、直角更硬（往 200% 以上推，角上的补丝开始接近全白，代价是角上会比格内亮）。补角的<b>位置和笔数</b>不跟着变，只改浓淡和粗细（100% 时与原来逐像素一致；200% 补丝浓一倍、粗 17%；300% 补丝浓约两倍半、粗 34%）——所以改它不重建几千个点，拖起来是实时的。</p>
       <div class="row"><label>边口强化</label><input type="range" id="habCornerRim" min="0" max="300" step="5" value="100"><span class="hab-note" id="habCornerRimVal" style="margin:0">100%</span></div>
       <p class="hab-note">只作用在<b>方正</b>档：贴边那条丝色带的<b>宽度与浓度</b>一起乘这个百分比。<b>0%</b>＝完全不要这条带（只有补角，边口保持丝自己的毛边）；<b>100%</b>＝默认（2.2% 宽，贴边 alpha 0.14–0.24，边界是直线但不描边）；<b>150–200%</b>＝直角更硬、边界更像一条切线（<b>300%</b> 是上限，边上会出现明显的一圈亮带，做“切边/卡边”那种硬构图时用），代价是边上会看到一圈比格内亮的窄带。这条带在屏幕上直接画，拖滑条当场变，<b>不会重烤位图</b>，导出用的是同一套数值。</p>
-      <label class="row" style="align-items:flex-start"><input type="checkbox" id="habShowGeom" style="margin-top:3px;flex:0 0 auto"><span style="flex:1;min-width:0;line-height:1.55">显示块外框与壁（编辑辅助）—— <b>默认关</b>：画面和成片上没有白框、没有白壁；勾上才显示块边口带、多边形外框和手工画的壁</span></label>
+      <input type="checkbox" id="habShowGeom" hidden>
       <div class="row" id="habSilkCrossRow"><label>交叉处亮度</label><input type="range" id="habSilkCross" min="0" max="1" step="0.05" value="1"><span class="hab-note" id="habSilkCrossVal" style="margin:0">1.00</span></div>
       <p class="hab-note"><b>1.00 = 不干预</b>（丝照原来那样叠）。往左拉＝把「几根丝叠在一起才亮出来的白斑」压下去：<b>0.50</b> 只削最亮的那四分之一，<b>0.00</b> 压到中灰（交叉不再比丝亮）。只压亮点、不动一根根的丝，所以丝亮度滑条怎么调它都有效。</p>
       <p class="hab-note">和描线器里的「平滑强度」是同一个数：上面改，这里跟着改；这里改，上面也回写。</p>
-      <label class="row" style="align-items:flex-start"><input type="checkbox" id="habHeadDot" style="margin-top:3px;flex:0 0 auto"><span style="flex:1;min-width:0;line-height:1.55">显示吐丝头白点（只是编辑提示，不进成品）</span></label>
+      <input type="checkbox" id="habHeadDot" hidden>
       <label class="row" style="align-items:flex-start"><input type="checkbox" id="habPreviewRedraw" style="margin-top:3px;flex:0 0 auto"><span style="flex:1;min-width:0;line-height:1.55">成品预览也整格重绘（预览里同样没有「一串点」，块多时更慢）</span></label>
       <p class="hab-note"><b>默认不勾</b>：成品预览为了跟手，走的是「每帧只补画新长出来的一小段」，段端圆头会叠一次 alpha——帧帧在动看不出来，导出成片后就是<b>线里一串点</b>。导出已经一律整格重绘（不受这个开关影响），所以片子是对的；想让<b>预览里也先看准</b>就勾上。代价：每帧把整格从头画一遍，1 块约 1 ms、25 块约 25 ms/帧（预览会从满帧掉到 40 fps 左右）。这个勾随工程存。</p>
       <h3>模拟编排</h3>
@@ -4787,7 +4796,7 @@ if (window.parent !== window) {
       <button type="button" id="habLedCmd">复制母版渲染命令</button>
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
-      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框、镜头关键帧、编组收缝在场地<strong>下方</strong>「镜头 · 时间轴」（标题栏右端可「收起时间轴」，收没收起会记住）。</p>
+      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框：画布右上工具条上的「取景框」勾选框开关显示，框的中心 / 宽高 / 精度在场地下方「取景框与运镜」里改；镜头关键帧与编组收缝都在下方「镜头时间轴」（标题栏右端可「收起时间轴」，收没收起会记住）。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出＝取景框（<b id="habExportFollowDims">2240×2240</b>）<span style="opacity:.55"> · 不勾＝单独选试片</span></span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
@@ -4896,6 +4905,7 @@ if (window.parent !== window) {
         <button type="button" id="habFitView">适应场地</button>
         <button type="button" id="habFitBlocks" title="把视野挪到所有织网单元的外接框上，一块都不落（块被拖到远处时用这个找回来）">框住全部块</button>
         <button type="button" id="habPanToggle">平移画布</button>
+        <label class="hab-camshow" id="habCamShowWrap" title="显示 / 隐藏画面里的取景框（只影响编辑视图，不影响导出构图）"><input type="checkbox" id="habCamShow" checked> 取景框</label>
       </div>
       <div class="hab-mini" id="habMini">
         <div class="hab-mini-head">
@@ -5137,9 +5147,9 @@ if (window.parent !== window) {
     </aside>
   </div>
   <details class="hab-film-dock" id="habFilmDock">
-    <summary>镜头 · 时间轴 · 衔接<span class="hab-film-sum">平时收起 · 点这里展开编辑取景、关键帧、编组收缝</span></summary>
+    <summary>取景框与运镜<span class="hab-film-sum">平时收起 · 点这里展开：框中心 / 宽高 / 精度（关键帧与收缝在下方「镜头时间轴」里改）</span></summary>
     <div class="hab-film-body">
-      <div class="hab-film-col">
+      <div class="hab-film-col" style="display:none">
         <h3>编组收缝（不改丝路）</h3>
         <p class="hab-note">每个编组里的块从「衔接开始」滑到「衔接结束」，逐渐贴成无缝。只平移，不旋转、不改尺寸、不重织。格内丝路原样跟着走；贴上以后只在边界把丝搭在一起。</p>
         <label class="row"><input type="checkbox" id="habJoinOn"> 播放时编组逐渐贴紧</label>
@@ -5150,7 +5160,6 @@ if (window.parent !== window) {
       <div class="hab-film-col">
         <h3>取景框</h3>
         <div class="row" style="margin:0;align-items:center;gap:8px;flex-wrap:wrap">
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamShow" checked style="flex:0 0 auto"> <span>显示取景框</span></label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamGrab" style="flex:0 0 auto"> <span>框内拖动＝平移</span></label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habCamFollow" checked style="flex:0 0 auto"> <span>框跟着块群走</span></label>
         </div>
@@ -5180,7 +5189,7 @@ if (window.parent !== window) {
         <p class="hab-note" id="habCamInfo" style="margin:2px 0 0">—</p>
         <p class="hab-note" id="habCamLive" style="margin:2px 0 0">取景框：（还没框）</p>
       </div>
-      <div class="hab-film-col">
+      <div class="hab-film-col" style="display:none">
         <h3>镜头关键帧</h3>
         <p class="hab-note">轴就是场地底栏那条模拟时间。拖到某一秒，点「记下」；导出视频按这些键插值运镜。不改块、不改丝。</p>
         <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
@@ -15986,14 +15995,8 @@ null
       const e = habitat.weaveEdit;
       if (!e || !e.agentId) { toast('先点「编辑这一格」，再选工具。', 'err'); return; }
       e.tool = t;
-      // r49z-71：外框 / 壁默认不显示。要画壁、画外框却看不见，等于瞎画——进这两个工具时
-      // 自动把「显示块外框与壁」勾上（只在这一格编辑期间提示，不偷偷改工程里的丝）。
-      if ((t === 'wall' || t === 'outline') && !habitat.showGeom) {
-        habitat.showGeom = true;
-        const el = document.getElementById('habShowGeom'); if (el) el.checked = true;
-        try { sig = ''; } catch (err) {}
-        toast('已打开「显示块外框与壁」：画壁/外框时能看见线和锚点。画完可在左栏勾掉。', 'ok');
-      }
+      // r49z-109：画面里的块外框 / 壁 / 吐丝头白点一律不画（开关已从界面撤掉），
+      // 画壁、画外框时也不再自动打开它们。
       // 画线类工具进入"连续加点"状态；形状/孔洞是纯拖拽，缺口现在也改成自己点出一圈
       e.mode = (t === 'wall' || t === 'path' || t === 'outline' || t === 'notch') ? t : null;
       if (t === 'notch') { e.drafts = {}; }
@@ -23680,10 +23683,10 @@ null
       });
       syncSilkControls();
     }
-    // 吐丝头白点：跟着工程走；旧工程没有这个字段 → 保持当前（默认关）
-    habitat.showHeadDot = !!data.showHeadDot;
+    // r49z-109：吐丝头白点、块外框/壁 都从界面撤掉了 —— 无论工程里存的是什么，一律关
+    habitat.showHeadDot = false;
     const headDotBox = document.getElementById('habHeadDot');
-    if (headDotBox) headDotBox.checked = !!habitat.showHeadDot;
+    if (headDotBox) headDotBox.checked = false;
     // r49z-66：成品预览整格重绘的开关跟着工程走（老工程没有这一项 → 关）
     habitat.previewRedraw = !!data.previewRedraw;
     const pvRedrawBox = document.getElementById('habPreviewRedraw');
@@ -23911,11 +23914,9 @@ null
     if (typeof data.densMode === 'string') habitat.densMode = data.densMode;
     { const el = document.getElementById('habDensMode'); if (el) el.value = habitat.densMode; }
     // 旧工程没有这些字段 → 保持当前状态，不硬塞默认值
-    // r49z-71：外框/壁默认不显示。旧工程没这个字段就是「关」——用户要的就是打开工程时没有白框。
-    if (typeof data.showGeom === 'boolean') {
-      habitat.showGeom = data.showGeom;
-      const el = document.getElementById('habShowGeom'); if (el) el.checked = habitat.showGeom;
-    }
+    // r49z-109：块外框 / 壁已从界面撤掉，一律不显示（工程里存了 true 也不生效）
+    habitat.showGeom = false;
+    { const el = document.getElementById('habShowGeom'); if (el) el.checked = false; }
     if (typeof data.showGrid === 'boolean') {
       habitat.showGrid = data.showGrid;
       const el = document.getElementById('habGridToggle'); if (el) el.checked = habitat.showGrid;
