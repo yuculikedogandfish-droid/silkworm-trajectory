@@ -20017,6 +20017,10 @@ null
   window.addEventListener('beforeunload', (ev) => {
     // 先落盘，再判断「有没有真的没存下来」
     autoSaveNow();
+    /* r49z-119：桌面版（Electron）里页面的 beforeunload 阻止**不会弹任何提示**，
+       效果就是「点了右上角 X 也关不掉、Ctrl+Q 也没反应」。退出确认交给主进程的对话框，
+       这里在桌面壳里一律放行（网页版照旧拦一次，提醒先另存 .json）。 */
+    if (navigator.userAgent && navigator.userAgent.indexOf('Electron') >= 0) return;
     const stillDirty = (() => { try { return autoReady && autoFingerprint() !== lastSaveFp; } catch (e) { return true; } })();
     if (!prefs.warnLeave) return;
     if (!sessionEdited && !stillDirty) return;
