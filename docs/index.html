@@ -9134,8 +9134,8 @@ showSplitPreview();
     if (!total) return out;
     /* 条数按「选中边的总长」分配，用 0.55 次幂压缩（r49z-111）：短的弧也能出到近百笔。 */
     const egRatio = total / Math.max(1, minWH);
-    const target = Math.max(14, Math.min(1400,
-      Math.round(eg.amt * 820 * Math.pow(Math.max(0.05, egRatio), 0.55))));
+    const target = Math.max(14, Math.min(2600,
+      Math.round(eg.amt * 1600 * Math.pow(Math.max(0.05, egRatio), 0.55))));
     const bandK = Math.max(0.55, Math.min(1.6, eg.band / 0.20));
     const W = egWidth(cell, eg);
     /* r49z-113 → 115：不再「撒满整格、再挑离边近的」（九成取样都浪费，分布还靠运气）。
@@ -9164,23 +9164,33 @@ showSplitPreview();
       const okB = weaveAllowed(cell, pb.x - nx * eps, pb.y - ny * eps, 0.4);
       if (!okA && !okB) continue;
       if (!okA || (okB && rng() < 0.5)) { nx = -nx; ny = -ny; }
-      /* r49z-115：深度直接按指数分布抽（不再「抽了再按权重筛」）：
-         均值 0.32W，一半落在 0.22W 以内，到 W 时只剩 4%。所以边上密、远处几乎没有，
-         而且每笔只花一个 rng，不会因为反复筛而把条数吃掉。 */
-      const u0 = rng();
-      const depth = Math.min(W, -Math.log(1 - u0 * 0.995) * W * 0.32);
-      const tn = depth / W;
+      /* r49z-116：再往边压一步 —— 分两档。45% 的笔紧贴墙根（0–0.10W），
+         其余按指数抽（均值 0.26W，到 0.6W 之后基本抽不到）。所以贴墙是一条实心的密丝带，
+         半格以外的位置几乎不落新笔；对面的老丝一点没动，只是不再被加东西。 */
+      let depth, tn;
+      if (rng() < 0.45) {
+        depth = rng() * W * 0.10;
+      } else {
+        depth = Math.min(W * 0.85, -Math.log(1 - rng() * 0.995) * W * 0.26);
+      }
+      tn = depth / W;
+      /* 贴墙那一档留一点点余量，否则会被 weaveAllowed 的边界余量直接判死（贴合但是不合法）。 */
+      const clr = minWH * 0.015;
+      if (depth < clr) { depth = clr; tn = depth / W; }
+      /* r49z-116：半格以外再砍一半 —— 那边本来就有老丝，不必再长新笔。 */
+      if (tn > 0.5 && rng() < 0.5) continue;
       let px = pb.x + nx * depth, py = pb.y + ny * depth;
-      if (!weaveAllowed(cell, px, py, 0.5)) continue;
+      if (!weaveAllowed(cell, px, py, 0.35)) continue;
       const sgn = rng() < 0.5 ? -1 : 1;
       const inward = 0.06 + rng() * 0.22;
       let dirX = tx * sgn * (1 - inward) + nx * inward;
       let dirY = ty * sgn * (1 - inward) + ny * inward;
-      const longTail = rng() < 0.10;
-      /* r49z-114：越贴边的笔越短（织成一层细密），越靠外的笔越长（稀疏长尾）。 */
-      const lenW = minWH * (0.014 + Math.pow(rng(), 2.0) * (longTail ? 0.30 : 0.085)) * bandK * (1 - 0.55 * tn);
+      /* r49z-116：贴墙那档的笔保持短（碎密的一层布），靠「更多笔」而不是「更长笔」加密度 ——
+         长丝沿墙走会把丝拖到半格以外，密度反而摊平，还特别费性能。 */
+      const shortK = tn < 0.35;
+      const lenW = minWH * (0.012 + Math.pow(rng(), 1.9) * (shortK ? 0.075 : 0.24)) * bandK;
       const stepLen = minWH * (0.010 + rng() * 0.006);
-      const steps = Math.max(3, Math.min(26, Math.round(lenW / stepLen)));
+      const steps = Math.max(3, Math.min(30, Math.round(lenW / stepLen)));
       const pts = [{ x: px, y: py }];
       for (let i = 0; i < steps; i++) {
         let h = Math.atan2(dirY, dirX) + (rng() - 0.5) * 0.20;
@@ -9201,7 +9211,10 @@ showSplitPreview();
         pts.push({ x: px, y: py });
       }
       if (pts.length >= 3) {
-        out.push({ pts: pts, a: 0.22 + rng() * 0.30 });
+        /* r49z-116：贴墙那一档（0.18W 以内）直接给高浓度 0.60–0.88 —— 叠在墙上就是一条实边；
+           外圈的笔保持淡，越远越淡。 */
+        const aFib = tn < 0.18 ? (0.60 + rng() * 0.28) : (0.24 + rng() * 0.26) * (1.10 - 0.35 * tn);
+        out.push({ pts: pts, a: aFib });
         made++;
       }
     }
