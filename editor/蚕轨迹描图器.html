@@ -8980,24 +8980,54 @@ showSplitPreview();
     }
     return m;
   }
+  /* r49z-117：只让「弧线/曲线」那几段当光源。
+     矩形四条边本来就不在 weaveBoundaryPolys 里（那里只有 outline、孔洞、缺口），
+     但手画的轮廓、缺口也可能带一段直边，所以这里按顶点转角筛：近邻两段夹角小于约 1.2° 的算直边，踢掉。
+     明确点选过某一段时（eg.segs 有值）不做这个筛 —— 你点了就按你点的算。 */
+  function egCurveMask(P) {
+    const pts = P.pts, n = pts.length;
+    if (!(n >= 12)) return null;   // 点数少＝多边形（矩形/五边形那种直边轮廓），整条不算曲线
+    const turn = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      const a0 = pts[(i - 1 + n) % n], a1 = pts[i], a2 = pts[(i + 1) % n];
+      const v1x = a1.x - a0.x, v1y = a1.y - a0.y, v2x = a2.x - a1.x, v2y = a2.y - a1.y;
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (!(l1 > 1e-6 && l2 > 1e-6)) continue;
+      let c = (v1x * v2x + v1y * v2y) / (l1 * l2);
+      c = Math.max(-1, Math.min(1, c));
+      turn[i] = Math.acos(c);
+    }
+    const m = new Array(n).fill(false);
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (turn[i] > 0.021 || turn[j] > 0.021) { m[i] = true; any = true; }
+    }
+    return any ? m : null;   // 整条都是直的：这条边界不参与
+  }
+  function egPolyMask(eg, P) {
+    const n = P.pts.length;
+    if (eg && eg.segs) return egSegMask(eg.segs, P.key, n);   // 明确选过：照选（直段也认）
+    const cm = egCurveMask(P);                               // 没选过：只要弧线/曲线
+    if (cm) return cm;
+    const none = new Array(n).fill(false);                    // 整条是直边/多边形：不参与
+    return none;
+  }
   function weaveBoundaryDist(cell, x, y, eg) {
-    const segs = (eg && eg.segs) || null;
     const polys = weaveBoundaryPolys(cell);
     let d = Infinity;
     for (let i = 0; i < polys.length; i++) {
       const P = polys[i];
-      const m = egSegMask(segs, P.key, P.pts.length);
-      if (m && m.indexOf(true) < 0) continue;      // 这一条整条都没被选中
+      const m = egPolyMask(eg, P);
+      if (m && m.indexOf(true) < 0) continue;      // 这一条整条都没被选中／整条都是直的
       d = Math.min(d, weavePolyDist(P.pts, x, y, m));
     }
     if (!Number.isFinite(d)) return Infinity;      // 没有可算的边界：这一块不参与过渡
     return Math.max(0, d);
   }
-  /* r49z-115：再收一层。两处改动：
-     ① 过渡范围的标定乘 0.55 —— 同样的滑条值，过渡带只有原来一半多宽（范围滑条照样能往上拉）；
-     ② 权重换成「贴边 10% 满权重 + 指数衰减」：中段就掉到三成，末段几乎是 0，
-        所以远离边的地方基本不长东西，而不是留一层薄雾。 */
-  const EG_WK = 0.45, EG_CORE = 0.10, EG_FALL = 5.5, EG_FALLP = 1.25;
+  /* r49z-117：过渡调缓一点。上一版把「贴墙满权重」压在 10%、后面 5.5 次幂，看着像一刀切下去。
+     现在是 6% 满权重 + 纯指数（3.6），中段还有三成、末段接近 0 —— 有梯度，但不是台阶。 */
+  const EG_WK = 0.45, EG_CORE = 0.06, EG_FALL = 3.6, EG_FALLP = 1.0;
   function egWeightAt(t) {
     if (!(t >= 0) || t >= 1) return 0;
     if (t <= EG_CORE) return 1;
@@ -9121,7 +9151,7 @@ showSplitPreview();
     let total = 0;
     for (let pi = 0; pi < polys.length; pi++) {
       const P = polys[pi], n0 = P.pts.length;
-      const m = egSegMask(eg.segs, P.key, n0);
+      const m = egPolyMask(eg, P);
       for (let i = 0; i < n0; i++) {
         if (m && !m[i]) continue;
         const p0 = P.pts[i], p1 = P.pts[(i + 1) % n0];
@@ -9134,7 +9164,7 @@ showSplitPreview();
     if (!total) return out;
     /* 条数按「选中边的总长」分配，用 0.55 次幂压缩（r49z-111）：短的弧也能出到近百笔。 */
     const egRatio = total / Math.max(1, minWH);
-    const target = Math.max(14, Math.min(2600,
+    const target = Math.max(14, Math.min(1700,
       Math.round(eg.amt * 1600 * Math.pow(Math.max(0.05, egRatio), 0.55))));
     const bandK = Math.max(0.55, Math.min(1.6, eg.band / 0.20));
     const W = egWidth(cell, eg);
@@ -9168,17 +9198,17 @@ showSplitPreview();
          其余按指数抽（均值 0.26W，到 0.6W 之后基本抽不到）。所以贴墙是一条实心的密丝带，
          半格以外的位置几乎不落新笔；对面的老丝一点没动，只是不再被加东西。 */
       let depth, tn;
-      if (rng() < 0.45) {
-        depth = rng() * W * 0.10;
+      if (rng() < 0.25) {
+        depth = rng() * W * 0.14;
       } else {
-        depth = Math.min(W * 0.85, -Math.log(1 - rng() * 0.995) * W * 0.26);
+        depth = Math.min(W * 0.85, -Math.log(1 - rng() * 0.995) * W * 0.32);
       }
       tn = depth / W;
       /* 贴墙那一档留一点点余量，否则会被 weaveAllowed 的边界余量直接判死（贴合但是不合法）。 */
       const clr = minWH * 0.015;
       if (depth < clr) { depth = clr; tn = depth / W; }
       /* r49z-116：半格以外再砍一半 —— 那边本来就有老丝，不必再长新笔。 */
-      if (tn > 0.5 && rng() < 0.5) continue;
+      if (tn > 0.6 && rng() < 0.5) continue;
       let px = pb.x + nx * depth, py = pb.y + ny * depth;
       if (!weaveAllowed(cell, px, py, 0.35)) continue;
       const sgn = rng() < 0.5 ? -1 : 1;
@@ -9211,10 +9241,9 @@ showSplitPreview();
         pts.push({ x: px, y: py });
       }
       if (pts.length >= 3) {
-        /* r49z-116：贴墙那一档（0.18W 以内）直接给高浓度 0.60–0.88 —— 叠在墙上就是一条实边；
-           外圈的笔保持淡，越远越淡。 */
-        const aFib = tn < 0.18 ? (0.60 + rng() * 0.28) : (0.24 + rng() * 0.26) * (1.10 - 0.35 * tn);
-        out.push({ pts: pts, a: aFib });
+        /* r49z-117：浓度随离边距离连续回落（不再在 0.18W 处跳一档），贴墙最实、往外平滑变淡。 */
+        const aFib = (0.26 + rng() * 0.26) * (1 + 0.85 * (1 - tn) * (1 - tn));
+        out.push({ pts: pts, a: Math.min(0.9, aFib) });
         made++;
       }
     }
