@@ -5042,7 +5042,7 @@ if (window.parent !== window) {
         <div class="row" id="habEdgeSegRow"><label title="哪些边当光源。全部 = 你画的每一条边都算；点了「选边」以后在画布上点某条边，那一条就整条算作光源。">边</label><span id="habEdgeSegTxt" style="flex:1;color:#9BB0A4;font-size:11.5px">全部</span></div>
         <div class="row"><label title="按这一块自己的尺寸算出来的实际值：弧长 = 参与过渡的边总长；笔数按「每单位长度同样密」给，所以块面越大笔数越多（上限 4200 只是防卡）；带宽 = 过渡范围折成这一块的实际宽度。">按块面算</label><span id="habEdgeStat" style="flex:1;color:#9BB0A4;font-size:11.5px">—</span></div>
         <div class="row"><button type="button" class="mini" id="habEdgePick" title="按下后，在画布上点你画的外框 / 孔洞 / 缺口：点一下＝整条弧 / 整个孔洞 / 整条直边；再点同一处去掉。按住 Alt 点只挑一小段。Esc 或再按一次退出。">选边</button><button type="button" class="mini" id="habEdgeSegAll" title="不挑了，回到「全部边都算」">全部</button><button type="button" class="mini" id="habEdgeSegNone" title="先清空，再自己一条条点">清空</button></div>
-        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一条（整条弧 / 整个孔洞 / 整条直边），密度就从哪一条往格子里长，过渡范围决定推多深，过渡强度决定多密。格子自己的矩形四边永远不算。选中的块上也会浮出一条同样的迷你条，直接在那儿调。</p>
+        <p class="hab-mini-note" style="margin:2px 0 0 0">只认你自己画的边：点哪一条（整条弧 / 整个孔洞 / 整条直边），密度就从哪一条往格子里长，过渡范围决定推多深，过渡强度决定多密。块自己的矩形四边默认不算；真想用其中一条，直接点那一条就行（点哪边算哪边，不会四条一起算）。选中的块上也会浮出一条同样的迷你条，直接在那儿调。</p>
         <h3>这一块的丝线外观</h3>
         <p class="hab-note">默认跟随左栏全局；拖动任一滑条即转为本块独立设置，只影响这一块。</p>
         <label class="row"><input type="checkbox" id="habUnitFollow" checked> 跟随全局</label>
@@ -8745,7 +8745,7 @@ showSplitPreview();
     const out = [];
     for (let i = 0; i < v.length; i++) {
       const s = String(v[i] || '');
-      if (/^[ohn]\d*:\d+$/.test(s) && out.indexOf(s) < 0) out.push(s);
+      if (/^(?:[ohn]\d*|r[0-3]):\d+$/.test(s) && out.indexOf(s) < 0) out.push(s);   // r49z-121：r0..r3 = 块的矩形边
     }
     return out;
   }
@@ -8835,7 +8835,22 @@ showSplitPreview();
     const cs = Math.cos(r), sn = Math.sin(r);
     return { x: a.x + lx * cs - ly * sn, y: a.y + lx * sn + ly * cs };
   }
-  // 点在哪一段上：返回 { key:'o:3' | 'h0:5' | 'n1:2', d }
+  /* r49z-121：块的矩形四边单独拎出来当"可选段"（key = r0..r3:0，本地坐标绕中心一圈）。
+     为什么不默认参与：一块一开就把四条边全算上，等于整圈封边，密得看不出过渡（早先否决过）。
+     所以默认只当"能点"的候选，你亲手点了哪一条，才把哪一条算进光源。 */
+  function egRectSegs(cell) {
+    const hw = (Number(cell && cell.w) || 0) / 2, hh = (Number(cell && cell.h) || 0) / 2;
+    if (!(hw > 0 && hh > 0)) return [];
+    const c = [{ x: -hw, y: -hh }, { x: hw, y: -hh }, { x: hw, y: hh }, { x: -hw, y: hh }];
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const p0 = c[i], p1 = c[(i + 1) % 4];
+      const L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      if (L > 1e-6) out.push({ key: 'r' + i + ':0', p0: p0, p1: p1, L: L });
+    }
+    return out;
+  }
+  // 点在哪一段上：返回 { key:'o:3' | 'h0:5' | 'n1:2' | 'r2:0', d }
   function egSegAt(cell, x, y, tol) {
     const polys = weaveBoundaryPolys(cell);
     let best = null;
@@ -8851,6 +8866,16 @@ showSplitPreview();
         const dd = Math.hypot(x - (p0.x + vx * t), y - (p0.y + vy * t));
         if (dd <= tol && (!best || dd < best.d)) best = { key: P.key + ':' + j, d: dd };
       }
+    }
+    const R = egRectSegs(cell);
+    for (let i = 0; i < R.length; i++) {
+      const p0 = R[i].p0, p1 = R[i].p1;
+      const vx = p1.x - p0.x, vy = p1.y - p0.y;
+      const L2 = vx * vx + vy * vy;
+      let t = ((x - p0.x) * vx + (y - p0.y) * vy) / L2;
+      t = Math.max(0, Math.min(1, t));
+      const dd = Math.hypot(x - (p0.x + vx * t), y - (p0.y + vy * t));
+      if (dd <= tol && (!best || dd < best.d)) best = { key: R[i].key, d: dd };
     }
     return best;
   }
@@ -8954,6 +8979,14 @@ showSplitPreview();
       }
     }
     __egGrp.key = key; __egGrp.list = list;
+    /* r49z-121：块的矩形四边也各算「一处」，这样点中它时面板能写出「块上边」这种名字，
+       而不是一串 r2:0。它们默认不进光源（见 egRectSegs 注释），只有点过才认。 */
+    const rectNames = ['块上边', '块右边', '块下边', '块左边'];
+    const RS = egRectSegs(cell);
+    for (let i = 0; i < RS.length; i++) {
+      const k2 = parseInt(RS[i].key.slice(1), 10);
+      list.push({ poly: 'r' + k2, label: rectNames[k2] || ('块边' + k2), segs: [RS[i].key] });
+    }
     return list;
   }
   window.__egGroupsOf = function (a) {
@@ -9039,6 +9072,17 @@ showSplitPreview();
         if (!(L > 1e-6)) continue;
         segs.push({ p0: p0, p1: p1, L: L, key: P.key });
         total += L;
+      }
+    }
+    /* r49z-121：明确点过「块的某一条矩形边」时，把它接进来一起当光源。
+       没点过就一条都不加 —— 默认行为一个字没变。 */
+    if (eg && eg.segs && eg.segs.length) {
+      const RS = egRectSegs(cell);
+      for (let i = 0; i < RS.length; i++) {
+        if (eg.segs.indexOf(RS[i].key) < 0) continue;
+        items.push({ pts: [RS[i].p0, RS[i].p1], m: null, rect: true });
+        segs.push({ p0: RS[i].p0, p1: RS[i].p1, L: RS[i].L, key: RS[i].key, rect: true });
+        total += RS[i].L;
       }
     }
     __egSrcCell = cell; __egSrcSig = sig;
@@ -15979,17 +16023,78 @@ null
         try { egPaint(); } catch (e) {}
       };
       window.__syncEdgeUI = () => { egPaint(); };
+      /* r49z-120：这个点落在哪个方块上（块可以旋转；无缝拼起来时边界共线，取面积小的那块） */
+      function egBlockAt(p) {
+        let best = null, bestA = Infinity;
+        try {
+          const list = (habitat && habitat.agents) || [];
+          for (let i = 0; i < list.length; i++) {
+            const u = list[i];
+            if (!u || u.kind !== 'weave') continue;
+            const r = Number(u.rot) || 0, cs = Math.cos(-r), sn = Math.sin(-r);
+            const dx = p.x - u.x, dy = p.y - u.y;
+            const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
+            if (Math.abs(lx) > u.w / 2 + 2 || Math.abs(ly) > u.h / 2 + 2) continue;
+            const area = (u.w || 0) * (u.h || 0);
+            if (area < bestA) { bestA = area; best = u; }
+          }
+        } catch (e) {}
+        return best;
+      }
       // 画面上的点 → 它落在哪一段上（由主绘制代码在 pointerdown 里调用）
       window.__egPickAt = (p, ev) => {
         if (!egPickOn) return false;
-        const a = egSel();
+        /* r49z-120：容错 12→14px，并且「点谁认谁」——
+           ① 先认「你点在这个方块上」的那一块；② 再认右栏选中的那块；
+           ③ 都没有就在全场找最近命中的一条边，并把选中切过去。
+           以前只认右栏选中块，点邻居方块的外框一律没反应（看着就是「边选不上」）。 */
+        const tpx = 14 / Math.max(0.001, (view().s || 1));
+        const hitOf = (u) => {
+          try {
+            if (!u || !window.__egSegHit) return null;
+            // 容错跟着块的大小走：缩得很小的时候 14px 会摊成几十个单位，一下抓走隔壁块的边
+            const tl = Math.min(tpx, 0.3 * Math.min(u.w || 1e9, u.h || 1e9));
+            return window.__egSegHit(u, p.x, p.y, tl);
+          } catch (e) { return null; }
+        };
+        const under = egBlockAt(p);
+        const selNow = egSel();
+        /* r49z-120：改成「哪条边离鼠标最近就认哪条」，但点了边之后别乱跳块：
+           ① 右栏已选中的那块给最大优先（×0.7）；② 鼠标点在这个方块里的（×0.85）；
+           ③ 其它块只在明显更近时才抢（无缝拼起来时两块共线，这样不会点着自己那块却选到隔壁）。
+           容错也跟着块的大小收，缩得很小的时候不至于把几十个单位外的边抓过来。 */
+        let a = null, hit = null, bestScore = Infinity;
+        try {
+          const list = (habitat && habitat.agents) || [];
+          for (let i = 0; i < list.length; i++) {
+            const u = list[i];
+            if (!u || u.kind !== 'weave') continue;
+            const h2 = hitOf(u);
+            if (!h2) continue;
+            const w0 = (u === selNow) ? 0.7 : (u === under ? 0.85 : 1);
+            const score = h2.d * w0;
+            if (score < bestScore) { bestScore = score; a = u; hit = h2; }
+          }
+        } catch (e) {}
+        if (!a) a = selNow;
+        if (!hit && a) hit = hitOf(a);
         if (!a) {
           try { toast('先在右栏点一个织块，再选边。', 'warn'); } catch (e) {}
           return false;
         }
-        const tol = 12 / Math.max(0.001, (view().s || 1));
-        const hit = window.__egSegHit ? window.__egSegHit(a, p.x, p.y, tol) : null;
-        if (!hit) return false;
+        if (!hit) {
+          try { toast('这一点附近没有你自己画的边（格子矩形的四条边不算）。把画面放大一点再点试试。', 'warn'); } catch (e) {}
+          return false;
+        }
+        // 选中的不是这一块：切过去，右栏才跟着显示这一块的读数
+        try {
+          if (!habitat || habitat.selected !== a.id) {
+            try { if (typeof selectAgent === 'function') selectAgent(a.id); else habitat.selected = a.id; }
+            catch (e2) { try { habitat.selected = a.id; } catch (e3) {} }
+            try { if (typeof renderList === 'function') renderList(); } catch (e4) {}
+            try { egPaint(); } catch (e5) {}
+          }
+        } catch (e) {}
         // r49z-106：默认一次选中「整条边」（整段弧 / 整个孔洞 / 整条直边）；
         // 想只挑一小段就按住 Alt 点。老习惯逐段点的人不用改流程。
         const g = (!ev || !ev.altKey) && window.__egGroupOf ? window.__egGroupOf(a, hit.key) : null;
@@ -16015,7 +16120,10 @@ null
         try {
           const nSeg = (egCur().segs || []).length;
           const what = g ? (g.label + '（' + unit.length + ' 小段）') : ('1 小段（' + hit.key + '）');
-          toast('选中 ' + what + ' 当光源，共 ' + nSeg + ' 小段。再点同一处可去掉；Alt+点只挑一小段。', 'ok');
+          const amtNow = egCur().amt || 0;
+          toast('选中 ' + what + ' 当光源，共 ' + nSeg + ' 小段。'
+            + (amtNow > 0 ? '再点同一处可去掉；Alt+点只挑一小段。'
+              : '（强度还是 0，把「过渡强度」拉起来才看得见；再点同一处可去掉。）'), amtNow > 0 ? 'ok' : 'warn');
         } catch (e) {}
         return true;
       };
@@ -16136,6 +16244,19 @@ null
             + '<input type="range" id="habEdgeChipBand" min="0.04" max="1.6" step="0.01" style="width:74px"></label>'
             + '<button type="button" class="mini" id="habEdgeChipPick" style="padding:1px 6px;font-size:11px">选边</button>';
           document.body.appendChild(d);
+          /* r49z-120：这条迷你条浮在块的右上角，正好压着块的边——它自己会把点击吃掉，
+             「选边」时点那条边就永远点不上。改成：整条不吃点击（只有里面真正的控件吃），
+             选边中连控件也不吃，点击一律穿透到画布。 */
+          if (!document.getElementById('habEdgeChipCss')) {
+            const st = document.createElement('style');
+            st.id = 'habEdgeChipCss';
+            /* 选边中滑条让路，但「选边中」那颗按钮留着能关 */
+            st.textContent = '#habEdgeChip{pointer-events:none}'
+              + '#habEdgeChip input,#habEdgeChip button{pointer-events:auto}'
+              + '#habEdgeChip.picking{opacity:.42}'
+              + '#habEdgeChip.picking input{pointer-events:none}';
+            document.head.appendChild(st);
+          }
           const cOn = d.querySelector('#habEdgeChipOn');
           const cAmt = d.querySelector('#habEdgeChipAmt');
           const cBand = d.querySelector('#habEdgeChipBand');
@@ -16176,6 +16297,7 @@ null
             chip.cBand.value = String(v.band);
             chip.cPick.classList.toggle('active', egPickOn);
             chip.cPick.textContent = egPickOn ? '选边中' : '选边';
+            chip.d.classList.toggle('picking', !!egPickOn);
           } catch (e) { if (chip) chip.d.style.display = 'none'; }
         };
         window.__egChipTick = chipTick;
@@ -16975,12 +17097,26 @@ null
     return true;
   }
   function pickCanvasAgent(p) {
-    let best = null;
+    const c = pickCanvasCandidates(p);
+    return c.length ? c[0] : null;
+  }
+  /* r49z-121：同样的排序规则，但把「这一点下命中的所有个体」整串返回（近的/小的先）。
+     叠块选择靠它 —— 同一点连点就沿这串往下走。 */
+  function pickCanvasCandidates(p) {
+    const best = [];
     const editId = (habitat.weaveEdit && habitat.weaveEdit.agentId) || habitat.selected || null;
     habitat.agents.forEach((a, idx) => {
       if (!pickableAgent(a)) return;
       let tier, d;
       if (a.kind === 'weave') {
+        // 先做包围盒预筛：离得远的块直接跳过，不必算丝的墨量
+        const rr = Math.max(Math.abs(a.w || 60), Math.abs(a.h || 60)) * 0.75 + 12;
+        const rot = Number(a.rot) || 0;
+        const dx0 = p.x - a.x, dy0 = p.y - a.y;
+        const lx0 = dx0 * Math.cos(-rot) - dy0 * Math.sin(-rot);
+        const ly0 = dx0 * Math.sin(-rot) + dy0 * Math.cos(-rot);
+        if (Math.abs(lx0) > Math.abs(a.w || 60) / 2 + rr * 0.35
+          || Math.abs(ly0) > Math.abs(a.h || 60) / 2 + rr * 0.35) return;
         const r = weaveInkDist(a, p);
         if (!r) return;
         d = r.ink;
@@ -16995,14 +17131,13 @@ null
       // r49z-87：同一档里，块小（更贴合）的优先。之前只按「数组靠后＝上层」，
       // 叠块时大块的包围盒把小块整个盖住，点小块永远选到大块 → 就是「选不中合适的单元格」。
       const area = Math.max(1, Math.abs((a.w || 60) * (a.h || 60)));
-      const better = !best || tier > best.tier || (tier === best.tier && (
-        tier === 0
-          ? (area < best.area || (area === best.area && idx > best.idx))
-          : (d < best.d || (d === best.d && (area < best.area
-              || (area === best.area && idx > best.idx))))));
-      if (better) best = { agent: a, tier, d, idx, area };
+      best.push({ agent: a, tier, d, idx, area });
     });
-    return best ? best.agent : null;
+    best.sort((A, B) => (B.tier - A.tier)
+      || (A.tier === 0
+        ? (A.area - B.area || B.idx - A.idx)
+        : (A.d - B.d || A.area - B.area || B.idx - A.idx)));
+    return best.map(x => x.agent);
   }
 
   // r49z-45：取景框命中——角 / 边可抓，框内部默认让给格子（r49z-7）。
@@ -17198,6 +17333,34 @@ null
         && Math.hypot(h.x - p.x, h.y - p.y) <= tol);
     } catch (e) { return false; }
   }
+  let __pickCycle = null;   // r49z-121：叠块连点穿透的游标（同一处再点＝换下一块）
+  /* r49z-121：同一处再点一下 → 换到压在这一处的下一块。
+     只认「这一点下真的叠了好几块」的情况；单块处连点两次的行为完全不变。 */
+  function pickCycleStep(p) {
+    const cands = pickCanvasCandidates(p);
+    if (cands.length < 2) return null;
+    const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const v = view();
+    const idsNow = cands.map(a => a.id);
+    const key = idsNow.slice().sort().join(',');
+    const same = __pickCycle && (nowMs - __pickCycle.t) < 3000 && __pickCycle.key === key
+      && Math.hypot(__pickCycle.wx - p.x, __pickCycle.wy - p.y) * (v.s || 1) < 8;
+    /* 顺序沿用第一下点出来的那份：一进入某块的编辑，它的 tier 会 +4 排到最前，
+       每次重排的话会在这两块之间来回弹，永远换不到第三块。 */
+    const order = same ? __pickCycle.order.slice() : idsNow.slice();
+    const i = same ? (__pickCycle.i + 1) % order.length : 0;
+    __pickCycle = { key: key, order: order, i: i, t: nowMs, wx: p.x, wy: p.y };
+    const want = order[i];
+    const agent = cands.find(a2 => a2.id === want) || cands[0];
+    return { agent: agent, i: i, n: order.length };
+  }
+  function pickCycleIsRepeat(p) {
+    if (!__pickCycle) return false;
+    const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const v = view();
+    return (nowMs - __pickCycle.t) < 3000
+      && Math.hypot(__pickCycle.wx - p.x, __pickCycle.wy - p.y) * (v.s || 1) < 8;
+  }
   world.addEventListener('pointerdown', (ev) => {
     // 成品预览里点画布 = 回到编辑视图（这一下之后照常选中 / 拖动）
     if (habitat.finalPreview) exitFinalPreview();
@@ -17218,6 +17381,29 @@ null
     // r49z-104：选段落模式——点画布上的某条边，把这一段加/减进「过渡光源」
     if (window.__egPickOn && typeof window.__egPickAt === 'function') {
       if (window.__egPickAt(p, ev)) { ev.preventDefault(); return; }
+    }
+    /* r49z-121：叠块穿透。同一处 3 秒内再点一下 = 换到压在这一处的下一块
+       （层层叠叠时不用先把上面的拖走）。只有"这点下真叠了好几块"才接管，
+       单块处连点两次的手感和以前一模一样。正在画线（双击收笔）时不接管。 */
+    const we0 = habitat.weaveEdit;
+    if (!ev.altKey && !habitat.newOutline
+      && !(we0 && (we0.mode || we0.tool === 'notch'))
+      && pickCycleIsRepeat(p)) {
+      const st = pickCycleStep(p);
+      if (st && st.n > 1) {
+        const nxt = st.agent;
+        const curId = (habitat.weaveEdit && habitat.weaveEdit.agentId) || habitat.selected;
+        if (nxt.id !== curId) {
+          selectAgent(nxt.id);
+          if (nxt.kind === 'weave' && window.__weaveHooks && window.__weaveHooks.enter) window.__weaveHooks.enter(nxt.id);
+          beginAgentDrag(nxt, ev);
+          try {
+            toast('换成「' + nxt.id + '」：第 ' + (st.i + 1) + '/' + st.n + ' 块（压在这一处的下一块）· 原地再点继续换', 'ok');
+          } catch (_) {}
+          ev.preventDefault();
+          return;
+        }
+      }
     }
     // r49z-59：渐隐方向锚点常常比块框还靠外，正好压在取景框的边角上。
     // 取景框分支在手柄之前，会把「拖锚点」抢成「拖取景框」。所以先认编辑手柄。
@@ -17477,7 +17663,23 @@ null
         return;
       }
     }
-    const hit = pickCanvasAgent(p);
+    const cands = pickCanvasCandidates(p);
+    let hit = cands.length ? cands[0] : null;
+    /* r49z-121：叠块选择。同一处连着点，就在"这一点下压着的这几块"里一个个往下换，
+       不用再把上面那些先拖走。3 秒内、偏离不到 8px 算"还在这处点"。
+       换到哪一块会直接报出来（第几块 / 一共几块），不再靠猜。 */
+    if (hit && cands.length > 1) {
+      const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      const idsAll = cands.map(a => a.id);
+      /* 记下这一处的候选清单（顺序也记下）。下一回在同一点再点，就按这张单子往下走。 */
+      __pickCycle = { key: idsAll.slice().sort().join(','), order: idsAll.slice(), i: 0, t: nowMs, wx: p.x, wy: p.y };
+      hit = cands[0];
+      try {
+        toast('这一处叠了 ' + cands.length + ' 块：现在选「' + hit.id + '」（第 1/' + cands.length + '）· 原地再点一下换下一块', 'ok');
+      } catch (_) {}
+    } else {
+      __pickCycle = null;
+    }
     if (!hit) {
       const lockedOne = lockedAgentUnder(p);
       // 点单元格外面的空白 = 取消选择（右栏回到「未选中个体」，看到的亮度就是导出亮度）
@@ -19506,7 +19708,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-118';
+  window.__habBuild = 'r49z-121';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
