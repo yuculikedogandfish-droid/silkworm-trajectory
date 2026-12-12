@@ -11277,6 +11277,116 @@ showSplitPreview();
         haloCv = cvh; haloW = cw0; haloH = ch0;
       }
     } catch (e) {}
+    /* r49z-126：空隙补丝——只在「离已有丝够远」的地方落笔。
+       不看空腔面积（窄走廊会被面积阈值漏掉），而是给每个空格算「到最近丝的格距」，
+       在空隙里起点游走，只有走到空隙里才记点、贴近既有丝就断笔。
+       纯追加：不消耗主随机流、不改既有笔，所以整块花纹不变，只在空处添丝。 */
+    if (!blank && paths.length && (!window.__fillWells || window.__fillWells.on !== false)) {
+      try {
+        const cfg = window.__fillWells || {};
+        const densMul = Number.isFinite(cfg.dens) ? cfg.dens : 1.0;
+        const gapK = Number.isFinite(cfg.gapK) ? cfg.gapK : 1.0;
+        const strideK = Number.isFinite(cfg.stride) ? cfg.stride : 3;
+        const seedL = Number.isFinite(seed) ? seed : 1;
+        const h1 = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+        const covNx = Math.max(0.15, Math.min(0.85, Number.isFinite(agent.coverage) ? agent.coverage : 0.55));
+        const minWHx = Math.min(cell.w, cell.h);
+        const stepW = Math.max(1e-3, minWHx * 0.10);
+        let x0W = 1e9, x1W = -1e9, y0W = 1e9, y1W = -1e9, ptTot = 0;
+        for (let k = 0; k < paths.length; k++) {
+          const pts = paths[k].pts;
+          for (let j = 0; j < pts.length; j++) {
+            const q = pts[j];
+            if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+            ptTot++;
+            if (q.x < x0W) x0W = q.x;
+            if (q.x > x1W) x1W = q.x;
+            if (q.y < y0W) y0W = q.y;
+            if (q.y > y1W) y1W = q.y;
+          }
+        }
+        const bw = x1W - x0W, bh = y1W - y0W;
+        if (ptTot > 20 && bw > 8 && bh > 8) {
+          const fg = Math.max(2.2, Math.min(4.5, minWHx * 0.010));
+          const nxW = Math.max(3, Math.ceil(bw / fg) + 1), nyW = Math.max(3, Math.ceil(bh / fg) + 1);
+          const nCell = nxW * nyW;
+          const alw = new Uint8Array(nCell);
+          const dist = new Int16Array(nCell).fill(-1);
+          const queue = new Int32Array(nCell);
+          for (let iy = 0; iy < nyW; iy++) for (let ix = 0; ix < nxW; ix++) {
+            const xw = x0W + ix * fg, yw = y0W + iy * fg;
+            if (weaveAllowed(cell, xw, yw, 1.6)) alw[iy * nxW + ix] = 1;
+          }
+          let qh = 0, qt = 0;
+          for (let k = 0; k < paths.length; k++) {
+            const pts = paths[k].pts;
+            for (let j = 0; j < pts.length; j++) {
+              const q = pts[j];
+              if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+              const ix = Math.round((q.x - x0W) / fg), iy = Math.round((q.y - y0W) / fg);
+              if (ix < 0 || iy < 0 || ix >= nxW || iy >= nyW) continue;
+              const k0 = iy * nxW + ix;
+              if (dist[k0] === 0) continue;
+              dist[k0] = 0; queue[qt++] = k0;
+            }
+          }
+          const dCap = 5;
+          while (qh < qt) {
+            const c0 = queue[qh++];
+            const d0 = dist[c0];
+            if (d0 >= dCap) continue;
+            const cx0 = c0 % nxW, cy0 = (c0 - cx0) / nxW;
+            if (cx0 > 0) { const n1 = c0 - 1; if (dist[n1] < 0) { dist[n1] = d0 + 1; queue[qt++] = n1; } }
+            if (cx0 < nxW - 1) { const n2 = c0 + 1; if (dist[n2] < 0) { dist[n2] = d0 + 1; queue[qt++] = n2; } }
+            if (cy0 > 0) { const n3 = c0 - nxW; if (dist[n3] < 0) { dist[n3] = d0 + 1; queue[qt++] = n3; } }
+            if (cy0 < nyW - 1) { const n4 = c0 + nxW; if (dist[n4] < 0) { dist[n4] = d0 + 1; queue[qt++] = n4; } }
+          }
+          // 关键：格距换算成世界单位的「离丝距离」
+          const gapW = Math.max(fg * 0.8, gapK * fg);
+          const near = (x, y) => {
+            const ix = Math.round((x - x0W) / fg), iy = Math.round((y - y0W) / fg);
+            if (ix < 0 || iy < 0 || ix >= nxW || iy >= nyW) return true;
+            const d0 = dist[iy * nxW + ix];
+            return !(d0 >= 0 && d0 * fg >= gapW);
+          };
+          const stp = Math.max(0.8, fg * 1.1);
+          const nStep = 22;
+          const stride = Math.max(1, Math.round(strideK));
+          let pump = 0, seeds = 0, ptsAdd = 0;
+          for (let iy = 1; iy < nyW - 1; iy += stride) for (let ix = 1; ix < nxW - 1; ix += stride) {
+            if (!alw[iy * nxW + ix]) continue;
+            const rk = iy * 733 + ix * 17 + 5;
+            const sx0 = x0W + ix * fg + (h1(rk, 11, seedL) - 0.5) * fg * 0.9;
+            const sy0 = y0W + iy * fg + (h1(rk, 12, seedL) - 0.5) * fg * 0.9;
+            if (!weaveAllowed(cell, sx0, sy0, 1.6)) continue;
+            if (!near(sx0, sy0)) continue;   // 这一格本来就有丝，跳过
+            seeds++;
+            let px = sx0, py = sy0, ang = h1(rk, 13, seedL) * Math.PI * 2;
+            let line = null;
+            for (let n = 0; n < nStep; n++) {
+              const len = stp * (0.75 + h1(rk, 40 + n, seedL) * 0.5);
+              ang += (h1(rk, 80 + n, seedL) - 0.5) * 1.15;
+              const qx = px + Math.cos(ang) * len, qy = py + Math.sin(ang) * len;
+              if (!weaveAllowed(cell, qx, qy, 1.6)) { ang += 2.1; line = null; continue; }
+              if (near(qx, qy)) {
+                if (line) {
+                  if (line.length > 2) { paths.push({ pts: line, seed: seedL, b: 0, a: (0.13 + h1(rk, 140 + n, seedL) * 0.20) * (0.72 + covNx * 0.5) * densMul }); pump++; ptsAdd += line.length; }
+                  line = null;
+                }
+                px = qx; py = qy;
+                continue;
+              }
+              if (!line) line = [{ x: px, y: py }];
+              line.push({ x: qx, y: qy });
+              px = qx; py = qy;
+            }
+            if (line && line.length > 2) { paths.push({ pts: line, seed: seedL, b: 0, a: (0.13 + h1(rk, 199, seedL) * 0.20) * (0.72 + covNx * 0.5) * densMul }); pump++; ptsAdd += line.length; }
+          }
+          if (cfg.debug) window.__fillStat = { fg: Math.round(fg * 100) / 100, gapW: Math.round(gapW * 10) / 10, seeds: seeds, strands: pump, ptsAdd: ptsAdd };
+        }
+      } catch (e) {}
+    }
+
     // r49z-6：密度越高、单根越细（√反比），否则 720 条同宽丝会把整格涂成一块纯白
     const content = {
       // 每次重建给一个新号：生长阶段的离屏缓冲要凭它判断「丝路整体换了」，否则会接着旧图往上补
@@ -19817,7 +19927,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-125';
+  window.__habBuild = 'r49z-126';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
