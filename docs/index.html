@@ -10185,6 +10185,20 @@ showSplitPreview();
       let qx = px1 + Math.cos(h) * st.len + (rng() - 0.5) * wob;
       let qy = py1 + Math.sin(h) * st.len + (rng() - 0.5) * wob;
       if (!weaveAllowed(cell, qx, qy, 1.6)) {
+        /* r49z-124：窄槽先「缩步」，别急着贴壁。
+           两条缺口 / 两个孔之间常只剩一条二三十单位宽的窄槽，而步长上限是 minWH*0.10（这块 32）：
+           一步就跨过整条槽 → 每一步都判越界 → 直接进撞壁分支贴壁滑 + 掉头，
+           结果两侧壁上有丝、槽心一直是黑的（用户报的「真空区」）。
+           这里先在原方向上把这一步按 1/2、1/4、1/8 缩短再试：走得通就顺着走，
+           走不通才交给撞壁。只在窄处生效，宽处一步都不改。 */
+        let shr = 0;
+        for (let k2 = 1; k2 <= 3; k2++) {
+          const f2 = Math.pow(0.5, k2);
+          const tx2 = px1 + (qx - px1) * f2, ty2 = py1 + (qy - py1) * f2;
+          if (Math.hypot(tx2 - px1, ty2 - py1) < 1.0) break;
+          if (weaveAllowed(cell, tx2, ty2, 1.6)) { px1 = tx2; py1 = ty2; push(px1, py1); shr = 1; break; }
+        }
+        if (shr) continue;
         let okB = false;
         // r49z-75：轮廓块（贴轮廓走）投影到轮廓上，偏移量也收到半根丝以内
         const onOutline = !!(cell.outline && cell.outline.length >= 3);
@@ -15342,9 +15356,35 @@ null
     el.addEventListener('pointerup', () => { if (dragging) done(); });
   }
 
+  /* r49z-125：「选中」顺手进编辑。
+     以前「选中」（青虚框 + 10% 淡填充）和「编辑」（橙框、缺口青虚线、白点手柄、右栏块内增益）
+     是两套状态：从图层列表、时间轴、或程序里“选中”一块时只出框、不出可编辑内容，
+     看着就像“点了没反应 / 这块点不动”。现在只要单选到一块织网单元，就把编辑态一并挂上。
+     多选（图层选区里超过 1 块）仍只选中不编辑 —— 批量移动 / 复制要靠它。
+     注意 enter 自己会回头调 selectAgent，所以用一个重入旗挡住递归。 */
+  let __autoEditBusy = false;
   function selectAgent(id) {
     habitat.selected = id;
     renderList();
+    if (__autoEditBusy) return;
+    let multi = false;
+    try { multi = (window.__layerSel && window.__layerSel.ids) ? (window.__layerSel.ids().length > 1) : false; } catch (e) { multi = false; }
+    if (multi) {
+      /* 多选了就不要留着一块的手柄：批量移动 / 复制时手柄会抢点击，也容易看错在改哪块。 */
+      if (habitat.weaveEdit && window.__weaveHooks && window.__weaveHooks.exit) {
+        __autoEditBusy = true;
+        try { window.__weaveHooks.exit(); } catch (e) {}
+        __autoEditBusy = false;
+      }
+      return;
+    }
+    const a = id ? habitat.agents.find(x => x.id === id) : null;
+    if (!a || a.kind !== 'weave') return;
+    if (!window.__weaveHooks || !window.__weaveHooks.enter) return;
+    if (habitat.weaveEdit && habitat.weaveEdit.agentId === a.id) return;
+    __autoEditBusy = true;
+    try { window.__weaveHooks.enter(a.id); } catch (e) {}
+    __autoEditBusy = false;
   }
 
   function placeAgent(agent, x, y) {
@@ -19777,7 +19817,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-123';
+  window.__habBuild = 'r49z-125';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
