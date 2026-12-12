@@ -17601,6 +17601,21 @@ null
             toast('缺口已移到你点的地方。', 'ok');
             return;
           }
+          /* r49z-123：编辑态空闲（没在画线、工具也不是加孔/缺口）时点在自己身上——
+             如果这一处还压着别的块，左键点一下就切过去。
+             以前这里只弹一句「要加壁或丝路…」提示，等于"左键点不中这块"：
+             叠块时想选压在下层的那一块，只能靠右键（右键走包围盒，一定进得去）。 */
+          const stack = pickCanvasCandidates(p).filter(z => z.kind === 'weave' && z.id !== a.id);
+          if (stack.length) {
+            const nxt = stack[0];
+            if (window.__weaveHooks && window.__weaveHooks.enter) window.__weaveHooks.enter(nxt.id);
+            beginAgentDrag(nxt, ev);
+            try {
+              toast('换成「' + nxt.id + '」：这一处还压着 ' + stack.length + ' 块 · 原地再点继续换', 'ok');
+            } catch (_) {}
+            ev.preventDefault();
+            return;
+          }
           hint('要加壁或丝路，先点上面的「加壁」/「加丝路」，再在格子里点顶点。');
           return;
         }
@@ -17904,6 +17919,28 @@ null
   }, true);
   world.addEventListener('contextmenu', (ev) => {
     const p = screenToHab(ev);
+    /* r49z-123：右键的语义改成「退出选中」，不再顺手把选中抢过来。
+       以前没在编辑时右键任意一块 = 直接进那一块的编辑（包围盒命中，一定进得去），
+       所以叠块时"左键点自己的块没反应、右键反而选中了"。
+       唯一例外：本来就在编辑这一块、右键也压在这一块上 → 照旧弹删除菜单
+       （顶点 / 缺口 / 孔洞的删除只有这条入口，不能弄丢）。 */
+    const eOwn = habitat.weaveEdit;
+    const ownHit = habitat.agents.find(z => z.kind === 'weave' &&
+      Math.abs(z.x - p.x) <= z.w / 2 && Math.abs(z.y - p.y) <= z.h / 2);
+    const keepMenu = !!(eOwn && eOwn.agentId && ownHit && ownHit.id === eOwn.agentId);
+    if (!keepMenu) {
+      ev.preventDefault();
+      if (eOwn && eOwn.agentId) {
+        const key0 = eOwn.ix + ',' + eOwn.iy;
+        try { if (eOwn.mode && (weaveEditDraft(eOwn, key0) || []).length >= 2) finishWeaveEditLine(); } catch (_) {}
+        if (window.__weaveHooks && window.__weaveHooks.exit) window.__weaveHooks.exit();
+      }
+      selectAgent(null);
+      if (window.__layerSel && window.__layerSel.clear) window.__layerSel.clear();
+      hideCtxMenu();
+      try { toast('已退出选中（右键）。左键点哪块选哪块；要删顶点/缺口，先左键进这块编辑，再右键点它。', 'ok'); } catch (_) {}
+      return;
+    }
     // 没在编辑：右键点某一块 = 直接进这一块的编辑，再弹菜单
     if (!habitat.weaveEdit || !habitat.weaveEdit.agentId) {
       const hit0 = habitat.agents.find(z => z.kind === 'weave' &&
@@ -19740,7 +19777,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-122';
+  window.__habBuild = 'r49z-123';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
