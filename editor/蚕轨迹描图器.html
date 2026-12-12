@@ -16023,6 +16023,20 @@ null
         try { egPaint(); } catch (e) {}
       };
       window.__syncEdgeUI = () => { egPaint(); };
+      /* r49z-122：离开选边只关模式，不动已经选好的光源边。
+         三个入口：点在所有格子之外、右键、或者按 Esc / 再点按钮。 */
+      window.__egExitPick = (why) => {
+        if (!egPickOn) return false;
+        egPickOn = false;
+        window.__egPickOn = false;
+        try { egPaint(); } catch (e) {}
+        try {
+          toast('已离开选边' + (why ? '（' + why + '）' : '') + '。选好的边还留着，要撤用「全部」或「清空」。', 'ok');
+        } catch (e) {}
+        return true;
+      };
+      // 这一点下有没有织块：选边时点到空地就靠它判断「该不该顺手退出」
+      window.__egHasBlockAt = (p) => !!egBlockAt(p);
       /* r49z-120：这个点落在哪个方块上（块可以旋转；无缝拼起来时边界共线，取面积小的那块） */
       function egBlockAt(p) {
         let best = null, bestA = Infinity;
@@ -17364,6 +17378,9 @@ null
   world.addEventListener('pointerdown', (ev) => {
     // 成品预览里点画布 = 回到编辑视图（这一下之后照常选中 / 拖动）
     if (habitat.finalPreview) exitFinalPreview();
+    /* r49z-122：右键整条交给 contextmenu 处理（进编辑/弹菜单/退出选边都在那边）。
+       这里直接放行，免得"右键"顺手把选中的块换成压在下面的另一块。 */
+    if (ev.button === 2) return;
     if (ev.button === 1 || (ev.shiftKey && !shiftResizeOnHandle(ev)) || habViewport.panMode) {
       habitat.drag = {
         kind: 'pan',
@@ -17379,8 +17396,14 @@ null
     }
     const p = screenToHab(ev);
     // r49z-104：选段落模式——点画布上的某条边，把这一段加/减进「过渡光源」
-    if (window.__egPickOn && typeof window.__egPickAt === 'function') {
-      if (window.__egPickAt(p, ev)) { ev.preventDefault(); return; }
+    if (window.__egPickOn) {
+      /* r49z-122：点在所有格子之外 = 想离开了。这一下只当"退出选边"，不再顺手把选中清掉。 */
+      if (typeof window.__egHasBlockAt === 'function' && !window.__egHasBlockAt(p)) {
+        if (typeof window.__egExitPick === 'function') window.__egExitPick('点在格子外');
+        ev.preventDefault();
+        return;
+      }
+      if (typeof window.__egPickAt === 'function' && window.__egPickAt(p, ev)) { ev.preventDefault(); return; }
     }
     /* r49z-121：叠块穿透。同一处 3 秒内再点一下 = 换到压在这一处的下一块
        （层层叠叠时不用先把上面的拖走）。只有"这点下真叠了好几块"才接管，
@@ -17870,6 +17893,15 @@ null
   }, true);
   window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hideCtxMenu(); });
 
+  /* r49z-122：选边模式下右键 = 只离开选边（不弹删除菜单、也不误删顶点）。
+     用捕获阶段拦在最前：后面几个右键处理（编辑菜单、多选批量菜单）都排在它之后。 */
+  world.addEventListener('contextmenu', (ev) => {
+    if (!window.__egPickOn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+    if (typeof window.__egExitPick === 'function') window.__egExitPick('右键');
+  }, true);
   world.addEventListener('contextmenu', (ev) => {
     const p = screenToHab(ev);
     // 没在编辑：右键点某一块 = 直接进这一块的编辑，再弹菜单
@@ -19708,7 +19740,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-121';
+  window.__habBuild = 'r49z-122';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
