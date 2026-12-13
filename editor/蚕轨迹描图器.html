@@ -8413,6 +8413,55 @@ showSplitPreview();
     }
     return out;
   }
+  /* r49z-127（真 bug）：整体挪走一条缺口后，原位置会留一圈丝（看着像乱线）和一整圈形状外框。
+     病根是「老的单缺口镜像 notchPts」在 notches[] 已经存在时还在当第二面墙：
+     weaveCellContent 把它塞进 cell.notchPts，于是 nearHole / segCrossHole / resolveOutOfHoles /
+     wallPushOut 全都照旧绕着**老轮廓**推丝、加密——缺口挪到新地方了，旧地方还在推，
+     丝就贴着老形状长出一圈，看起来就是「原位置的形状外框 + 乱线」。
+     现在只认一条规矩：notches[] 里有成形的缺口，镜像一律不参与；只有老工程（没有 notches）才回落到它。 */
+  function notchWallPtsOf(manual, cell0) {
+    const arr = (manual && Array.isArray(manual.notches)) ? manual.notches : null;
+    if (arr) {
+      for (let i = 0; i < arr.length; i++) {
+        const n = arr[i];
+        if (n && Array.isArray(n.pts) && n.pts.length >= 3) return null;   // 有真缺口 → 镜像退场
+      }
+    }
+    if (manual && Array.isArray(manual.notchPts) && manual.notchPts.length >= 3) return manual.notchPts;
+    if (cell0 && Array.isArray(cell0.notchPts) && cell0.notchPts.length >= 3) return cell0.notchPts;
+    return null;
+  }
+  // 镜像写回：永远写深拷副本（共用同一个数组的话，存盘再读回来两边就脱钩了），跟得上原地拖动。
+  // 没有任何缺口时什么都不动——别把老工程的缺口弄丢。
+  function syncNotchPtsMirror(sh) {
+    if (!sh) return null;
+    const arr = Array.isArray(sh.notches) ? sh.notches : [];
+    const first = arr[0];
+    if (first && Array.isArray(first.pts) && first.pts.length >= 3) {
+      sh.notchPts = first.pts.map(q => ({ x: q.x, y: q.y }));
+      return sh.notchPts;
+    }
+    if (arr.length) return sh.notchPts || null;
+    return sh.notchPts || null;
+  }
+  // 「重画缺口」要把三条几何一起清掉。r49z-127 之前只删 notchPts / notch，
+  // notches[] 原样留着，于是提示「旧缺口已清掉」但画面上旧缺口还挂在原位置。
+  function clearNotchGeometry(sh) {
+    if (!sh) return false;
+    let touched = false;
+    if (Array.isArray(sh.notches) && sh.notches.length) { sh.notches.length = 0; touched = true; }
+    if (sh.notchPts) { delete sh.notchPts; touched = true; }
+    if (sh.notch) { delete sh.notch; touched = true; }
+    return touched;
+  }
+  // 接成一片时，每格要带进「并集大织场」的缺口多边形（可以是多条）。只认成形（≥3 点）的。
+  function seamNotchHoles(cell) {
+    const out = [];
+    allNotchPolys(cell).forEach(n => {
+      if (n && Array.isArray(n.pts) && n.pts.length >= 3) out.push(n.pts);
+    });
+    return out;
+  }
   function ensureNotches(sh) {
     if (!sh.notches) sh.notches = [];
     if (!sh.notches.length && Array.isArray(sh.notchPts) && sh.notchPts.length >= 3) {
@@ -10736,7 +10785,7 @@ showSplitPreview();
       w: cell0.w, h: cell0.h, shape: cell0.shape, ix, iy,
       balK: unitBal, balBias: unitBias,
       notch: manual && 'notch' in manual ? manual.notch : cell0.notch,
-      notchPts: manual && manual.notchPts ? manual.notchPts : cell0.notchPts,
+      notchPts: notchWallPtsOf(manual, cell0),   // r49z-127：notches[] 有货时这里必须是 null
       notches: manual && Array.isArray(manual.notches) ? manual.notches : (cell0.notches || null),
       islands: manual && manual.islands ? manual.islands : cell0.islands,
       outline: cell0.outline,
@@ -11963,9 +12012,10 @@ showSplitPreview();
           : { cx: q.x, cy: q.y, r: holeRXY(o)[0] });
       });
       if (cellA.notch) { const q = mv(cellA.notch.cx, cellA.notch.cy); holes.push({ cx: q.x, cy: q.y, r: cellA.notch.r }); }
-      if (Array.isArray(cellA.notchPts) && cellA.notchPts.length >= 3) {
-        holes.push({ pts: cellA.notchPts.map(q0 => mv(q0.x, q0.y)) });
-      }
+      // r49z-127：接成一片时缺口要按 allNotchPolys 走（notches[] 优先）。
+      // 以前这里只搬 notchPts，而 notchPts 现在只剩「老工程回退」的身份：
+      // 一旦这条被挪过的旧镜像不再塞进 cell，多缺口就会在大织场里整片漏掉，丝直接长进缺口。
+      seamNotchHoles(cellA).forEach(ptsA => { holes.push({ pts: ptsA.map(q0 => mv(q0.x, q0.y)) }); });
     });
     const holesKey = holes.map(h => h.pts
       ? 'p' + h.pts.length + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.x, 0)) + ':' + Math.round(h.pts.reduce((s2, q) => s2 + q.y, 0))
@@ -16616,8 +16666,7 @@ null
       if (!a || !e) { hint('先点一块织网单元进编辑，再用「重画缺口」。'); return; }
       pushUndo();
       const sh = ensureShapeOverride(a, e.ix, e.iy);
-      delete sh.notchPts;
-      delete sh.notch;
+      clearNotchGeometry(sh);   // r49z-127：notches[] 也要清，否则旧缺口还画在原位置
       dropWeaveCellCache(a, e.ix + ',' + e.iy);
       weaveCellContent(a, e.ix, e.iy);
       setWeaveTool('notch');
@@ -18126,15 +18175,22 @@ null
       const wgt = delKinds[h.kind];
       if (wgt > hw || (wgt === hw && d < hd)) { hw = wgt; hd = d; hit = h; }
     });
-    const deleteWholeNotch = () => {
+    // r49z-127：能只删点中的那一条（ni），别再「点一条、全清光」。
+    // 传不了 ni（圆缺口 / 老镜像）才退回整格清空。
+    const deleteWholeNotch = (ni) => {
       pushUndo();
       const sh = ensureShapeOverride(a, e.ix, e.iy);
-      delete sh.notchPts;
-      delete sh.notch;
+      const arr = Array.isArray(sh.notches) ? sh.notches : [];
+      if (Number.isFinite(ni) && arr[ni]) {
+        arr.splice(ni, 1);
+        if (arr.length) syncNotchPtsMirror(sh); else { delete sh.notchPts; delete sh.notch; }
+      } else {
+        clearNotchGeometry(sh);
+      }
       dropWeaveCellCache(a, e.ix + ',' + e.iy);
       weaveCellContent(a, e.ix, e.iy);
       syncEditNote();
-      toast('这一格的缺口整个删掉了。', 'ok');
+      toast('缺口删掉了。', 'ok');
     };
     const deleteIsland = (i) => {
       pushUndo();
@@ -18151,9 +18207,12 @@ null
     if (hit) {
       if (hit.kind === 'notchV') {
         hitItems.push({ label: '删除这个锚点', danger: true, run: () => { deleteWeaveHandleVertex(hit); } });
-        hitItems.push({ label: '删除整个缺口', danger: true, run: deleteWholeNotch });
+        hitItems.push({ label: '删除整个缺口', danger: true, run: () => deleteWholeNotch(hit.ni) });
       } else if (hit.kind === 'notchMove' || hit.kind === 'notchR') {
-        hitItems.push({ label: '删除整个缺口', danger: true, run: deleteWholeNotch });
+        hitItems.push({ label: '删除整个缺口', danger: true, run: () => deleteWholeNotch() });
+      } else if (hit.kind === 'notchMovePoly') {
+        // 按在缺口内部（整体拖动那只手柄）：以前落到「删除这个锚点」上，点了没反应
+        hitItems.push({ label: '删除整个缺口', danger: true, run: () => deleteWholeNotch(hit.ni) });
       } else if (hit.kind === 'islandMove' || hit.kind === 'islandR') {
         hitItems.push({ label: '删除这个孔', danger: true, run: () => deleteIsland(hit.i) });
       } else {
@@ -18176,7 +18235,7 @@ null
             pts0.push({ x: lx + Math.cos(ang) * rr * 1.08, y: ly + Math.sin(ang) * rr });
           }
           arr.push({ pts: pts0, feather: 0 });
-          sh.notchPts = arr[0].pts;
+          syncNotchPtsMirror(sh);
           if (sh.notch) delete sh.notch;
           dropWeaveCellCache(a, e.ix + ',' + e.iy);
           weaveCellContent(a, e.ix, e.iy);
@@ -18672,7 +18731,7 @@ null
       const arr = ensureNotches(sh);
       if (arr.length >= 8) { toast('一格最多 8 个缺口。', 'err'); return; }
       arr.push({ pts: draft.map(q => ({ x: q.x, y: q.y })), feather: 0 });
-      sh.notchPts = arr[0].pts;
+      syncNotchPtsMirror(sh);
       if (sh.notch) delete sh.notch;
       draft.length = 0;
       dropWeaveCellCache(a, key);
@@ -19232,6 +19291,9 @@ null
       pts[h.vi].x = pl.x;
       pts[h.vi].y = pl.y;
     } else return;
+    // r49z-127：拖动收尾时把遗留镜像一起对齐到新位置。镜像不再参与推壁（见 notchWallPtsOf），
+    // 但它还喂着右键命中、整块缩放这些老路径，留着旧坐标迟早再出一次同样的怪。
+    if (h.kind.indexOf('notch') === 0) syncNotchPtsMirror(sh);
     dropWeaveCellCache(a, key);
     weaveCellContent(a, ix, iy);
   }
@@ -19263,7 +19325,7 @@ null
       if (pts.length <= 3) {
         if (nch && arr.length) arr.splice(h.ni != null ? h.ni : 0, 1);
         else delete sh.notchPts;
-        if (arr.length) sh.notchPts = arr[0].pts; else delete sh.notchPts;
+        if (arr.length) syncNotchPtsMirror(sh); else delete sh.notchPts;
       } else pts.splice(h.vi, 1);
       dropWeaveCellCache(a, key2);
       weaveCellContent(a, e.ix, e.iy);
@@ -19927,7 +19989,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-126';
+  window.__habBuild = 'r49z-127';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };

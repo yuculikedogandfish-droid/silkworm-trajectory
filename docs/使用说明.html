@@ -468,6 +468,31 @@ pre{background:#0d1512;color:#d9ece2;border:1px solid #24463a;border-radius:10px
 <li><b>既有笔一条不改</b>：补丝用独立哈希流，不消耗主随机流，所以整块花纹的走向与以前一致，只在空处多出丝。</li>
 <li>默认开。想对照旧样子，控制台 <code>window.__fillWells = {on:false}</code> 后让这块重织即可；<code>{dens:1.4}</code> 可以再密一档。</li>
 </ul>
+</section><section class="card" id="s127"><h2><span>127</span>r49z-127：缺口挪走以后，原位置那一圈「乱线 + 形状外框」</h2>
+<p class="lead">现象：把一条缺口整体挪到别处，原位置还留着一圈贴着旧形状的丝，远看像那边还画着一个缺口外框。</p>
+<h3>两个病根，都在「旧几何没退场」</h3>
+<ul>
+<li><b>老镜像还在当墙（乱线）</b>：老工程的单缺口镜像是 <code>notchPts</code>，新的是 <code>notches[]</code>。两者同时存在时，<code>notchPts</code> 以前还会被塞进 cell，参与推壁、贴边加密（<code>wallPushOut</code> / <code>nearHole</code> / <code>resolveOutOfHoles</code>）。缺口挪走了、镜像还停在老地方，丝就被一面「看不见的墙」推着走，绕着旧轮廓长出一圈。</li>
+<li><b>「重画缺口」没清干净（外框）</b>：它只删了 <code>notchPts</code> 和圆缺口 <code>notch</code>，<code>notches[]</code> 原样留着，提示写着「旧缺口已清掉」，画面上旧缺口还挂在原位置。</li>
+</ul>
+<h3>改法</h3>
+<ul>
+<li>新口径 <code>notchWallPtsOf()</code>：<b>只要 <code>notches[]</code> 里有成形的缺口，<code>notchPts</code> 一律不参与织场</b>；只有老工程（没有 <code>notches</code>）才回落到它。一条规矩收口，五个调用点不用各改一遍。</li>
+<li><code>syncNotchPtsMirror()</code>：镜像改成写深拷<b>副本</b>，拖动收尾时自动对齐新位置（不再是共用同一个数组，读档也不会悄悄脱钩）。</li>
+<li><code>clearNotchGeometry()</code>：重画缺口时把 <code>notches[]</code> / <code>notchPts</code> / <code>notch</code> 三条一起清，孔洞不动。</li>
+<li><code>seamNotchHoles()</code>：接成一片的并集大织场改成按 <code>allNotchPolys</code> 搬缺口——<b>多缺口也全部带过去</b>（以前只搬镜像，等于只有第一条）。</li>
+</ul>
+<h3>实测（本工程 105 块）</h3>
+<table><tr><th>指标</th><th>改前</th><th>改后</th></tr>
+<tr><td>丝贴着「幽灵轮廓」走的点数（全场）</td><td>8 块命中，最多 934 点（5.2%）</td><td>0 块</td></tr>
+<tr><td>第 49 块（wv-50）笔数</td><td>110 笔</td><td>74 笔（少掉的全是绕旧轮廓的碎笔）</td></tr>
+<tr><td>落进「当前」缺口内部的点</td><td>5 块（含 legacy 命中）</td><td>2 块、共 41 点（缺口平滑曲线与原始多边形的夹角处，改前就有）</td></tr></table>
+<h3>边界</h3>
+<ul>
+<li>只有 <code>notchPts</code> 的老工程行为不变（照旧当缺口用），不用重画。</li>
+<li>22 块带老镜像的块会重织一次：图形只在「旧轮廓附近」变干净，别处花纹不动。</li>
+<li>右键按在缺口内部，现在只删<b>点中的那一条</b>，不再一次清光整格。</li>
+</ul>
 </section>
 </main>
 <script>
