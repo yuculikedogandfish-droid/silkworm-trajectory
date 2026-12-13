@@ -494,6 +494,39 @@ pre{background:#0d1512;color:#d9ece2;border:1px solid #24463a;border-radius:10px
 <li>右键按在缺口内部，现在只删<b>点中的那一条</b>，不再一次清光整格。</li>
 </ul>
 </section>
+<section class="card" id="s128"><h2><span>128</span>r49z-128：两条缺口之间的幻缝补丝 + 贴壁的边收成一条顺线</h2>
+<p class="lead">现象一：第 58 块顶上两条缺口靠成一个 V，缝里 11.7 个单位宽，却是纯黑、一根丝都没有。现象二：沿壁游走的那层丝离壁远近不一，边口看起来像一层毛，不是一条边。</p>
+<h3>缝里的丝为什么一直补不上</h3>
+<ul>
+<li>「空隙补丝」（r49z-126）要求一口气连走 3 个点才算一笔，缝里离开两侧的丝只有 1~2 步，一落笔就贴丝被掐断；把步长收到 1 只会满地小毛团。</li>
+<li>缝宽阈值又压不动：<code>gapW=max(fg*0.8, gapK*fg)</code> 有个下限，这个 11.7 的缝永远判不成「该补」。</li>
+</ul>
+<h3>改法 ①：<code>stitchNarrowGaps</code>（窄缝缝合）</h3>
+<ul>
+<li>先按「能织 + 离最近的丝 ≥2.6 个单位」取空白格（丝点的空间哈希，<b>真实距离</b>；早先用格子近似会把 1.5 单位外的点算成「这格有丝」，缝里整片判成有丝，一笔也落不下）。</li>
+<li>空白格连成块，按主轴分箱取<b>中线</b>，中线跟着缝的弯度走（早先取直线主轴，丝会斜穿缺口，变成一排生硬平行线）。</li>
+<li>最多 2 条车道、整块最多 4 笔、落笔点要离壁 ≥1.3、离已有丝 ≥1.9，成段 ≥5 点才落笔，alpha 0.18。</li>
+</ul>
+<h3>改法 ②：<code>crispEdgeRails</code>（贴壁收边）</h3>
+<ul>
+<li>把贴壁那层点（离壁 0.7 往上）沿法线吸到<b>一条 2.0 的等距轨</b>上，边口就从「一层毛」变成一条顺直、不断线的边；远处的丝一个点都不动。</li>
+<li>想保留「两层细边」就切双轨：<code>window.__edgeCrisp={rails:[1.9,3.3],tol:0.8}</code>。</li>
+</ul>
+<h3>实测</h3>
+<table><tr><th>指标</th><th>关</th><th>开</th></tr>
+<tr><td>第 58 块</td><td>712 笔 / 12310 点</td><td>714 笔 / 12376 点（V 缝里 2 条跟缝走的丝）</td></tr>
+<tr><td>单块织一次</td><td>537 ms</td><td>634 ms</td></tr>
+<tr><td>全场 105 块重织</td><td>7.04 s</td><td>8.42 s</td></tr>
+<tr><td>被吸到轨上的贴壁点数（全场）</td><td>—</td><td>约 11 万点（都是原本就在壁口那层的点）</td></tr>
+</table>
+<h3>开关（控制台）</h3>
+<ul>
+<li><code>window.__gapStitch={on:false}</code> 关掉窄缝缝合；<code>window.__edgeCrisp={on:false}</code> 关掉收边。</li>
+<li><code>window.__edgeCrisp={rails:[2.0],tol:1.2}</code> 收得更狠；<code>{rails:[1.9,3.3],tol:0.8}</code> 改双轨。</li>
+<li>诊断：<code>window.__stitchStat</code> / <code>window.__crispStat</code> 分别是这一次两块逻辑动了多少点。</li>
+</ul>
+<p>只对<b>有缺口 / 孔洞 / 圆缺口</b>的块生效（本工程 22 块），没有这些几何的块一个点都不动。</p>
+</section>
 </main>
 <script>
 (function(){

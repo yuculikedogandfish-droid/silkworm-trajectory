@@ -10734,6 +10734,266 @@ showSplitPreview();
     return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
   }
 
+  /* ===== r49z-128：窄缝缝合 + 贴壁收边 =====
+     两个老问题一起收口：
+     ① 缺口之间那条缝（V 形楔、平行窄廊）补不上丝。r49z-126 的随机补笔要求「一口气走满 3 个点」，
+        可缝里离开两侧的丝只有 1~2 步，一落笔就贴到丝上被断掉；把 stride 调到 1，又满地冒出小毛团。
+        这里不再乱走：把「允许可织 + 离已有丝够远」的空格连成块，看主方向，顺着缝铺 1~3 条长丝。
+     ② 沿壁游走的丝各自停在 1.6~4 个单位的不同半径上，边看过去是一层毛。这里把它们吸到两条等距轨上，
+        边就成了两条干净、平行、不断线的丝。 */
+  function cellEdgePolys(cell) {
+    const out = [];
+    if (Array.isArray(cell.outline) && cell.outline.length >= 3) out.push(cell.outline);
+    allNotchPolys(cell).forEach(n => {
+      if (n && Array.isArray(n.pts) && n.pts.length >= 3) out.push(notchCurveOf(n) || n.pts);
+    });
+    (cell.islands || (cell.island ? [cell.island] : [])).forEach(o => out.push(holePolySample(o)));
+    (cell.holes || []).forEach(h => {
+      if (h && Array.isArray(h.pts) && h.pts.length >= 3) out.push(notchCurveOf(h) || h.pts);
+      else if (h) out.push(holePolySample(h));
+    });
+    if (cell.notch) out.push(holePolySample(cell.notch));
+    return out;
+  }
+  // 椭圆/圆孔 → 折线采样（只给「找最近边」用，28 段够细）
+  function holePolySample(h) {
+    const r = holeRXY(h);
+    const cx = Number(h.cx) || 0, cy = Number(h.cy) || 0;
+    const out = [];
+    for (let i = 0; i < 28; i++) {
+      const a = Math.PI * 2 * i / 28;
+      out.push({ x: cx + Math.cos(a) * r[0], y: cy + Math.sin(a) * r[1] });
+    }
+    return out;
+  }
+  // 到一组闭合折线的「最近距离 + 最近点 + 由壁指向该点的法线」
+  function nearestOnPolys(polys, x, y, bbox) {
+    let bd = Infinity, bx = x, by = y;
+    for (let i = 0; i < polys.length; i++) {
+      const pts = polys[i];
+      if (pts.length < 2) continue;
+      for (let j = 0, n = pts.length, k = n - 1; j < n; k = j++) {
+        const a = pts[k], b = pts[j];
+        // 轴对齐包围盒先排除，省掉绝大多数段
+        if (x < Math.min(a.x, b.x) - bbox || x > Math.max(a.x, b.x) + bbox
+          || y < Math.min(a.y, b.y) - bbox || y > Math.max(a.y, b.y) + bbox) continue;
+        const ex = b.x - a.x, ey = b.y - a.y, ll = ex * ex + ey * ey || 1e-6;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / ll));
+        const qx = a.x + ex * t, qy = a.y + ey * t;
+        const dd = Math.hypot(x - qx, y - qy);
+        if (dd < bd) { bd = dd; bx = qx; by = qy; }
+      }
+    }
+    if (!Number.isFinite(bd)) return null;
+    const nx = bd > 1e-6 ? (x - bx) / bd : 1, ny = bd > 1e-6 ? (y - by) / bd : 0;
+    return { d: bd, x: bx, y: by, nx: nx, ny: ny };
+  }
+
+  /* ① 窄缝缝合：在「允许可织 + 离丝 ≥ 1 格」的空白块里，按主方向铺长丝。 */
+  function stitchNarrowGaps(cell, paths, seed) {
+    if (!paths.length) return 0;
+    const minWH = Math.min(cell.w, cell.h);
+    const gs = Math.max(2.2, Math.min(3.2, minWH * 0.012));      // 细网格
+    const x0 = -cell.w / 2, y0 = -cell.h / 2;
+    const nx = Math.max(4, Math.floor(cell.w / gs) + 1);
+    const ny = Math.max(4, Math.floor(cell.h / gs) + 1);
+    const N = nx * ny;
+    const allow = new Uint8Array(N);
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        if (weaveAllowed(cell, x0 + ix * gs, y0 + iy * gs, 1.25)) allow[iy * nx + ix] = 1;
+      }
+    }
+    // 丝点的空间哈希：判「离最近的丝多远」用真实距离。
+    // （先用格子近似会误判：隔 1.5 个单位的点可能落进「丝所在的那一格」，缝里就整片判成「有丝」，一笔也落不下）
+    const hs = 2.0;
+    const sgrid = new Map();
+    const hkey = (gx, gy) => (gx + 2048) * 8192 + (gy + 2048);
+    const pushPt = (x, y) => {
+      const k = hkey(Math.floor(x / hs), Math.floor(y / hs));
+      let arr = sgrid.get(k);
+      if (!arr) sgrid.set(k, arr = []);
+      arr.push(x, y);
+    };
+    for (let i = 0; i < paths.length; i++) {
+      const pts = paths[i].pts || [];
+      for (let j = 0; j < pts.length; j++) pushPt(pts[j].x, pts[j].y);
+    }
+    const distStrand = (x, y) => {
+      const gx = Math.floor(x / hs), gy = Math.floor(y / hs);
+      let bd = 1e9;
+      // 半径 2 个格（4 单位）够覆盖 2.6 的判定半径，又只看 25 格，够快
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dy = -2; dy <= 2; dy++) {
+          const arr = sgrid.get(hkey(gx + dx, gy + dy));
+          if (!arr) continue;
+          for (let i = 0; i < arr.length; i += 2) {
+            const ddx = arr[i] - x, ddy = arr[i + 1] - y;
+            const dd = ddx * ddx + ddy * ddy;
+            if (dd < bd) bd = dd;
+          }
+        }
+      }
+      return bd > 1e8 ? 1e4 : Math.sqrt(bd);
+    };
+    // 空白格：能织 + 离最近的丝 ≥ 2.6 个单位
+    const empty = new Uint8Array(N);
+    let nEmpty = 0;
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const k = iy * nx + ix;
+        if (!allow[k]) continue;
+        if (distStrand(x0 + ix * gs, y0 + iy * gs) < 2.6) continue;
+        empty[k] = 1; nEmpty++;
+      }
+    }
+    if (nEmpty < 4) return 0;
+    // 连通块（4 邻域）
+    const lab = new Int32Array(N).fill(-1);
+    const stk = new Int32Array(N);
+    const comps = [];
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!empty[s0] || lab[s0] >= 0) continue;
+      const id = comps.length;
+      let sp = 0;
+      stk[sp++] = s0; lab[s0] = id;
+      const nodes = [];
+      while (sp > 0) {
+        const c0 = stk[--sp];
+        nodes.push(c0);
+        const cx0 = c0 % nx, cy0 = (c0 - cx0) / nx;
+        if (cx0 > 0 && empty[c0 - 1] && lab[c0 - 1] < 0) { lab[c0 - 1] = id; stk[sp++] = c0 - 1; }
+        if (cx0 < nx - 1 && empty[c0 + 1] && lab[c0 + 1] < 0) { lab[c0 + 1] = id; stk[sp++] = c0 + 1; }
+        if (cy0 > 0 && empty[c0 - nx] && lab[c0 - nx] < 0) { lab[c0 - nx] = id; stk[sp++] = c0 - nx; }
+        if (cy0 < ny - 1 && empty[c0 + nx] && lab[c0 + nx] < 0) { lab[c0 + nx] = id; stk[sp++] = c0 + nx; }
+      }
+      comps.push(nodes);
+    }
+    const h1 = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const seedL = Number.isFinite(seed) ? seed : 1;
+    const sp2 = Math.max(1.6, gs * 1.05);       // 落笔步长
+    let added = 0, totalLines = 0;
+    for (let ci = 0; ci < comps.length && totalLines < 8; ci++) {
+      const nodes = comps[ci];
+      if (nodes.length < 5) continue;
+      // 主方向（PCA）
+      let mx = 0, my = 0;
+      for (const k of nodes) { const ix = k % nx, iy = (k - ix) / nx; mx += x0 + ix * gs; my += y0 + iy * gs; }
+      mx /= nodes.length; my /= nodes.length;
+      let sxx = 0, syy = 0, sxy = 0, lat0 = Infinity, lat1 = -Infinity, ax0 = Infinity, ax1 = -Infinity;
+      for (const k of nodes) {
+        const ix = k % nx, iy = (k - ix) / nx;
+        const dx = (x0 + ix * gs) - mx, dy = (y0 + iy * gs) - my;
+        sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+      }
+      const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+      const ax = Math.cos(th), ay = Math.sin(th);        // 沿缝
+      const px = -ay, py = ax;                          // 垂直缝
+      for (const k of nodes) {
+        const ix = k % nx, iy = (k - ix) / nx;
+        const dx = (x0 + ix * gs) - mx, dy = (y0 + iy * gs) - my;
+        const a1 = dx * ax + dy * ay, l1 = dx * px + dy * py;
+        if (a1 < ax0) ax0 = a1; if (a1 > ax1) ax1 = a1;
+        if (l1 < lat0) lat0 = l1; if (l1 > lat1) lat1 = l1;
+      }
+      const lenA = ax1 - ax0, widL = lat1 - lat0;
+      if (lenA < 5) continue;                            // 太短的不铺，免得变成小毛团
+      // 缝的中线：沿主轴分箱，取每个箱里节点的平均横向位置 —— 这样缝是弯的也跟得上（直线会斜穿缺口）
+      const bins = new Map();
+      for (const k of nodes) {
+        const ix = k % nx, iy = (k - ix) / nx;
+        const dx = (x0 + ix * gs) - mx, dy = (y0 + iy * gs) - my;
+        const a1 = dx * ax + dy * ay, l1 = dx * px + dy * py;
+        const b = Math.floor((a1 - ax0) / gs);
+        let o = bins.get(b);
+        if (!o) bins.set(b, o = { s: 0, n: 0 });
+        o.s += l1; o.n++;
+      }
+      const b0 = Math.floor((ax0 - ax0) / gs), b1 = Math.floor((ax1 - ax0) / gs);
+      const centerAt = (t) => {
+        const b = Math.floor((t - ax0) / gs);
+        const o = bins.get(b);
+        if (!o || !o.n) return null;
+        // 前后各看一格，把中线抹顺一点
+        let s = o.s, n = o.n;
+        const pv = bins.get(b - 1), nx2 = bins.get(b + 1);
+        if (pv && pv.n) { s += pv.s / pv.n * 0.5; n += 0.5; }
+        if (nx2 && nx2.n) { s += nx2.s / nx2.n * 0.5; n += 0.5; }
+        return s / n;
+      };
+      // 缝里有几条丝：按宽度定，最多 2 条（再多就成排线了）
+      const lanes = widL < 5.0 ? 1 : 2;
+      for (let li = 0; li < lanes && totalLines < 4; li++) {
+        const off = lanes === 1 ? 0 : (li - 0.5) * Math.min(2.8, widL * 0.45);
+        let line = null;
+        for (let t = ax0 + 0.4; t <= ax1 - 0.4; t += sp2) {
+          const cen = centerAt(t);
+          if (cen == null) {
+            if (line && line.length >= 5) { paths.push({ pts: line, seed: seedL, b: 0, a: 0.18 }); added += line.length; totalLines++; }
+            line = null;
+            continue;
+          }
+          const jit = (h1(Math.round(t * 3), li, seedL) - 0.5) * 0.55;
+          const lat = cen + off + jit;
+          const qx = mx + ax * t + px * lat, qy = my + ay * t + py * lat;
+          if (!weaveAllowed(cell, qx, qy, 1.3) || distStrand(qx, qy) < 1.9) {
+            if (line && line.length >= 5) { paths.push({ pts: line, seed: seedL, b: 0, a: 0.18 }); added += line.length; totalLines++; }
+            line = null;
+            continue;
+          }
+          if (!line) line = [];
+          line.push({ x: Math.round(qx * 10) / 10, y: Math.round(qy * 10) / 10 });
+          pushPt(qx, qy);          // 新丝也算「已有丝」，下一条轨不会挤上来
+        }
+        if (line && line.length >= 5 && totalLines < 4) { paths.push({ pts: line, seed: seedL, b: 0, a: 0.18 }); added += line.length; totalLines++; }
+      }
+    }
+    return added;
+  }
+
+  /* ② 贴壁收边：把贴壁那层丝点（离壁 0.7 个单位往上、默认收到 2.0 一条轨）吸到等距轨上，
+        边口就从「一层毛」变成一条顺直、不断线的边。远处的丝一个点都不动。
+        window.__edgeCrisp = { rails:[2.0] } 单轨（默认，最干净）；
+        window.__edgeCrisp = { rails:[1.9,3.3], tol:0.8 } 双轨（两层细边）；
+        window.__edgeCrisp = { on:false } 整段关掉。 */
+  function crispEdgeRails(cell, paths) {
+    const polys = cellEdgePolys(cell);
+    if (!polys.length) return 0;
+    const cfg = (window.__edgeCrisp && typeof window.__edgeCrisp === 'object') ? window.__edgeCrisp : {};
+    const RAILS = Array.isArray(cfg.rails) && cfg.rails.length
+      ? cfg.rails.map(Number).filter(v => Number.isFinite(v) && v > 0)
+      : [2.0];
+    const BAND = Number.isFinite(cfg.band) ? Number(cfg.band) : (RAILS[RAILS.length - 1] + 1.2);
+    const TOL = Number.isFinite(cfg.tol) ? Number(cfg.tol) : 1.0;
+    // 诊断用（默认关）：window.__crispHist = {} 之后重织，能拿到「丝点离壁距离」的直方图
+    const hist = (window.__crispHist && typeof window.__crispHist === 'object') ? window.__crispHist : null;
+    let moved = 0;
+    for (let i = 0; i < paths.length; i++) {
+      const pts = paths[i].pts || [];
+      for (let j = 0; j < pts.length; j++) {
+        const p = pts[j];
+        if (hist) {
+          const h0 = nearestOnPolys(polys, p.x, p.y, 8);
+          const b = h0 ? 'd' + (Math.floor(h0.d / 0.4) * 0.4).toFixed(1) : 'far';
+          hist[b] = (hist[b] || 0) + 1;
+        }
+        const hit = nearestOnPolys(polys, p.x, p.y, BAND);
+        if (!hit || hit.d < 0.7 || hit.d > BAND) continue;
+        let best = -1, bd = Infinity;
+        for (let r = 0; r < RAILS.length; r++) {
+          const dd = Math.abs(hit.d - RAILS[r]);
+          if (dd < bd) { bd = dd; best = r; }
+        }
+        if (best < 0 || bd > TOL) continue;
+        const nd = RAILS[best];
+        p.x = Math.round((hit.x + hit.nx * nd) * 10) / 10;
+        p.y = Math.round((hit.y + hit.ny * nd) * 10) / 10;
+        moved++;
+      }
+    }
+    return moved;
+  }
+
   function weaveCellContent(agent, ix, iy) {
     if (!agent.cache || typeof agent.cache.get !== 'function') agent.cache = new Map();
     // 缓存 key 额外带上密度与丝量；改任一项都必须重织
@@ -11434,6 +11694,20 @@ showSplitPreview();
           if (cfg.debug) window.__fillStat = { fg: Math.round(fg * 100) / 100, gapW: Math.round(gapW * 10) / 10, seeds: seeds, strands: pump, ptsAdd: ptsAdd };
         }
       } catch (e) {}
+    }
+
+    // r49z-128：窄缝缝合 + 贴壁收边（只对「有孔/有缺口」的块跑，普通方块不受影响）
+    const hasEdgeGeo = allNotchPolys(cell).length > 0
+      || (cell.islands || []).length > 0
+      || (Array.isArray(cell.holes) && cell.holes.length > 0)
+      || !!cell.notch;
+    if (!blank && paths.length && hasEdgeGeo) {
+      if (!window.__gapStitch || window.__gapStitch.on !== false) {
+        try { window.__stitchStat = stitchNarrowGaps(cell, paths, seed); } catch (e) { }
+      }
+      if (!window.__edgeCrisp || window.__edgeCrisp.on !== false) {
+        try { window.__crispStat = crispEdgeRails(cell, paths); } catch (e) { }
+      }
     }
 
     // r49z-6：密度越高、单根越细（√反比），否则 720 条同宽丝会把整格涂成一块纯白
@@ -19989,7 +20263,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-127';
+  window.__habBuild = 'r49z-128';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
