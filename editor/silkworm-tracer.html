@@ -10757,6 +10757,23 @@ showSplitPreview();
     __spdMemo.tkey = tk; __spdMemo.val = acc;
     return acc;
   }
+  // 场景导出携带独立的速度轨道，供网页和原生渲染使用。
+  function speedIntForScene(t, sortedKeys) {
+    const first = sortedKeys[0];
+    let acc = Number(first.v) * Math.min(t, first.t);
+    if (t > first.t) {
+      for (let i = 0; i < sortedKeys.length - 1; i++) {
+        const p = sortedKeys[i], q = sortedKeys[i + 1];
+        if (t <= p.t) break;
+        const end = Math.min(t, q.t);
+        if (end > p.t) acc += speedSegInt(p, q, p.t, end);
+        if (t <= q.t) break;
+      }
+      const last = sortedKeys[sortedKeys.length - 1];
+      if (t > last.t) acc += Number(last.v) * (t - last.t);
+    }
+    return acc;
+  }
   // 这一刻的蚕数档（1..12）；没有轨道返回 null（＝各块用自己的「每格蚕数」）
   function wormLevelAt(t) {
     const tr = habTrackKeys('worm');
@@ -20471,7 +20488,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-133';
+  window.__habBuild = 'r49z-134';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -22050,6 +22067,7 @@ null
       center: { x: +((b.x0 + b.x1) / 2).toFixed(3), y: +((b.y0 + b.y1) / 2).toFixed(3) },
       // r49：区间与全局样式；母版的第 n 帧 → 绝对秒数 = start + n/(N-1) * (end-start)
       timeline: timelineSnapshot(),
+      speedTrack: habTrackKeys('speed').map(k => ({ t: k.t, v: k.v, e: k.e || 'linear', bz: Array.isArray(k.bz) ? k.bz.slice(0, 4) : undefined })),
       silkDefaults: silkDefaults(),
       range: timelineRange(),
       join: habitat.join ? { on: !!habitat.join.on, t0: Number(habitat.join.t0) || 0, t1: Number(habitat.join.t1) || 0 } : null,
@@ -24014,6 +24032,9 @@ null
     const growFrac = 0.42, holdFrac = 0.88;
     const uFloor = 0.62;
     const queue = [];
+    const exportSpeedKeys = Array.isArray(scene.speedTrack) ? scene.speedTrack.slice().sort((a, b) => a.t - b.t) : [];
+    const exportSpeedNow = exportSpeedKeys.length && rg ? speedIntForScene(tAbsCam, exportSpeedKeys) : 0;
+    const exportSpeedStarts = new Map();
     scene.units.forEach((u, i) => {
       let agent = cache && cache[i];
       if (!agent) {
@@ -24023,9 +24044,17 @@ null
       }
       if (rg) {
         const tAbs = rg.start + T * (rg.end - rg.start);
-        const dur = Number.isFinite(u.effDuration) && u.effDuration > 0 ? u.effDuration : 1e9;
         const st = Number.isFinite(u.start) ? u.start : 0;
-        const raw = Math.max(0, Math.min(1, (tAbs - st) / dur));
+        let raw;
+        if (exportSpeedKeys.length) {
+          if (!exportSpeedStarts.has(st)) exportSpeedStarts.set(st, speedIntForScene(st, exportSpeedKeys));
+          const duration = Number.isFinite(u.duration) && u.duration > 0 ? Math.max(2, Math.min(120, u.duration)) : 22;
+          const scale = Number.isFinite(u.speedScale) ? Math.max(0.02, Math.min(3, u.speedScale)) : 1;
+          raw = Math.max(0, Math.min(1, Math.max(0, exportSpeedNow - exportSpeedStarts.get(st)) * scale / duration));
+        } else {
+          const dur = Number.isFinite(u.effDuration) && u.effDuration > 0 ? u.effDuration : 1e9;
+          raw = Math.max(0, Math.min(1, (tAbs - st) / dur));
+        }
         const cap = Number.isFinite(u.progressCap) ? u.progressCap : 1;
         agent.u = Math.max(0, Math.min(1, raw * cap));
       } else if (isLoop) {

@@ -1,7 +1,7 @@
 const {app,BrowserWindow}=require('electron');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
-const html=fs.readFileSync('docs/index.html','utf8');
+const html=fs.readFileSync(process.env.HABITAT_TEST_HTML || 'docs/index.html','utf8');
 const start=html.indexOf('  function ledComposeFrame(g, scene, T, isLoop, W, H, cache, transparent) {');
 const end=html.indexOf('\n  function ledComposeFrameRaw(',start);
 if(start<0||end<0)throw Error('Cannot find compositor');
