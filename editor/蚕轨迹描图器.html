@@ -18103,29 +18103,6 @@ null
       }
       if (typeof window.__egPickAt === 'function' && window.__egPickAt(p, ev)) { ev.preventDefault(); return; }
     }
-    /* r49z-121：叠块穿透。同一处 3 秒内再点一下 = 换到压在这一处的下一块
-       （层层叠叠时不用先把上面的拖走）。只有"这点下真叠了好几块"才接管，
-       单块处连点两次的手感和以前一模一样。正在画线（双击收笔）时不接管。 */
-    const we0 = habitat.weaveEdit;
-    if (!ev.altKey && !habitat.newOutline
-      && !(we0 && (we0.mode || we0.tool === 'notch'))
-      && pickCycleIsRepeat(p)) {
-      const st = pickCycleStep(p);
-      if (st && st.n > 1) {
-        const nxt = st.agent;
-        const curId = (habitat.weaveEdit && habitat.weaveEdit.agentId) || habitat.selected;
-        if (nxt.id !== curId) {
-          selectAgent(nxt.id);
-          if (nxt.kind === 'weave' && window.__weaveHooks && window.__weaveHooks.enter) window.__weaveHooks.enter(nxt.id);
-          beginAgentDrag(nxt, ev);
-          try {
-            toast('换成「' + nxt.id + '」：第 ' + (st.i + 1) + '/' + st.n + ' 块（压在这一处的下一块）· 原地再点继续换', 'ok');
-          } catch (_) {}
-          ev.preventDefault();
-          return;
-        }
-      }
-    }
     // r49z-59：渐隐方向锚点常常比块框还靠外，正好压在取景框的边角上。
     // 取景框分支在手柄之前，会把「拖锚点」抢成「拖取景框」。所以先认编辑手柄。
     let preHandle = null, preHandlePx = Infinity;
@@ -18188,6 +18165,27 @@ null
         try { world.setPointerCapture(ev.pointerId); } catch (_) {}
         ev.preventDefault();
         return;
+      }
+    }
+    // 取景框和编辑手柄优先于叠块轮选，避免原地拖手柄时切到下面的块。
+    const we0 = habitat.weaveEdit;
+    if (!preHandle && !ev.altKey && !habitat.newOutline
+      && !(we0 && (we0.mode || we0.tool === 'notch'))
+      && pickCycleIsRepeat(p)) {
+      const st = pickCycleStep(p);
+      if (st && st.n > 1) {
+        const nxt = st.agent;
+        const curId = (habitat.weaveEdit && habitat.weaveEdit.agentId) || habitat.selected;
+        if (nxt.id !== curId) {
+          selectAgent(nxt.id);
+          if (nxt.kind === 'weave' && window.__weaveHooks && window.__weaveHooks.enter) window.__weaveHooks.enter(nxt.id);
+          beginAgentDrag(nxt, ev);
+          try {
+            toast('换成「' + nxt.id + '」：第 ' + (st.i + 1) + '/' + st.n + ' 块（压在这一处的下一块）· 原地再点继续换', 'ok');
+          } catch (_) {}
+          ev.preventDefault();
+          return;
+        }
       }
     }
     // 按轮廓新建：点几下画出外框顶点，双击封闭后建单元
@@ -20488,7 +20486,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-135';
+  window.__habBuild = 'r49z-136';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -27665,7 +27663,8 @@ null
       // 想在编辑态移动整组：点场地空白退出编辑，再拖任一成员（非编辑态仍然整组走）。
       if (inEditMode()) { pending = null; own = null; return; }
       const ids = moveSet(hit.id);
-      own = { ids, base: baseOf(ids), start: p, anchor: hit.id };
+      own = { ids, base: baseOf(ids), start: p, anchor: hit.id,
+        clientX: e.clientX, clientY: e.clientY, armed: false };
       if (window.__coincideLock) window.__coincideLock(hit);
     }, true);
     window.addEventListener('pointermove', (e) => {
@@ -27677,6 +27676,11 @@ null
         return;
       }
       if (own) {
+        if (!e.buttons) { own = null; guides = []; return; }
+        if (!own.armed) {
+          if (Math.hypot(e.clientX - own.clientX, e.clientY - own.clientY) < 5) return;
+          own.armed = true;
+        }
         const p = toWorld(e);
         const dx = p.x - own.start.x, dy = p.y - own.start.y;
         own.ids.forEach(id => { const a = byId(id); const b = own.base[id]; if (a && b && !a.locked) { a.x = b.x + dx; a.y = b.y + dy; } });
