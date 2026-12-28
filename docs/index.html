@@ -20488,7 +20488,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-134';
+  window.__habBuild = 'r49z-135';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -24091,7 +24091,18 @@ null
     } catch (e) {}
     // r49z-57：块缝时间轨——这一帧的缝宽按绝对秒取样（预览里不走这里，用当前播放头）
     queue.forEach(a => { a.__tNow = (typeof tAbsCam === 'number' && isFinite(tAbsCam)) ? tAbsCam : null; });
-    queue.forEach(a => weaveDraw(g, a, v));
+    queue.forEach(a => {
+      // 普通单元完全处于画布外时不必重画。并集和铺格可能跨越单元边界，保留原路径。
+      if (!window.__ledCullOff && !a.seam && !a.tileField) {
+        const rotation = weaveRotOf(a);
+        const cs = Math.abs(Math.cos(rotation)), sn = Math.abs(Math.sin(rotation));
+        const hw = (a.w * cs + a.h * sn) / 2, hh = (a.w * sn + a.h * cs) / 2;
+        const pad = Math.max(64, 30 * v.s);
+        if (v.px(ax(a) + hw) < -pad || v.px(ax(a) - hw) > W + pad ||
+            v.py(ay(a) + hh) < -pad || v.py(ay(a) - hh) > H + pad) return;
+      }
+      weaveDraw(g, a, v);
+    });
     if (window.__habProbeU) {
       const us = queue.map(a => a.u || 0);
       window.__habUStat = {
