@@ -20471,7 +20471,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-132';
+  window.__habBuild = 'r49z-133';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -23931,18 +23931,28 @@ null
       cur.drawImage(cv, 0, 0, W2, H2, 0, 0, W, H);
       cur.restore();
     }
-    if (taa <= 0) return;
+    if (taa <= 0) {
+      window.__habTAAScene = null;
+      window.__habTAATime = null;
+      return;
+    }
     // r49z-89：时间抗锯齿。丝只有 0.2–0.5 px，镜头每帧换一个缩放比就重新采样一次，
     // 同一根线落在不同子像素上 → 整幅丝网集体抖。把当前帧和上一帧按 taa 权重叠一次，
     // 抖动被平均掉；代价是快速运镜时会有轻微拖影（慢拉几乎看不出）。
     const srcCv = window.__habTAACv;
     const prev = window.__habTAAPrev;
+    const range = scene && scene.range;
+    const absoluteTime = range && Number.isFinite(range.start) && Number.isFinite(range.end)
+      ? range.start + T * (range.end - range.start) : T;
+    const elapsed = absoluteTime - window.__habTAATime;
+    const historyValid = window.__habTAAScene === scene && Number.isFinite(window.__habTAATime)
+      && elapsed > 0 && elapsed <= 0.25;
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
     g.clearRect(0, 0, W, H);
     g.drawImage(srcCv, 0, 0, W, H);
-    if (prev && prev.width === W && prev.height === H) {
+    if (historyValid && prev && prev.width === W && prev.height === H) {
       g.globalAlpha = taa;
       g.drawImage(prev, 0, 0);
       g.globalAlpha = 1;
@@ -23958,6 +23968,8 @@ null
     pg.setTransform(1, 0, 0, 1, 0, 0);
     pg.clearRect(0, 0, W, H);
     pg.drawImage(srcCv, 0, 0);
+    window.__habTAAScene = scene;
+    window.__habTAATime = absoluteTime;
   }
   function ledComposeFrameRaw(g, scene, T, isLoop, W, H, cache, transparent) {
     habitat.composing = true;          // 成品帧里不画编辑用的壁/手柄
