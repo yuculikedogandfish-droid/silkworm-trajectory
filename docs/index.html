@@ -4695,7 +4695,7 @@ if (window.parent !== window) {
       <h3>丝线与蚕的观感</h3>
     <p class="hab-note" id="habSilkLockNote" style="margin:2px 0 4px">块外观：全部跟随全局（改这里＝改所有块）。</p>
     <div class="row"><button type="button" id="habSilkLockAll" title="把所有块的单独外观清掉，统一回到这份全局设置">全部回全局</button></div>
-      <div class="row"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
+      <div class="row" id="habWormSizeRow" style="display:none"><label>蚕大小</label><input type="range" id="habWormSize" min="0.5" max="2" step="0.05" value="1"><span class="hab-note" id="habWormSizeVal" style="margin:0">1.00×</span></div>
       <div class="row"><label>重复密度</label><input type="range" id="habPathBoost" min="0.15" max="12" step="0.1" value="1"><span class="hab-note" id="habPathBoostVal" style="margin:0">1.0×</span></div>
       <div class="row"><label>密度怎么算</label><select id="habDensMode" title="重复密度只是「这一格里的丝总根数」，不改变丝的真丝质感；下面选多出来的丝怎么呈现">
         <option value="swarm" selected>多蚕同时织（默认 · 密度＝同时在织的蚕数）</option>
@@ -4785,7 +4785,7 @@ if (window.parent !== window) {
       <h3>记录</h3>
       <button type="button" id="habSave">保存工程（.json）</button>
       <div class="row" style="gap:6px;flex-wrap:wrap">
-        <button type="button" id="habNew" title="把当前这份工程清空（块、蚕、镜头键、块缝键都删掉），工程名保持不变；要一份独立的新工程请用上面的「新建并开在这里」">清空当前工程</button>
+        <button type="button" id="habNew" title="清空当前工程的块、蚕和关键帧，保留工程名">清空当前工程</button>
         <button type="button" id="habLoad">载入工程（.json）</button>
       </div>
       <input type="file" id="habSceneFile" accept=".json" hidden>
@@ -4808,6 +4808,7 @@ if (window.parent !== window) {
         <select id="habLedRes">
           <option value="2419x1360">2419×1360（16:9）</option>
           <option value="2240x2240" selected>2240×2240（1:1 作品）</option>
+          <option value="3200x3200">3200×3200（LED 母版）</option>
           <option value="2048x1536">2048×1536（4:3 交付）</option>
           <option value="2093x1573">2093×1573（4:3 屏体理论）</option>
           <option value="2560x1920">2560×1920（4:3 2K）</option>
@@ -4827,7 +4828,7 @@ if (window.parent !== window) {
       <button type="button" id="habLedCmd">复制母版渲染命令</button>
       <h3>网页端导出视频</h3>
       <p class="hab-note">直接在这里录一段循环片（WebM），不用回本地跑渲染脚本。超过 30 秒或选母版分辨率时会边录边写盘，不占内存也不会断。</p>
-      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框：画布右上工具条上的「取景框」勾选框开关显示；框的中心 / 宽高 / 精度在下方「镜头时间轴」那一块里（标题行下面那条「取景框与运镜」，点开就能改），镜头关键帧与编组收缝也在同一块里（「收起」按钮可整块折起，收没收起会记住）。</p>
+      <p class="hab-note">导出分辨率（视频 / 图片 / 帧序列共用）。取景框：画布右上工具条上的「取景框」勾选框开关显示；框的中心 / 宽高 / 精度在下方「镜头时间轴」那一块里（标题行下面那条「取景框与运镜」，点开就能改），镜头关键帧、全场速度和每格蚕数也在同一块里（「收起」按钮可整块折起，收没收起会记住）。</p>
       <label style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:12px;line-height:1.45;color:#cfe0d5;cursor:pointer"><input type="checkbox" id="habExportFollow" checked style="flex:0 0 auto"> <span>导出＝取景框（<b id="habExportFollowDims">2240×2240</b>）<span style="opacity:.55"> · 不勾＝单独选试片</span></span></label>
       <div class="hab-vid-row">
         <select id="habVidRes">
@@ -5033,7 +5034,6 @@ if (window.parent !== window) {
         <div class="row"><label>每格蚕数</label><input type="range" id="habWeaveWorms" min="1" max="12" step="1" value="8"><span class="hab-adj-val" id="habWeaveWormsVal">8</span></div>
         <div class="row"><label>分层</label><input type="range" id="habWeaveStrata" min="1" max="3" step="1" value="2"><span class="hab-adj-val" id="habWeaveStrataVal">2</span></div>
         <div class="row"><label>块亮度</label><input type="range" id="habWeaveTone" min="0.15" max="1.2" step="0.01" value="0.85"><span class="hab-adj-val" id="habWeaveToneVal">0.85</span></div>
-        <div class="row"><label>块缝</label><input type="range" id="habWeaveGap" min="0" max="40" step="2" value="6"><span class="hab-adj-val" id="habWeaveGapVal">6</span></div>
         <div class="row"><label title="所有孔洞 / 缺口的渐隐宽度一起放大或收小；之后单个孔的方向锚点仍是在这个倍数上做比例">渐隐总控</label><input type="range" id="habFeatherGain" min="0.1" max="3" step="0.05" value="1"><span class="hab-adj-val" id="habFeatherGainVal">1.00×</span></div>
         <div class="row"><label title="方向锚点的个数：4 个好抓、16 个更细；改数量时会按原来宽窄重采样">渐隐锚点</label><select id="habFeatherDirs"><option value="4">4 个方向</option><option value="8">8 个方向</option><option value="16">16 个方向</option></select><button type="button" class="mini" id="habFeatherReset" title="把这一格所有孔洞 / 缺口的方向倍率全归 1（「渐隐总控」不动）">方向归 1</button></div>
         <label class="row" style="margin:2px 0 4px;font-size:11.5px" title="勾上后，孔洞 / 缺口会出现方向锚点：往外拖＝这个方向渐隐更宽，往里拖＝更窄；双击某个锚点＝这个方向归 1"><input type="checkbox" id="habFeatherEdit"> <span id="habFeatherEditTxt">渐隐方向锚点（8 个点）</span></label>
@@ -5258,10 +5258,8 @@ if (window.parent !== window) {
     <div class="hab-seq-body">
       <div class="hab-seq-rows" id="habSeqRows">
         <div class="hab-seq-rowhead" data-track="cam"><i></i><div><b>镜头</b><em>推近 / 拉远 / 平移</em></div></div>
-        <div class="hab-seq-rowhead" data-track="join"><i></i><div><b>收缝</b><em>整组 有缝→无缝</em></div></div>
-        <div class="hab-seq-rowhead" data-track="gap"><i></i><div><b>块缝</b><em id="habSeqGapWho">逐块缝宽</em></div></div>
-    <div class="hab-seq-rowhead" data-track="speed"><i></i><div><b>速度</b><em id="habSeqSpeedWho">全场 0.05×</em></div></div>
-    <div class="hab-seq-rowhead" data-track="worms"><i></i><div><b>蚕数</b><em id="habSeqWormWho">全场每格蚕数</em></div></div>
+    <div class="hab-seq-rowhead" data-track="speed"><i></i><div><b>全场速度</b><em id="habSeqSpeedWho">全场 0.05×</em></div></div>
+    <div class="hab-seq-rowhead" data-track="worms"><i></i><div><b>全场每格蚕数</b><em id="habSeqWormWho">全场每格蚕数</em></div></div>
       </div>
       <div class="hab-seq-canvas-wrap"><canvas id="habSeqCanvas" tabindex="0"></canvas></div>
       <div class="hab-seq-insp" id="habSeqInsp"></div>
@@ -10207,6 +10205,8 @@ showSplitPreview();
     const baseAng = angRaw + flipAng;
     const wob = Math.max(0.6, minWH * 0.003);
     const wallR = minWH * 0.02;
+    // r49z-132：只延长外框碰撞后的切向滑行，不改变内部路线、孔洞和缺口碰撞。
+    const edgeGlide = (window.__edgeGlide && typeof window.__edgeGlide === 'object') ? window.__edgeGlide : {};
     let cur = [];
     const flush = () => { if (cur.length > 3) segs.push(cur); cur = []; };
     let last = { x: px0, y: py0 };
@@ -10281,8 +10281,12 @@ showSplitPreview();
           // ② 顺壁滑一小段：短、带抖、越滑越往内一点点
           const tx = -vy, ty = vx;
           const sgn = (Math.cos(h) * tx + Math.sin(h) * ty) >= 0 ? 1 : -1;
-          const run = minWH * (0.018 + rng() * 0.045);
-          const stp = 2 + Math.floor(rng() * 2);
+          const outerFrame = c && c.kind === 'frame' && edgeGlide.on === true;
+          const run = minWH * (outerFrame
+            ? (Number.isFinite(edgeGlide.min) ? edgeGlide.min : 0.030)
+              + rng() * (Number.isFinite(edgeGlide.max) ? edgeGlide.max : 0.075)
+            : 0.018 + rng() * 0.045);
+          const stp = outerFrame ? 3 + Math.floor(rng() * 3) : 2 + Math.floor(rng() * 2);
           for (let s3 = 1; s3 <= stp; s3++) {
             const t2 = run * (s3 / stp);
             const ins = ins0 + t2 * 0.28;
@@ -11208,13 +11212,18 @@ showSplitPreview();
         + 'f' + Math.round(i.feather || 0)
         + (Array.isArray(i.fp) ? 'w' + i.fp.map(v => Math.round((Number(v) || 0) * 100)).join('.') : '')).join(';')
       : '';
+    const edgeGlideKey = (() => {
+      const g = (window.__edgeGlide && typeof window.__edgeGlide === 'object') ? window.__edgeGlide : {};
+      return [g.on === true ? 1 : 0, Number.isFinite(g.min) ? g.min : 0.030, Number.isFinite(g.max) ? g.max : 0.075].join(',');
+    })();
     const key = cellKey + ',' + dens.toFixed(2) + '|b' + unitBal.toFixed(2)
       + 'p' + Math.round(unitBias.x * 100) + ',' + Math.round(unitBias.y * 100)
       + '|cn' + weaveCornerMode() + 'f1' + holesSig + notchSig + featSig
       + '|fg' + Math.round(featherGain() * 100)
       // r49z-129：蚕数轨道的最高档会改「按几档织」，必须进 key，否则加了键还吃旧织场
       + '|wv' + wormBuildWorms(agent)
-      + '|eg' + (() => { const e = unitEdgeGlowOf(agent); const sg = e.segs; return [e.amt, e.band].join(',') + '|s' + (sg == null ? '*' : sg.join('.')); })();
+      + '|eg' + (() => { const e = unitEdgeGlowOf(agent); const sg = e.segs; return [e.amt, e.band].join(',') + '|s' + (sg == null ? '*' : sg.join('.')); })()
+      + '|gl' + edgeGlideKey;
     const hit = agent.cache.get(key);
     if (hit) return hit;
     const seed = (((agent.seed >>> 0) ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263)) ^ 0x9e3779b9) >>> 0;
@@ -12149,7 +12158,10 @@ showSplitPreview();
   const WEAVE_TAU = Math.PI * 2;
   function ax(a) { return a && Number.isFinite(a.__jx) ? a.__jx : (a ? a.x : 0); }
   function ay(a) { return a && Number.isFinite(a.__jy) ? a.__jy : (a ? a.y : 0); }
+  // r49z-130 暂停两条缝动画，工程保留原始区间及关键帧。
+  const seamAnimationEnabled = false;
   function joinUAt(t) {
+    if (!seamAnimationEnabled) return 0;
     const j = habitat.join;
     if (!j || !j.on) return 0;
     const t0 = Number(j.t0);
@@ -13079,9 +13091,9 @@ null
   function weaveWallProject(cell, x, y, pad) {
     const p = pad || 1.6;
     let best = null;
-    const keep = (nx, ny, d) => {
+    const keep = (nx, ny, d, kind) => {
       if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
-      if (!best || d < best.d) best = { x: nx, y: ny, d };
+      if (!best || d < best.d) best = { x: nx, y: ny, d, kind: kind || 'inner' };
     };
     const islands = cell.islands || (cell.island ? [cell.island] : []);
     islands.forEach(isl => {
@@ -13154,9 +13166,9 @@ null
     // 只去缝档（cell.edgeMargin > 0）：不把丝贴回格子框，贴出来的那圈亮边就是用户说的白框
     const em = Math.max(0, Number(cell.edgeMargin) || 0);
     const hw = cell.w / 2 - p + em, hh = cell.h / 2 - p + em;
-    if (Math.abs(x) > hw) keep(Math.sign(x) * hw, y, Math.abs(x) - hw);
-    if (Math.abs(y) > hh) keep(x, Math.sign(y) * hh, Math.abs(y) - hh);
-    return best ? { x: best.x, y: best.y } : null;
+    if (Math.abs(x) > hw) keep(Math.sign(x) * hw, y, Math.abs(x) - hw, 'frame');
+    if (Math.abs(y) > hh) keep(x, Math.sign(y) * hh, Math.abs(y) - hh, 'frame');
+    return best ? { x: best.x, y: best.y, kind: best.kind || 'inner' } : null;
   }
 
   // 撞壁法线：越界点若是掉进圆孔/缺口，返回孔心指向该点的单位法线 + 壁面接触点
@@ -15635,7 +15647,7 @@ null
       silkSoftLevel(), silkCrossLevel(), silkBezierOn() ? 1 : 0, weaveCornerFillMul()];
     list.forEach(a => {
       parts.push(a.id, Math.round(ax(a) * 10), Math.round(ay(a) * 10), a.w, a.h, a.seed, weaveRotOf(a),
-        habitat.join && habitat.join.on ? (habitat.join.t0 + '-' + habitat.join.t1 + '-' + habNowSec()) : 'j0',
+        seamAnimationEnabled && habitat.join && habitat.join.on ? (habitat.join.t0 + '-' + habitat.join.t1 + '-' + habNowSec()) : 'j0',
         a.seam || '', a.seamMode || '', Number.isFinite(a.gap) ? a.gap : '',
         a.tone, a.coverage, a.strata, a.worms, a.scaleK,
         a.hideSilk ? 1 : 0, a.bodyVisible === false ? 1 : 0,
@@ -16209,7 +16221,12 @@ null
       syncRoutePanel();
     });
     bind('habTlInterval', () => { tl().interval = parseFloat(document.getElementById('habTlInterval').value); timelineChanged(); });
-    bind('habTlSpeed', () => { tl().speed = parseFloat(document.getElementById('habTlSpeed').value); timelineChanged(); });
+    bind('habTlSpeed', () => {
+      const speed = document.getElementById('habTlSpeed').valueAsNumber;
+      if (!Number.isFinite(speed)) return;
+      tl().speed = speed;
+      timelineChanged(false);
+    });
     const tlSpeedResetEl = document.getElementById('habTlSpeedReset');
     if (tlSpeedResetEl) tlSpeedResetEl.addEventListener('click', () => {
       const odd = weaveUnits().filter(a => Number.isFinite(a.speedScale) && Math.abs(a.speedScale - 1) > 1e-6);
@@ -20454,7 +20471,7 @@ null
      「放进剪贴板的时刻」，谁新用谁——所以 A 页复制、B 页粘贴就能直接搬格子，跨工程也一样。
      存进去前剥掉只跟本页有关的字段（跑到一半的丝、位图缓存、闪框），体积只跟几何有关。 */
   const WEAVE_CLIP_KEY = 'silkworm-habitat-clip/v2';
-  window.__habBuild = 'r49z-129';
+  window.__habBuild = 'r49z-132';
   /* r49z-69b：记住指针最后停在哪 —— 跨工程粘贴要「贴在鼠标那儿」，不是视野中央。
      用 window 上的捕获监听，指针在画布外（右栏、时间轴）也能知道「不在画布上」，那时退回视野中心。 */
   const habPtr = { cx: 0, cy: 0, ok: false, at: 0 };
@@ -21048,7 +21065,7 @@ null
      温湿度、丝线外观、孔形、导出档这些设定留着。 */
   document.getElementById('habNew').addEventListener('click', () => {
     if (habitat.__ro) { toast('这个标签页是只读的：先点「接管编辑」，再清空。', 'err'); return; }
-    if (!confirm('清空当前工程：删掉场地里的所有块、蚕、镜头键与块缝键，从空场地重新开始？\n\n'
+    if (!confirm('清空当前工程：删掉场地里的所有块、蚕与关键帧，从空场地重新开始？\n\n'
       + '温湿度、丝线外观、孔形、导出设置会保留，工程名也不变。\n'
       + '想留底稿请先点「保存工程（.json）」。')) return;
     try {
@@ -22346,8 +22363,6 @@ null
   };
   const SEQ_ROWS = [
     { id: 'cam', name: '镜头' },
-    { id: 'join', name: '收缝' },
-    { id: 'gap', name: '块缝' },
     { id: 'speed', name: '速度' },
     { id: 'worms', name: '蚕数' },
   ];
@@ -22432,6 +22447,7 @@ null
   }
   // 块缝轨道取样：给定时刻这一块应该多宽的缝。没有轨道 → 用 agent.gap 原值（老工程逐像素一致）
   function gapTrackSample(a, t) {
+    if (!seamAnimationEnabled) return null;
     const tr = a && Array.isArray(a.gapTrack) ? a.gapTrack : null;
     if (!tr || !tr.length) return null;
     if (tr.length === 1) return tr[0].g;
@@ -22473,12 +22489,8 @@ null
   function seqAllTimes() {
     const out = [];
     seqCamKeys().forEach(k => out.push(Number(k.t)));
-    const a = seqGapUnit();
-    if (a && Array.isArray(a.gapTrack)) a.gapTrack.forEach(k => out.push(Number(k.t)));
     habTrackKeys('speed').forEach(k => out.push(Number(k.t)));
     habTrackKeys('worm').forEach(k => out.push(Number(k.t)));
-    const j = habitat.join || {};
-    if (j.on) { out.push(Number(j.t0) || 0, Number(j.t1) || 0); }
     return out.filter(v => Number.isFinite(v));
   }
   function seqFitAll() {
@@ -22739,73 +22751,11 @@ null
     });
     if (!camK.length) seqEmptyHint(g, SEQ.padL + 4, camY, '双击这一行 = 记下当前取景框（换个时刻再打一帧就有推拉）');
 
-    /* ---- 收缝轨（一段区间） ---- */
-    const j = habitat.join || {};
-    const jy = seqRowY(1);
-    const jt0 = Number.isFinite(j.t0) ? j.t0 : 0;
-    const jt1 = Number.isFinite(j.t1) ? j.t1 : 8;
-    const xj0 = seqTimeToX(jt0), xj1 = seqTimeToX(jt1);
-    const jl = Math.min(xj0, xj1), jr = Math.max(xj0, xj1);
-    const by = jy + 8, bh = SEQ.rowH - 16;
-    seqRoundRect(g, jl, by, Math.max(5, jr - jl), bh, 5);
-    g.fillStyle = j.on ? 'rgba(121,203,182,0.22)' : 'rgba(255,255,255,0.05)';
-    g.fill();
-    g.strokeStyle = j.on ? 'rgba(121,203,182,0.85)' : 'rgba(255,255,255,0.20)';
-    g.lineWidth = 1.2;
-    g.stroke();
-    if (jr - jl > 110) {
-      g.font = '10px "Microsoft YaHei", system-ui, sans-serif';
-      g.fillStyle = j.on ? 'rgba(216,248,239,0.95)' : 'rgba(216,248,239,0.50)';
-      g.textAlign = 'center';
-      g.fillText((j.on ? '有缝 → 无缝' : '未启用收缝') + ' · ' + jt0.toFixed(1) + '→' + jt1.toFixed(1) + 's', (jl + jr) / 2, by + bh / 2);
-      g.textAlign = 'left';
-    }
-    [[xj0, 'a'], [xj1, 'b']].forEach(pair => {
-      const hx = pair[0], side = pair[1];
-      if (hx < -10 || hx > W + 10) return;
-      const on = !!(SEQ.sel && SEQ.sel.track === 'join' && SEQ.sel.side === side);
-      const hov = !!(SEQ.hover && SEQ.hover.side === side);
-      seqRoundRect(g, hx - 3.5, jy + 5, 7, SEQ.rowH - 10, 3);
-      g.fillStyle = on ? '#FFF3DC' : (hov ? '#9FD8C8' : 'rgba(121,203,182,0.92)');
-      g.fill();
-      g.strokeStyle = 'rgba(6,10,12,0.85)';
-      g.lineWidth = 1;
-      g.stroke();
-    });
-    if (!j.on) seqEmptyHint(g, SEQ.padL + 4, jy + 8, '');
-
-    /* ---- 块缝轨 ---- */
-    const unit = seqGapUnit();
-    const gapY = seqRowY(2) + SEQ.rowH / 2;
-    const gapK = unit ? (Array.isArray(unit.gapTrack) ? unit.gapTrack.slice().sort((a, b) => a.t - b.t) : []) : [];
-    if (gapK.length > 1) {
-      for (let i = 0; i < gapK.length - 1; i++) {
-        const xa = seqTimeToX(gapK[i].t), xb = seqTimeToX(gapK[i + 1].t);
-        if (xb < -20 || xa > W + 20) continue;
-        g.strokeStyle = 'rgba(122,156,214,0.40)';
-        g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(xa, gapY); g.lineTo(xb, gapY); g.stroke();
-        if (xb - xa > 46) seqChipAt(g, (xa + xb) / 2, gapY - 10, seqEaseShort(gapK[i].e), 'rgba(122,156,214,0.18)', 'rgba(198,216,250,0.92)');
-      }
-    }
-    gapK.forEach(k => {
-      const x = seqTimeToX(k.t);
-      if (x < -14 || x > W + 14) return;
-      const sel = !!(SEQ.sel && SEQ.sel.k === k);
-      const hov = !!(SEQ.hover && SEQ.hover.k === k);
-      seqDiamondAt(g, x, gapY, 5.5, sel, hov, '#8FB0E8');
-      if (sel || hov || gapK.length < 9) {
-        seqChipAt(g, x, gapY + 12, (Math.round((Number(k.g) || 0) * 10) / 10).toFixed(1) + 'px', 'rgba(10,16,19,0.78)', 'rgba(198,216,250,0.92)');
-      }
-    });
-    if (!gapK.length) {
-      seqEmptyHint(g, SEQ.padL + 4, gapY, unit ? '双击这一行 = 记下这一刻的缝宽（0 = 无缝，丝跨缝搭上）' : '先在场地放一块织网，才有块缝轨道');
-    }
-
     /* ---- 速度轨 / 蚕数轨（r49z-129）---- */
-    [[3, 'speed', 'speedTrack', '#F0B45A', 'rgba(240,180,90,', (v0) => (Math.round(v0 * 1000) / 1000).toFixed(3) + '×', '双击这一行 = 在这一秒打一个速度键（不打断＝整场一个速度）'],
-     [4, 'worms', 'wormTrack', '#C79BE8', 'rgba(181,143,214,', (v0) => Math.round(v0) + ' 只/格', '双击这一行 = 在这一秒打一个蚕数键（蚕数变多＝后面再放出几层丝）']].forEach(cfg => {
-      const [ri, id, field, col, rgb, fmt, hint] = cfg;
+    [['speed', 'speedTrack', '#F0B45A', 'rgba(240,180,90,', (v0) => (Math.round(v0 * 1000) / 1000).toFixed(3) + '×', '双击这一行 = 在这一秒打一个速度键（不打断＝整场一个速度）'],
+     ['worms', 'wormTrack', '#C79BE8', 'rgba(181,143,214,', (v0) => Math.round(v0) + ' 只/格', '双击这一行 = 在这一秒打一个蚕数键（蚕数变多＝后面再放出几层丝）']].forEach(cfg => {
+      const [id, field, col, rgb, fmt, hint] = cfg;
+      const ri = SEQ_ROWS.findIndex(row => row.id === id);
       const ky = seqRowY(ri) + SEQ.rowH / 2;
       const ks = (habitat[field] || []).slice().sort((a, b) => a.t - b.t);
       if (ks.length > 1) {
@@ -22929,7 +22879,19 @@ null
   }
 
   /* ---------- 加 / 删 / 复制 ---------- */
+  function fieldWormLevel() {
+    let common;
+    for (const a of habitat.agents) {
+      if (a.kind !== 'weave' || a.mode === 'bench') continue;
+      const level = Math.max(1, Math.min(12, Math.round(a.worms || 6)));
+      if (common != null && common !== level) return 6;
+      common = level;
+    }
+    return common || 6;
+  }
+
   function seqAddKeyAt(track, t, opts) {
+    if (!SEQ_ROWS.some(row => row.id === track)) return null;
     const v = SEQ.view || seqClampView();
     const tt = (opts && opts.free) ? seqRound(seqClampT(t)) : seqSnapT(Math.max(v.s, Math.min(v.e, t)));
     // 新键落在视窗外就先挪视窗，否则刚打的帧会「消失」
@@ -22973,7 +22935,7 @@ null
     }
     if (track === 'speed') {
       pushUndo('时间轴 · 记速度');
-      const v0 = Math.max(0.005, Math.min(2, speedAtTime(tt)));
+      const v0 = tl().speed;
       const rec = { t: tt, v: Math.round(v0 * 1000) / 1000, e: 'inout' };
       habitat.speedTrack = habTrackKeys('speed').filter(k => Math.abs(k.t - tt) > 0.05);
       habitat.speedTrack.push(rec);
@@ -22988,8 +22950,7 @@ null
     if (track === 'worms') {
       pushUndo('时间轴 · 记蚕数');
       const lv0 = wormLevelAt(tt);
-      const own = seqGapUnit();
-      const v0 = lv0 != null ? lv0 : Math.max(1, Math.min(12, Math.round((own && own.worms) || 6)));
+      const v0 = lv0 != null ? lv0 : fieldWormLevel();
       const rec = { t: tt, v: v0, e: 'inout' };
       habitat.wormTrack = habTrackKeys('worm').filter(k => Math.abs(k.t - tt) > 0.05);
       habitat.wormTrack.push(rec);
@@ -23168,12 +23129,10 @@ null
       return;
     }
     if (!sel || !sel.k) {
-      box.innerHTML = '<div class="hab-seq-insp-title"><b>键属性</b><span>点一个菱形或收缝区间，这里就能改数值</span></div>'
+      box.innerHTML = '<div class="hab-seq-insp-title"><b>键属性</b><span>点一个菱形，这里就能改数值</span></div>'
         + '<div class="hab-seq-empty">'
         + '① <b>镜头</b>：把取景框拖到想要的大小 / 位置 → 点「＋ 打帧」；换个时刻再拖一次框、再打一帧，中间就是推近 / 拉远。<br>'
-        + '② <b>块缝</b>：这条轨跟着「当前选中的织块」走，双击轨道空白记下这一秒的缝宽，0 = 无缝。<br>'
-        + '③ <b>收缝</b>：拖中间绿色条的两端，整组块会在区间内收成无缝。<br>'
-        + '④ <b>速度</b>／<b>蚕数</b>：整场各一条轨。双击空白在该秒打一个键，两个键之间按缓动过渡——速度变快／变慢、蚕数变多／变少都在片子里走。'
+        + '② <b>全场速度</b>／<b>每格蚕数</b>：整场各一条轨。双击空白在该秒打一个键，两个键之间按缓动过渡——速度变快／变慢、蚕数变多／变少都在片子里走。'
         + '</div>';
       return;
     }
@@ -23296,11 +23255,8 @@ null
     const el = document.getElementById('habSeqSum');
     if (!el) return;
     const nCam = seqCamKeys().length;
-    const u = seqGapUnit();
-    const nGap = u && Array.isArray(u.gapTrack) ? u.gapTrack.length : 0;
-    const j = habitat.join || {};
-    el.textContent = '镜头 ' + nCam + ' 键 · 收缝 ' + (j.on ? '开' : '关') + ' · 块缝 ' + nGap + ' 键'
-      + ' · 速度 ' + habTrackKeys('speed').length + ' 键 · 蚕数 ' + habTrackKeys('worm').length + ' 键';
+    el.textContent = '镜头 ' + nCam + ' 键'
+      + ' · 全场速度 ' + habTrackKeys('speed').length + ' 键 · 每格蚕数 ' + habTrackKeys('worm').length + ' 键';
   }
   function seqSyncHeads() {
     const box = document.getElementById('habSeqRows');
@@ -23309,13 +23265,6 @@ null
         const on = el.getAttribute('data-track') === SEQ.track;
         el.classList.toggle('is-active', on);
       });
-    }
-    const who = document.getElementById('habSeqGapWho');
-    if (who) {
-      const u = seqGapUnit();
-      const n = u ? (habitat.agents.indexOf(u) + 1) : 0;
-      const kn = u && Array.isArray(u.gapTrack) ? u.gapTrack.length : 0;
-      who.textContent = u ? ('第 ' + n + ' 块 · ' + kn + ' 键') : '先放一块织网';
     }
     const whoS = document.getElementById('habSeqSpeedWho');
     if (whoS) {
@@ -23650,7 +23599,7 @@ null
       if (act === 'del') { seqDeleteSel(); return; }
       if (act === 'usespeed' && k) {
         pushUndo('时间轴 · 更新速度键');
-        k.v = Math.round(Math.max(0.005, Math.min(2, speedAtTime(seqPlayheadT()))) * 1000) / 1000;
+        k.v = Math.round(tl().speed * 1000) / 1000;
         try { refreshTimeline(); } catch (e) {}
         seqAfterChange();
         return;
